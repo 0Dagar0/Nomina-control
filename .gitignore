@@ -1,0 +1,28 @@
+# Datos reales: nunca se publican
+*.db
+*.db-journal
+respaldos/
+comprobantes de nomina/
+*.xlsx
+*.xls
+*.csv
+*.pdf
+
+# Imagenes de marca de la empresa (no se publican en el repositorio publico)
+static/logo.png
+static/Slogan.png
+
+# Entorno local y archivos generados
+.venv/
+__pycache__/
+*.pyc
+.idea/
+.vscode/
+_respaldo-*/
+
+# Secretos y memoria de trabajo privada
+.env
+*.env
+MEMORY.md
+**/MEMORY.md
+MEMORIA.md

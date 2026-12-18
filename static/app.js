@@ -1,0 +1,2651 @@
+/* ============================================================
+   Huevos El Granjero - Control de personal y horario
+   Frontend (vanilla JS)
+   ============================================================ */
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+const moneyFmt = new Intl.NumberFormat("es-CO", {
+  style: "currency", currency: "COP", maximumFractionDigits: 0
+});
+const numFmt = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 2 });
+const money2Fmt = new Intl.NumberFormat("es-CO", {
+  style: "currency", currency: "COP", minimumFractionDigits: 2, maximumFractionDigits: 2
+});
+
+const ABSENCE_ORDER = [
+  "Ninguna", "Remunerado", "Permiso no remunerado", "Falta injustificada",
+  "Vacaciones", "Incapacidad", "Retardo",
+  "Salida anticipada", "Descanso / Festivo", "Suspension"
+];
+
+const DISCOUNT_REASONS = ["Préstamos", "Rotura", "Compra de huevo", "Vales", "Otro"];
+
+const PROBATION_ROLES = {
+  "Auxiliar de bodega en periodo de prueba": { pay: 70000, normal: "Auxiliar de Bodega", askHours: true },
+  "Conductor en periodo de prueba": { pay: 80000, normal: "Conductor", askHours: false }
+};
+const BASE_POSITIONS = ["Auxiliar de Bodega", "Conductor", "Asistente Administrativo", ...Object.keys(PROBATION_ROLES)];
+
+const state = {
+  employees: [],
+  absenceTypes: [],
+  today: new Date().toISOString().slice(0, 10),
+  month: new Date().toISOString().slice(0, 7),
+  reportPeriod: null,
+  novPeriod: null,
+  novelties: null,
+  probationPeriod: null,
+  probationEmployees: [],
+  salaryTable: [],
+  attendanceRows: [],
+  permitRows: [],
+  discounts: [],
+  discountEmployees: [],
+  editingAttendance: null,
+  pendingPromotion: null,
+  punctuality: [],
+  bonusPositions: [],
+  currentUser: null,
+  accessFilter: "",
+  accessEmployeeId: null
+};
+
+/* ---------------- utilidades ---------------- */
+function fmtMoney(v) { return moneyFmt.format(Number(v || 0)); }
+function fmtMoney2(v) { return money2Fmt.format(Number(v || 0)); }
+function fmtNum(v) { return numFmt.format(Number(v || 0)); }
+function esc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+function digitsOnly(v) { return String(v == null ? "" : v).replace(/\D/g, ""); }
+function formatThousands(v) {
+  const d = digitsOnly(v);
+  return d ? d.replace(/\B(?=(\d{3})+(?!\d))/g, ".") : "";
+}
+function attachThousandsFormat(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.addEventListener("input", () => {
+    const pos = el.selectionStart;
+    const digitsBefore = digitsOnly(el.value.slice(0, pos)).length;
+    el.value = formatThousands(el.value);
+    let seen = 0, i = 0;
+    while (i < el.value.length && seen < digitsBefore) {
+      if (/\d/.test(el.value[i])) seen++;
+      i++;
+    }
+    el.setSelectionRange(i, i);
+  });
+  el.addEventListener("blur", () => { el.value = formatThousands(el.value); });
+}
+function showAlert(msg, type = "info") {
+  const box = document.createElement("div");
+  box.className = "alert " + type;
+  box.textContent = msg;
+  $("#alerts").appendChild(box);
+  setTimeout(() => box.remove(), 4200);
+}
+
+async function api(path, opts = {}) {
+  const cfg = {
+    method: opts.method || "GET",
+    headers: { "X-Requested-With": "XMLHttpRequest" },
+    credentials: "same-origin"
+  };
+  if (opts.body !== undefined) {
+    cfg.headers["Content-Type"] = "application/json";
+    cfg.body = JSON.stringify(opts.body);
+  }
+  const res = await fetch(path, cfg);
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+  if (res.status === 401 && path !== "/api/auth/login") {
+    state.currentUser = null;
+    showLogin();
+    throw new Error("Sesión vencida. Inicia sesión de nuevo.");
+  }
+  if (!res.ok) throw new Error((data && data.error) || ("Error HTTP " + res.status));
+  return data;
+}
+
+/* ---------------- sesion ---------------- */
+const ROLE_LABELS = { superadmin: "Superadministrador", administrador: "Administrador", empleado: "Empleado" };
+
+function showLogin() {
+  document.body.classList.add("logged-out");
+  const screen = $("#loginScreen");
+  if (screen) screen.classList.remove("hidden");
+  const pass = $("#loginPass");
+  if (pass) pass.value = "";
+  setTimeout(() => {
+    const user = $("#loginUser");
+    if (user && !user.value) user.focus();
+  }, 60);
+}
+
+function hideLogin() {
+  document.body.classList.remove("logged-out");
+  const screen = $("#loginScreen");
+  if (screen) screen.classList.add("hidden");
+  const errorBox = $("#loginError");
+  if (errorBox) errorBox.classList.add("hidden");
+}
+
+function setCurrentUser(user) {
+  state.currentUser = user;
+  const chip = $("#currentUser");
+  if (chip) chip.textContent = user ? `${user.display_name} · ${ROLE_LABELS[user.role] || user.role}` : "";
+  const adminCard = $("#adminAccountsCard");
+  if (adminCard) adminCard.classList.toggle("hidden", !user || user.role !== "superadmin");
+  if (user && user.role === "superadmin") loadAdminUsers();
+}
+
+async function doLogin(ev) {
+  ev.preventDefault();
+  const errorBox = $("#loginError");
+  errorBox.classList.add("hidden");
+  const btn = $("#loginBtn");
+  btn.disabled = true;
+  btn.textContent = "Entrando…";
+  try {
+    const res = await fetch("/api/auth/login", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" },
+      body: JSON.stringify({
+        username: $("#loginUser").value.trim(),
+        password: $("#loginPass").value
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "No se pudo iniciar sesión.");
+    if (data.user.role === "empleado") {
+      // Los empleados marcarán desde el celular en la siguiente etapa.
+      try { await api("/api/auth/logout", { method: "POST", body: {} }); } catch (e) { /* nada */ }
+      throw new Error("El acceso de empleados se usará desde el celular. Ingresa con una cuenta de administración.");
+    }
+    setCurrentUser(data.user);
+    hideLogin();
+    $("#loginPass").value = "";
+    await startAppData();
+    showAlert(`Bienvenido, ${data.user.display_name}.`, "info");
+  } catch (err) {
+    errorBox.textContent = err.message;
+    errorBox.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Entrar";
+  }
+}
+
+async function doLogout() {
+  try {
+    await api("/api/auth/logout", { method: "POST", body: {} });
+  } catch (e) { /* la sesion ya no existe */ }
+  setCurrentUser(null);
+  document.body.classList.add("logged-out");
+  showLogin();
+}
+
+async function startAppData() {
+  startClock();
+  setDefaults();
+  await checkHealth();
+  await loadAbsenceTypes();
+  await loadEmployees();
+  await loadDashboard();
+  const initial = (location.hash || "").replace("#", "");
+  if (initial && TAB_LOADERS[initial]) activateTab(initial);
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1]);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+
+async function uploadIfAny(fileInput, subfolder, baseName) {
+  if (!fileInput || !fileInput.files || !fileInput.files.length) return null;
+  const file = fileInput.files[0];
+  const data = await fileToBase64(file);
+  const safe = (baseName + "_" + file.name).replace(/[^A-Za-z0-9._-]/g, "_");
+  const res = await api("/api/upload", {
+    method: "POST",
+    body: { filename: safe, data: data, subfolder: subfolder }
+  });
+  return res.path;
+}
+
+function hoursBetween(entry, exit, mealMinutes) {
+  if (!entry || !exit) return 0;
+  const [eh, em] = entry.split(":").map(Number);
+  const [xh, xm] = exit.split(":").map(Number);
+  let mins = (xh * 60 + xm) - (eh * 60 + em);
+  if (mins < 0) mins += 24 * 60;
+  mins -= Math.max(0, Math.round(Number(mealMinutes) || 0));
+  return Math.max(0, Math.round(mins / 60 * 100) / 100);
+}
+
+function minutesLate(expected, actual) {
+  if (!expected || !actual) return 0;
+  const [eh, em] = expected.split(":").map(Number);
+  const [ah, am] = actual.split(":").map(Number);
+  return Math.max(0, (ah * 60 + am) - (eh * 60 + em));
+}
+
+function arrStatus(mins, tol) {
+  if (mins <= tol) return { key: "cumple", label: "✅ Cumple", cls: "status-cumple" };
+  if (mins <= tol * 2) return { key: "medio", label: "⚠️ Medio", cls: "status-medio" };
+  return { key: "no_cumple", label: "❌ No cumple", cls: "status-no" };
+}
+
+/* ---------------- navegacion ---------------- */
+const TAB_LOADERS = {
+  dashboard: loadDashboard,
+  employees: loadEmployees,
+  attendance: initAttendanceTab,
+  marcacion: initMarcacionTab,
+  novelties: initNoveltiesTab,
+  permits: initPermitsTab,
+  discounts: initDiscountsTab,
+  reports: loadSummary,
+  payroll: loadProbationTab,
+  festivos: initFestiveTab,
+  bonuses: initBonusesTab,
+  history: loadHistory
+};
+
+function activateTab(tab) {
+  $$("nav button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  $$(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + tab));
+  if (history.replaceState) history.replaceState(null, "", "#" + tab);
+  const loader = TAB_LOADERS[tab];
+  if (loader) loader();
+}
+
+$$("nav button[data-tab]").forEach(btn => {
+  btn.addEventListener("click", () => activateTab(btn.dataset.tab));
+});
+$$("[data-goto]").forEach(btn => {
+  btn.addEventListener("click", () => activateTab(btn.dataset.goto));
+});
+
+/* ---------------- inicializacion ---------------- */
+function setDefaults() {
+  const today = new Date();
+  const iso = today.toISOString().slice(0, 10);
+  const month = iso.slice(0, 7);
+
+  ["attDate", "bonusDate", "permStart", "permEnd", "discDate", "marksDate"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = iso;
+  });
+  ["dashMonth", "arrMonth", "sumMonth", "bonusMonth", "novMonth", "probMonth", "discMonth"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = month;
+  });
+  const permListStart = document.getElementById("permListStart");
+  const permListEnd = document.getElementById("permListEnd");
+  if (permListStart && !permListStart.value) permListStart.value = month + "-01";
+  if (permListEnd && !permListEnd.value) permListEnd.value = iso;
+  const monday = new Date(iso + "T00:00:00");
+  const delta = (monday.getDay() + 6) % 7;
+  monday.setDate(monday.getDate() - delta);
+  const mondayIso = monday.toISOString().slice(0, 10);
+  ["probWeekStart", "festiveDate"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = id === "probWeekStart" ? mondayIso : iso;
+  });
+}
+
+function startClock() {
+  const tick = () => {
+    const d = new Date();
+    $("#clock").textContent = d.toLocaleDateString("es-CO", {
+      weekday: "short", day: "2-digit", month: "short", year: "numeric"
+    }) + " · " + d.toLocaleTimeString("es-CO", { hour: "2-digit", minute: "2-digit" });
+  };
+  tick();
+  setInterval(tick, 30000);
+}
+
+async function checkHealth() {
+  const badge = $("#statusBadge");
+  try {
+    await api("/api/health");
+    badge.textContent = "Conectado";
+    badge.className = "badge ok";
+  } catch (e) {
+    badge.textContent = "Sin conexión";
+    badge.className = "badge inactive";
+  }
+}
+
+/* ---------------- empleados ---------------- */
+async function loadEmployees() {
+  try {
+    const status = $("#empStatus").value;
+    const search = encodeURIComponent($("#empSearch").value.trim());
+    const cargo = encodeURIComponent($("#empCargo").value);
+    const rows = await api(`/api/employees?status=${status}&search=${search}&cargo=${cargo}`);
+    state.employees = rows;
+    renderEmployees(rows);
+    await refreshCargoOptions();
+    await loadSalaryTable();
+    await loadActiveEmployeesForSelects();
+    await loadAccessSummary();
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+const ACCESS_BADGE = { sin: "neutral", pendiente: "gold", activo: "active", bloqueado: "inactive", inactivo: "neutral" };
+
+function renderEmployees(rows) {
+  const tbody = $("#employeesTable");
+  const filter = state.accessFilter;
+  const visible = filter ? rows.filter(e => e.access && e.access.status === filter) : rows;
+  if (!visible.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="empty">No hay empleados con esos filtros.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = visible.map(e => {
+    const active = e.status === "Activo";
+    const acc = e.access || { status: "sin", label: "Sin acceso" };
+    const badgeCls = ACCESS_BADGE[acc.status] || "neutral";
+    return `<tr>
+      <td>${esc(formatThousands(e.code || ""))}</td>
+      <td><b>${esc(e.full_name)}</b></td>
+      <td>${esc(e.position || "")}</td>
+      <td class="num">${fmtNum(e.workday_hours)} h</td>
+      <td>${esc(e.entry_time || "07:00")} · ${esc(e.exit_time || "salida variable")}<div class="hint" style="margin:0">${esc(e.work_days || "L-S")} · comida ${esc(String(e.meal_minutes ?? 60))} min</div></td>
+      <td class="num">${fmtMoney(e.daily_salary)}</td>
+      <td class="num">${fmtMoney(e.transport_allowance)}</td>
+      <td><span class="badge ${active ? "active" : "inactive"}">${esc(e.status)}</span></td>
+      <td><span class="badge ${badgeCls}">${esc(acc.label)}</span></td>
+      <td>
+        <button class="btn small secondary" onclick="editEmployee(${e.id})">Editar</button>
+        <button class="btn small gold" onclick="openAccessModal(${e.id})">Acceso</button>
+        ${active
+          ? `<button class="btn small danger" onclick="deactivateEmployee(${e.id})">Baja</button>`
+          : `<button class="btn small success" onclick="activateEmployee(${e.id})">Reactivar</button>`}
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+/* ---------------- accesos de empleados ---------------- */
+async function loadAccessSummary() {
+  try {
+    const s = await api("/api/access/summary");
+    const el = $("#accessSummary");
+    if (!el) return;
+    el.innerHTML = `<b>Con acceso activo:</b> ${s.activo} &nbsp;·&nbsp; ` +
+      `<b>Pendientes de primer ingreso:</b> ${s.pendiente} &nbsp;·&nbsp; ` +
+      `<b>Bloqueados:</b> ${s.bloqueado} &nbsp;·&nbsp; ` +
+      `<b>Sin acceso (activos):</b> ${s.sin_acceso}`;
+  } catch (e) {
+    /* el resumen no bloquea la pantalla */
+  }
+}
+
+function toggleAccessFilter(filter) {
+  if (filter === "" || state.accessFilter === filter) {
+    state.accessFilter = "";
+  } else {
+    state.accessFilter = filter;
+  }
+  [["bloqueado", "#btnFilterBlocked"], ["pendiente", "#btnFilterPending"]].forEach(([key, sel]) => {
+    const btn = $(sel);
+    if (btn) btn.classList.toggle("active-filter", state.accessFilter === key);
+  });
+  renderEmployees(state.employees);
+}
+
+function accessInfoRows(e, info) {
+  const badgeCls = ACCESS_BADGE[info.status] || "neutral";
+  const rows = [
+    ["Estado del acceso", `<span class="badge ${badgeCls}">${esc(info.label)}</span>`]
+  ];
+  if (info.status !== "sin") {
+    rows.push(["Usuario (cédula)", esc(e.id_number || info.username || "—")]);
+    rows.push(["PIN actual", info.must_change ? "0000 (genérico)" : "Personal (oculto)"]);
+    rows.push(["Último ingreso", info.last_login_at ? esc(info.last_login_at) : "—"]);
+    rows.push(["Sesiones abiertas", String(info.sessions ?? 0)]);
+    rows.push(["Intentos fallidos", String(info.failed_attempts ?? 0)]);
+  }
+  return rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+}
+
+async function openAccessModal(empId) {
+  if (!state.employees.some(x => x.id === empId)) return;
+  state.accessEmployeeId = empId;
+  await refreshAccessModal();
+  $("#accessModal").classList.remove("hidden");
+}
+
+async function refreshAccessModal() {
+  const empId = state.accessEmployeeId;
+  const e = state.employees.find(x => x.id === empId);
+  if (!e) return;
+  let info;
+  try {
+    info = await api(`/api/employees/${empId}/access`);
+  } catch (err) {
+    showAlert(err.message, "error");
+    return;
+  }
+  $("#accessIntro").textContent = `${e.full_name} · Cédula (usuario): ${formatThousands(e.id_number || "") || "sin cédula"} · Estado del empleado: ${e.status}`;
+  $("#accessInfo").innerHTML = accessInfoRows(e, info);
+  const notice = $("#accessNotice");
+  notice.classList.add("hidden");
+  const box = $("#accessButtons");
+  if (info.status === "sin") {
+    notice.textContent = "Al crear el acceso se asigna el PIN genérico 0000, que el empleado deberá cambiar en su primer ingreso desde su celular. Con PIN 0000 no puede marcar asistencia.";
+    notice.classList.remove("hidden");
+    box.innerHTML = `<button class="btn success" onclick="employeeAccessAction('create')">Crear acceso</button>`;
+    return;
+  }
+  if (info.must_change) {
+    notice.textContent = "El empleado aún no ha entrado desde su celular. El PIN actual es 0000 (genérico); al entrar deberá cambiarlo. Con PIN 0000 no puede marcar asistencia.";
+    notice.classList.remove("hidden");
+  }
+  if (info.blocked) {
+    notice.textContent = "La cuenta está bloqueada. Puedes desbloquearla o restablecer el PIN a 0000.";
+    notice.classList.remove("hidden");
+  }
+  box.innerHTML = `
+    <button class="btn small secondary" onclick="employeeAccessAction('reset')">Restablecer PIN a 0000</button>
+    <button class="btn small secondary" onclick="employeeAccessAction('unlock')">Desbloquear</button>
+    <button class="btn small secondary" onclick="employeeAccessAction('close-sessions')">Cerrar sesiones</button>
+    ${info.is_active
+      ? `<button class="btn small danger" onclick="employeeAccessAction('deactivate')">Desactivar acceso</button>`
+      : `<button class="btn small success" onclick="employeeAccessAction('activate')">Activar acceso</button>`}
+  `;
+}
+
+async function employeeAccessAction(action) {
+  const empId = state.accessEmployeeId;
+  if (!empId) return;
+  const labels = {
+    create: ["Se creó el acceso con PIN genérico 0000.", "success"],
+    reset: ["PIN restablecido a 0000. El empleado deberá cambiarlo al entrar.", "success"],
+    unlock: ["Cuenta desbloqueada.", "success"],
+    "close-sessions": ["Se cerraron las sesiones abiertas del empleado.", "info"],
+    deactivate: ["Acceso desactivado.", "info"],
+    activate: ["Acceso activado.", "success"]
+  };
+  const url = action === "create"
+    ? `/api/employees/${empId}/access`
+    : `/api/employees/${empId}/access/${action}`;
+  try {
+    await api(url, { method: "POST", body: {} });
+    const [msg, type] = labels[action] || ["Listo.", "info"];
+    showAlert(msg, type);
+    await loadEmployees();
+    await refreshAccessModal();
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+/* ---------------- cuentas de administracion ---------------- */
+async function loadAdminUsers() {
+  const tbody = $("#adminUsersTable");
+  if (!tbody) return;
+  try {
+    const rows = await api("/api/admin-users");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty">No hay cuentas de administración.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(u => {
+      const me = state.currentUser && state.currentUser.id === u.id;
+      const status = u.blocked
+        ? `<span class="badge inactive">Bloqueado</span>`
+        : `<span class="badge active">Activo</span>`;
+      const action = me
+        ? `<span class="hint">Tu cuenta</span>`
+        : (u.blocked
+          ? `<button class="btn small success" onclick="setAdminBlocked(${u.id}, false)">Desbloquear</button>`
+          : `<button class="btn small danger" onclick="setAdminBlocked(${u.id}, true)">Bloquear</button>`);
+      return `<tr>
+        <td><b>${esc(u.username)}</b></td>
+        <td>${esc(u.display_name || "")}</td>
+        <td>${esc(u.role_label || u.role)}</td>
+        <td>${status}</td>
+        <td>${u.last_login_at ? esc(u.last_login_at) : "—"}</td>
+        <td>${action}</td>
+      </tr>`;
+    }).join("");
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty">${esc(err.message)}</td></tr>`;
+  }
+}
+
+async function createAdminUser() {
+  const username = $("#admNewUser").value.trim();
+  const display = $("#admNewName").value.trim();
+  const role = $("#admNewRole").value;
+  const password = $("#admNewPass").value;
+  if (!username || !password) {
+    showAlert("Escribe usuario y contraseña.", "error");
+    return;
+  }
+  if (password.length < 8) {
+    showAlert("La contraseña debe tener al menos 8 caracteres.", "error");
+    return;
+  }
+  try {
+    await api("/api/admin-users", {
+      method: "POST",
+      body: { username, display_name: display || username, role, password }
+    });
+    showAlert("Cuenta de administración creada.", "success");
+    $("#admNewUser").value = "";
+    $("#admNewName").value = "";
+    $("#admNewPass").value = "";
+    await loadAdminUsers();
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+async function setAdminBlocked(id, blocked) {
+  const msg = blocked
+    ? "¿Bloquear esta cuenta? La persona no podrá iniciar sesión."
+    : "¿Desbloquear esta cuenta?";
+  if (!confirm(msg)) return;
+  try {
+    await api(`/api/admin-users/${id}/${blocked ? "block" : "unblock"}`, { method: "POST", body: {} });
+    showAlert(blocked ? "Cuenta bloqueada." : "Cuenta desbloqueada.", "info");
+    await loadAdminUsers();
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+async function refreshCargoOptions() {
+  try {
+    const cargos = await api("/api/positions");
+    const filter = $("#empCargo");
+    const prevFilter = filter.value;
+    filter.innerHTML = `<option value="">Todos los cargos</option>` +
+      cargos.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    filter.value = prevFilter;
+    const form = $("#empPosition");
+    const prevCargo = form.value;
+    form.innerHTML = `<option value="">Selecciona el cargo</option>` +
+      cargos.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    form.value = prevCargo;
+  } catch (e) { /* silencioso */ }
+}
+
+async function loadSalaryTable() {
+  try {
+    state.salaryTable = await api("/api/salary-table");
+    renderSalaryTable(state.salaryTable);
+  } catch (e) { /* silencioso */ }
+}
+
+function renderSalaryTable(rows) {
+  const tbody = $("#salaryTableBody");
+  if (!tbody) return;
+  tbody.innerHTML = rows.map(r => `<tr>
+    <td><b>${esc(r.label)}</b></td>
+    <td>${esc(r.hours)}</td>
+    <td class="num">${fmtMoney2(r.daily)}</td>
+    <td class="num">${fmtMoney2(r.quarter)}</td>
+    <td class="num">${fmtMoney2(r.monthly)}</td>
+    <td class="num">${fmtMoney2(r.transport_daily)}</td>
+    <td class="num">${fmtMoney2(r.transport_quarter)}</td>
+    <td class="num">${fmtMoney2(r.transport_monthly)}</td>
+    <td class="num">${fmtMoney2(r.bonus_monthly || 0)}</td>
+    <td class="num">${fmtMoney2((r.health_daily || 0) * 30 + (r.pension_daily || 0) * 30)}</td>
+    <td class="num"><b>${fmtMoney2(r.quarter_total)}</b></td>
+    <td class="num"><b>${fmtMoney2(r.month_total)}</b></td>
+    <td class="num"><b>${fmtMoney2(r.net_monthly)}</b></td>
+  </tr>`).join("");
+}
+
+async function loadActiveEmployeesForSelects() {
+  try {
+    const all = await api("/api/employees?status=Activo");
+    state.activeEmployees = all;
+    const opts = all.map(e => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
+    ["permEmployee", "bonusEmployee", "festiveEmployee", "bpEmp"].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const prev = el.value;
+      el.innerHTML = opts;
+      if (prev) el.value = prev;
+    });
+  } catch (e) { /* silencioso */ }
+}
+
+function openEmployeeForm(emp) {
+  $("#empFormCard").classList.remove("hidden");
+  $("#empFormTitle").textContent = emp ? "Editar empleado" : "Nuevo empleado";
+  $("#empId").value = emp ? emp.id : "";
+  $("#empCode").value = emp ? formatThousands(emp.code || "") : "";
+  $("#empName").value = emp ? emp.full_name : "";
+  $("#empPosition").value = emp ? (emp.position || "") : "";
+  $("#empHire").value = emp ? (emp.hire_date || "") : "";
+  $("#empIdNumber").value = emp ? formatThousands(emp.id_number || "") : "";
+  $("#empPhone").value = emp ? (emp.phone || "") : "";
+  $("#empEmergency").value = emp ? (emp.emergency_contact || "") : "";
+  $("#empEmergencyPhone").value = emp ? (emp.emergency_phone || "") : "";
+  $("#empNotes").value = emp ? (emp.notes || "") : "";
+  $("#empEntry").value = emp ? (emp.entry_time || "07:00") : "07:00";
+  $("#empDaily").value = emp ? (emp.daily_salary ?? "") : "";
+  $("#empTransport").value = emp ? (emp.transport_allowance ?? "") : "";
+  $("#empExit").value = emp ? (emp.exit_time || "") : "";
+  $("#empWorkDays").value = emp ? (emp.work_days || "L-S") : "L-S";
+  $("#empMeal").value = emp ? (emp.meal_minutes ?? 60) : 60;
+  $("#empBonus").value = emp ? (emp.bonus_monthly ?? 550000) : 550000;
+  applyRoleSalary();
+  $("#empHours").value = emp && emp.workday_hours
+    ? String(Math.round(Number(emp.workday_hours))) : $("#empHours").value;
+  const promoWrap = $("#empPromotionWrap");
+  if (promoWrap) {
+    const showPromo = !!(emp && (emp.pay_group === "planta" || emp.promotion_date));
+    promoWrap.classList.toggle("hidden", !showPromo);
+    $("#empPromotionDate").value = emp && emp.promotion_date ? emp.promotion_date : "";
+  }
+  applyRoleSalary();
+  $("#empFormCard").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function probationRoleFor(position) {
+  const key = String(position || "").trim().toLowerCase();
+  return Object.keys(PROBATION_ROLES).find(r => r.toLowerCase() === key) || null;
+}
+
+function salaryRowFor(position, hours) {
+  const role = probationRoleFor(position);
+  if (role) {
+    return (state.salaryTable || []).find(r => String(r.key) === "probation:" + role) || null;
+  }
+  const key = Number(hours) === 8 ? "planta_8" : "planta_12";
+  return (state.salaryTable || []).find(r => String(r.key) === key) || null;
+}
+
+function applyRoleSalary() {
+  const position = $("#empPosition").value;
+  const hint = $("#empRoleHint");
+  const hoursEl = $("#empHours");
+  if (!hint || !hoursEl) return;
+  const role = probationRoleFor(position);
+  // En periodo de prueba la jornada es 12 h; en planta se elige 8 o 12.
+  hoursEl.disabled = !!role;
+  if (role) hoursEl.value = "12";
+  const hours = Number(hoursEl.value || 12);
+  const info = salaryRowFor(position, hours);
+  if (!info) {
+    hint.classList.add("hidden");
+    hint.textContent = "";
+    return;
+  }
+  const transport = Number(info.transport_monthly || 0) > 0
+    ? ` + auxilio ${fmtMoney2(info.transport_monthly)}/mes`
+    : " (sin auxilio de transporte)";
+  hint.textContent = `Sueldo asignado automáticamente: ${fmtMoney2(info.daily)}/día${transport}. ` +
+    `Jornada ${info.hours} (valor hora ${fmtMoney2(info.hourly)}).` +
+    (role ? ` Periodo de prueba: el pase a ${PROBATION_ROLES[role].normal} se hace manualmente en la nómina de prueba.` : "");
+  if (!$("#empId").value) {
+    $("#empDaily").value = info.daily;
+    $("#empTransport").value = info.transport_monthly || 0;
+  }
+  hint.classList.remove("hidden");
+}
+
+function editEmployee(id) {
+  const emp = (state.employees || []).find(e => Number(e.id) === Number(id));
+  if (emp) openEmployeeForm(emp);
+}
+
+async function saveEmployee() {
+  const id = $("#empId").value;
+  const body = {
+    code: digitsOnly($("#empCode").value) || null,
+    full_name: $("#empName").value.trim(),
+    position: $("#empPosition").value.trim() || null,
+    workday_hours: Number($("#empHours").value || 12),
+    entry_time: $("#empEntry").value || "07:00",
+    daily_salary: $("#empDaily").value === "" ? null : Number($("#empDaily").value),
+    transport_allowance: $("#empTransport").value === "" ? null : Number($("#empTransport").value),
+    exit_time: $("#empExit").value || null,
+    work_days: $("#empWorkDays").value,
+    meal_minutes: Number($("#empMeal").value || 0),
+    bonus_monthly: $("#empBonus").value === "" ? null : Number($("#empBonus").value),
+    hire_date: $("#empHire").value || null,
+    id_number: digitsOnly($("#empIdNumber").value) || null,
+    phone: $("#empPhone").value.trim() || null,
+    emergency_contact: $("#empEmergency").value.trim() || null,
+    emergency_phone: $("#empEmergencyPhone").value.trim() || null,
+    notes: $("#empNotes").value.trim() || null
+  };
+  const promoWrap = $("#empPromotionWrap");
+  const promoDate = $("#empPromotionDate") ? $("#empPromotionDate").value : "";
+  if (promoDate && promoWrap && !promoWrap.classList.contains("hidden")) {
+    body.promotion_date = promoDate;
+  }
+  if (!body.full_name) { showAlert("El nombre es obligatorio", "error"); return; }
+  if (!body.position) { showAlert("Selecciona el cargo", "error"); return; }
+  try {
+    if (id) {
+      await api("/api/employees/" + id, { method: "PUT", body: body });
+      showAlert("Empleado actualizado", "success");
+    } else {
+      await api("/api/employees", { method: "POST", body: body });
+      showAlert("Empleado creado", "success");
+    }
+    $("#empFormCard").classList.add("hidden");
+    await loadEmployees();
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+async function deactivateEmployee(id) {
+  const reason = prompt("Motivo de la baja:", "Retiro voluntario");
+  if (reason === null) return;
+  try {
+    await api("/api/employees/" + id + "/deactivate", {
+      method: "POST", body: { reason: reason || "Baja", termination_date: state.today }
+    });
+    showAlert("Empleado marcado como Inactivo (se conserva el historial)", "success");
+    await loadEmployees();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function activateEmployee(id) {
+  if (!confirm("¿Reactivar este empleado?")) return;
+  try {
+    await api("/api/employees/" + id + "/activate", { method: "POST", body: {} });
+    showAlert("Empleado reactivado", "success");
+    await loadEmployees();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+/* ---------------- asistencia ---------------- */
+async function initAttendanceTab() {
+  if (!state.absenceTypes.length) await loadAbsenceTypes();
+  if (!state.activeEmployees) await loadActiveEmployeesForSelects();
+  await loadAttendanceDay();
+  await loadCompliance();
+}
+
+/* ---------------- marcaciones QR, sedes y alertas ---------------- */
+async function initMarcacionTab() {
+  await loadWorkCenter();
+  await loadMarks();
+  await loadMarkAlerts();
+}
+
+// wcEditingId: null = sin cargar, 0 = nueva sede, >0 = id de la sede que se edita.
+let wcEditingId = null;
+
+function fillWorkCenterForm(c) {
+  $("#wcName").value = c.name || "";
+  $("#wcLat").value = c.latitude != null ? c.latitude : "";
+  $("#wcLng").value = c.longitude != null ? c.longitude : "";
+  $("#wcRadius").value = c.radius_m || 150;
+}
+
+function renderWorkCenterHint(current) {
+  const activas = (state.workCenters || []).filter(c => c.is_active);
+  const conCoords = activas.filter(c => c.latitude != null && c.longitude != null);
+  const regla = conCoords.length
+    ? `El GPS se valida contra la sede activa más cercana (${conCoords.length} con coordenadas).`
+    : "Ninguna sede activa tiene coordenadas: las marcas con GPS quedarán como Sin sede.";
+  if (wcEditingId === 0) {
+    $("#wcHint").textContent = "Nueva sede: completa los datos y pulsa Guardar sede. " + regla;
+  } else if (current) {
+    const estado = current.is_active ? "activa" : "inactiva";
+    $("#wcHint").textContent = `Editando: ${current.name} (${estado}). ` + regla;
+  } else {
+    $("#wcHint").textContent = regla;
+  }
+}
+
+function renderWorkCentersTable(rows) {
+  const tbody = $("#wcTable");
+  if (!tbody) return;
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="6">No hay sedes registradas.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(c => {
+    const coords = c.latitude != null && c.longitude != null;
+    const estado = c.is_active
+      ? `<span class="badge active">Activa</span>`
+      : `<span class="badge inactive">Inactiva</span>`;
+    const toggle = c.is_active
+      ? `<button class="btn small danger" type="button" onclick="toggleWorkCenter(${c.id}, false)">Desactivar</button>`
+      : `<button class="btn small success" type="button" onclick="toggleWorkCenter(${c.id}, true)">Activar</button>`;
+    return `<tr>
+      <td>${esc(c.name)}</td>
+      <td>${coords ? c.latitude : "-"}</td>
+      <td>${coords ? c.longitude : "-"}</td>
+      <td class="num">${c.radius_m} m</td>
+      <td>${estado}</td>
+      <td>
+        <button class="btn small secondary" type="button" onclick="editWorkCenter(${c.id})">Editar</button>
+        ${toggle}
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+async function loadWorkCenter() {
+  try {
+    const rows = await api("/api/work-centers");
+    state.workCenters = rows;
+    renderWorkCentersTable(rows);
+    // Al abrir la pestaña se edita la sede activa principal (no se crea una nueva por accidente).
+    if (wcEditingId === null) {
+      const principal = rows.find(c => c.is_active) || rows[0];
+      wcEditingId = principal ? principal.id : 0;
+    }
+    const current = rows.find(c => c.id === wcEditingId) || null;
+    if (current) fillWorkCenterForm(current);
+    renderWorkCenterHint(current);
+  } catch (err) { /* silencioso al cargar la pestaña */ }
+}
+
+function newWorkCenter() {
+  wcEditingId = 0;
+  $("#wcName").value = "";
+  $("#wcLat").value = "";
+  $("#wcLng").value = "";
+  $("#wcRadius").value = 150;
+  renderWorkCenterHint(null);
+  $("#wcName").focus();
+}
+
+function editWorkCenter(id) {
+  const c = (state.workCenters || []).find(x => x.id === id);
+  if (!c) return;
+  wcEditingId = c.id;
+  fillWorkCenterForm(c);
+  renderWorkCenterHint(c);
+}
+
+async function toggleWorkCenter(id, active) {
+  try {
+    await api(`/api/work-centers/${id}/${active ? "activate" : "deactivate"}`, {
+      method: "POST",
+      body: {}
+    });
+    showAlert(active ? "Sede activada." : "Sede desactivada.", "success");
+    await loadWorkCenter();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function useMyLocationForCenter() {
+  if (!navigator.geolocation) {
+    showAlert("Este navegador no permite obtener la ubicación.", "error");
+    return;
+  }
+  $("#wcHint").textContent = "Obteniendo ubicación…";
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      $("#wcLat").value = pos.coords.latitude.toFixed(6);
+      $("#wcLng").value = pos.coords.longitude.toFixed(6);
+      $("#wcHint").textContent = `Ubicación capturada con precisión de ${Math.round(pos.coords.accuracy || 0)} m. Pulsa Guardar sede.`;
+    },
+    err => {
+      $("#wcHint").textContent = "No se pudo obtener la ubicación: " + (err.message || "permiso denegado");
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
+}
+
+async function saveWorkCenter() {
+  const body = {
+    name: $("#wcName").value.trim(),
+    latitude: $("#wcLat").value,
+    longitude: $("#wcLng").value,
+    radius_m: $("#wcRadius").value
+  };
+  try {
+    const res = wcEditingId === 0
+      ? await api("/api/work-centers", { method: "POST", body })
+      : await api("/api/work-centers/" + wcEditingId, { method: "PUT", body });
+    wcEditingId = res.work_center.id;
+    showAlert("Sede guardada. Radio de validación: " + res.work_center.radius_m + " m.", "success");
+    await loadWorkCenter();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function markLocationText(m) {
+  if (m.latitude == null || m.longitude == null) return "Sin GPS";
+  const dist = m.distance_m != null ? ` · ${Math.round(m.distance_m)} m` : "";
+  return `${Number(m.latitude).toFixed(5)}, ${Number(m.longitude).toFixed(5)}${dist}`;
+}
+
+async function loadMarks() {
+  const workDate = $("#marksDate").value;
+  if (!workDate) return;
+  try {
+    const rows = await api("/api/marks?date=" + encodeURIComponent(workDate));
+    const tbody = $("#marksTable");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty">Sin marcas registradas ese día.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(m => `<tr>
+      <td>${esc((m.marked_at || "").slice(11, 16))}</td>
+      <td>${esc(m.full_name)}</td>
+      <td>${esc(m.label || m.mark_type)}</td>
+      <td>${esc(m.source_label || m.source)}</td>
+      <td>${esc(markLocationText(m))}</td>
+      <td>${m.alert ? `<span class="badge gold">${esc(m.alert)}</span>` : `<span class="badge green">Normal</span>`}</td>
+    </tr>`).join("");
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function loadMarkAlerts() {
+  try {
+    const rows = await api("/api/marks/alerts?limit=50");
+    const tbody = $("#markAlertsTable");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty">Sin alertas de marcación.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(m => `<tr>
+      <td>${esc(m.marked_at)}</td>
+      <td>${esc(m.full_name)}</td>
+      <td>${esc(m.label || m.mark_type)}</td>
+      <td>${esc(m.source_label || m.source)}</td>
+      <td><span class="badge gold">${esc(m.alert)}</span></td>
+      <td class="num">${m.distance_m != null ? Math.round(m.distance_m) + " m" : "—"}</td>
+    </tr>`).join("");
+  } catch (err) { /* silencioso */ }
+}
+
+async function loadAbsenceTypes() {
+  try {
+    const rows = await api("/api/absence-types");
+    rows.sort((a, b) => {
+      const ia = ABSENCE_ORDER.indexOf(a.name);
+      const ib = ABSENCE_ORDER.indexOf(b.name);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
+    state.absenceTypes = rows;
+    const opts = rows.map(t =>
+      `<option value="${esc(t.name)}" title="${esc(t.notes || "")}">${esc(t.name)}</option>`
+    ).join("");
+    $("#permType").innerHTML = opts;
+    const perm = $("#permType");
+    perm.value = "Permiso no remunerado";
+    updatePermTypeHint();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function isTimedPermType(type) {
+  return type === "Retardo" || type === "Salida anticipada";
+}
+
+function updatePermHoursHint() {
+  const typeEl = $("#permType");
+  const row = $("#permHoursRow");
+  const hint = $("#permHoursHint");
+  if (!typeEl || !row) return;
+  const timed = isTimedPermType(typeEl.value);
+  row.style.display = timed ? "" : "none";
+  if (!timed || !hint) return;
+  const eid = Number($("#permEmployee").value || 0);
+  const emp = (state.activeEmployees || []).find(e => e.id === eid);
+  const daily = emp ? Number(emp.daily_salary || 0) : 0;
+  const hourly = daily / (Number(emp && emp.workday_hours) || 12);
+  const lateHours = Number($("#permLateHours").value || 0);
+  const hours = Number($("#permDiscountHours").value || 0);
+  const amount = hours * hourly;
+  if (!hours && !lateHours) {
+    hint.textContent = `Tarifa: ${fmtMoney2(hourly)}/h. Escribe las horas de retardo y las horas a descontar.`;
+  } else {
+    hint.textContent = `Retardo: ${fmtNum(lateHours)} h · Descuento: ${fmtNum(hours)} h ≈ ${fmtMoney2(amount)} (${fmtMoney2(hourly)}/h).`;
+  }
+}
+
+function updatePermTypeHint() {
+  const sel = $("#permType");
+  const el = $("#permTypeHint");
+  if (!sel || !el) return;
+  const t = state.absenceTypes.find(x => x.name === sel.value);
+  el.textContent = t ? (t.notes || "") : "—";
+  updatePermHoursHint();
+}
+
+async function initPermitsTab() {
+  if (!state.absenceTypes.length) await loadAbsenceTypes();
+  if (!state.activeEmployees) await loadActiveEmployeesForSelects();
+  updatePermTypeHint();
+  const sel = $("#permListEmployee");
+  if (sel) {
+    const prev = sel.value;
+    sel.innerHTML = `<option value="">Todos</option>` +
+      (state.activeEmployees || []).map(e =>
+        `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
+    if (prev) sel.value = prev;
+  }
+  await loadPermitRecords();
+}
+
+async function loadPermitRecords() {
+  const start = $("#permListStart").value;
+  const end = $("#permListEnd").value;
+  const eid = $("#permListEmployee").value;
+  if (!start || !end) return;
+  try {
+    let url = `/api/attendance?start=${start}&end=${end}&only_novelties=1`;
+    if (eid) url += `&employee_id=${eid}`;
+    const rows = await api(url);
+    state.permitRows = rows;
+    const tbody = $("#permitRecordsTable");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="empty">No hay novedades en ese rango.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(r => {
+      const anexo = r.attachment_path
+        ? `<a href="/api/file?path=${encodeURIComponent(r.attachment_path)}" target="_blank" rel="noopener">📎 Ver</a>`
+        : `<span class="badge inactive">Falta</span>`;
+      return `<tr>
+        <td>${esc(fmtDateShort(r.work_date))}</td>
+        <td><b>${esc(r.full_name)}</b></td>
+        <td>${esc(r.absence_type)}</td>
+        <td class="num">${fmtNum(r.discounted_hours)}</td>
+        <td class="num">${fmtMoney(r.discounted_amount)}</td>
+        <td>${anexo}</td>
+        <td class="hint" style="white-space:normal;margin:0">${esc(r.observation || "")}</td>
+        <td>
+          <button class="btn small secondary" onclick="openAttendanceEdit(${r.id}, 'novelties')">Editar</button>
+          <button class="btn small danger" onclick="deleteAttendance(${r.id})">Eliminar</button>
+        </td>
+      </tr>`;
+    }).join("");
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function loadAttendanceDay() {
+  const d = $("#attDate").value;
+  if (!d) return;
+  try {
+    if (!state.activeEmployees) await loadActiveEmployeesForSelects();
+    const tol = Number($("#attTolerance").value || 10);
+    const [existing, arrivals] = await Promise.all([
+      api("/api/attendance?date=" + d),
+      api("/api/arrival?date=" + d)
+    ]);
+    state.attendanceRows = existing;
+    state.attendanceArrivals = arrivals;
+    const byEmp = {};
+    existing.forEach(a => { byEmp[a.employee_id] = a; });
+    const arrByEmp = {};
+    arrivals.forEach(a => { arrByEmp[a.employee_id] = a; });
+
+    // Un solo tiempo de comida para todos (en minutos), editable desde el campo
+    // superior o desde cualquier celda de la columna "Comida (min)" de la tabla.
+    const mealInput = $("#attMealMinutes");
+    const savedMeal = existing.find(a => a.meal_hours != null);
+    if (savedMeal && mealInput.dataset.editedFor !== d) {
+      mealInput.value = String(Math.round(Number(savedMeal.meal_hours || 0) * 60));
+    }
+    const mealMin = Math.max(0, Math.round(Number(mealInput.value || 0)));
+
+    const tbody = $("#attendanceTable");
+    if (!state.activeEmployees.length) {
+      tbody.innerHTML = `<tr><td colspan="10" class="empty">No hay empleados activos.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = state.activeEmployees.map(e => {
+      const a = byEmp[e.id] || {};
+      const arr = arrByEmp[e.id] || {};
+      const scheduled = a.scheduled_entry || e.entry_time || arr.expected_time || "07:00";
+      const actual = a.entry_time || arr.actual_time || "";
+      const mins = minutesLate(scheduled, actual);
+      const st = arrStatus(mins, tol);
+      const hours = a.id ? fmtNum(a.worked_hours) : "0";
+      const lockTime = (state.currentUser || {}).role !== "superadmin";
+      const rowMeal = a.id && a.meal_hours != null ? Math.round(Number(a.meal_hours) * 60) : (e.meal_minutes ?? mealMin);
+      let novelty = "Sin registro";
+      if (a.id) {
+        novelty = !a.absence_type || a.absence_type === "Ninguna" ? "-" : esc(a.absence_type) + (a.origin === "Automática" ? " (automática)" : "");
+      }
+      const actions = a.id
+        ? `<button class="btn small secondary" onclick="openAttendanceEdit(${a.id})">Validar / Editar</button>
+           <button class="btn small danger" onclick="deleteAttendance(${a.id})">Eliminar</button>`
+        : `<span class="hint">—</span>`;
+      return `<tr data-emp="${e.id}" data-att="${a.id || ""}" data-scheduled="${esc(scheduled)}">
+        <td><b>${esc(e.full_name)}</b><div class="hint" style="margin:0">${esc(e.position || "")}</div></td>
+        <td class="num">${fmtNum(e.workday_hours)} h</td>
+        <td class="num"><input class="cell in-meal" type="number" min="0" step="1" value="${rowMeal}" title="Comida (min) para todos los empleados"></td>
+        <td><input class="cell in-entry" type="time" value="${esc(actual)}" ${lockTime ? "disabled title=\"Solo el superadministrador registra o corrige las horas\"" : ""}></td>
+        <td><input class="cell in-exit" type="time" value="${esc(a.exit_time || "")}" ${lockTime ? "disabled title=\"Solo el superadministrador registra o corrige las horas\"" : ""}></td>
+        <td class="num hours-cell">${hours}</td>
+        <td class="num mins-cell">${mins}</td>
+        <td class="st-cell ${st.cls}">${st.label}</td>
+        <td>${novelty}</td>
+        <td>${actions}</td>
+      </tr>`;
+    }).join("");
+
+    const recalcRow = tr => {
+      const entry = tr.querySelector(".in-entry").value;
+      const exit = tr.querySelector(".in-exit").value;
+      const h = hoursBetween(entry, exit, tr.querySelector(".in-meal").value);
+      tr.querySelector(".hours-cell").textContent = fmtNum(h);
+      const m = minutesLate(tr.dataset.scheduled, entry);
+      const t = Number($("#attTolerance").value || 0);
+      const s = arrStatus(m, t);
+      tr.querySelector(".mins-cell").textContent = m;
+      const cell = tr.querySelector(".st-cell");
+      cell.className = "st-cell " + s.cls;
+      cell.textContent = s.label;
+    };
+    const syncMeal = (value, source) => {
+      const m = String(Math.max(0, Math.round(Number(value) || 0)));
+      mealInput.value = m;
+      mealInput.dataset.editedFor = d;
+      tbody.querySelectorAll(".in-meal").forEach(inp => {
+        if (inp !== source) inp.value = m;
+      });
+      tbody.querySelectorAll("tr[data-emp]").forEach(tr => recalcRow(tr));
+    };
+    tbody.querySelectorAll("tr[data-emp]").forEach(tr => {
+      tr.querySelector(".in-entry").addEventListener("change", () => recalcRow(tr));
+      tr.querySelector(".in-exit").addEventListener("change", () => recalcRow(tr));
+      tr.querySelector(".in-meal").addEventListener("input", (ev) => syncMeal(ev.target.value, ev.target));
+    });
+    mealInput.oninput = () => syncMeal(mealInput.value, null);
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function restDayAll() {
+  const d = $("#attDate").value;
+  if (!d) { showAlert("Selecciona una fecha", "error"); return; }
+  try {
+    const prev = await api("/api/attendance/rest-day-all", { method: "POST", body: { work_date: d, dry_run: true } });
+    if (!confirm(`Se marcarán ${prev.marked} empleados como descanso el ${d}. No se descuenta nada. ${prev.skipped} ya tienen marca o novedad y no se cambian. ¿Continuar?`)) return;
+    const res = await api("/api/attendance/rest-day-all", { method: "POST", body: { work_date: d } });
+    showAlert(`Descanso marcado para ${res.marked} empleado(s)`, "success");
+    await Promise.all([loadAttendanceDay(), loadCompliance()]);
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function saveAttendance() {
+  const d = $("#attDate").value;
+  if (!d) { showAlert("Selecciona una fecha", "error"); return; }
+  const rows = $$("#attendanceTable tr[data-emp]");
+  if (!rows.length) { showAlert("Primero carga el día", "error"); return; }
+  const mealMinutes = Math.max(0, Math.round(Number($("#attMealMinutes").value || 0)));
+  const mealHours = Math.round(mealMinutes / 60 * 10000) / 10000;
+  // Los campos ocultos de esta pestaña (ausencia, observación, soporte y entrada programada)
+  // se conservan tal como están en la base: aquí solo se captura entrada/salida y comida.
+  const byEmp = {};
+  (state.attendanceRows || []).forEach(a => { byEmp[a.employee_id] = a; });
+  const arrByEmp = {};
+  (state.attendanceArrivals || []).forEach(a => { arrByEmp[a.employee_id] = a; });
+  const records = [];
+  const arrivals = [];
+  try {
+    for (const tr of rows) {
+      const entry = tr.querySelector(".in-entry").value || null;
+      const exit = tr.querySelector(".in-exit").value || null;
+      const eid = Number(tr.dataset.emp);
+      const existing = byEmp[eid] || {};
+      if (!entry && !exit) continue;
+      records.push({
+        employee_id: eid,
+        scheduled_entry: existing.scheduled_entry || tr.dataset.scheduled || "07:00",
+        entry_time: entry, exit_time: exit,
+        meal_hours: Math.round(Math.max(0, Number(tr.querySelector(".in-meal").value || 0)) / 60 * 10000) / 10000,
+        absence_type: existing.absence_type || "Ninguna",
+        observation: existing.observation || "",
+        attachment_path: existing.attachment_path || null
+      });
+      if (entry) {
+        const arr = arrByEmp[eid] || {};
+        arrivals.push({
+          employee_id: eid,
+          expected_time: existing.scheduled_entry || arr.expected_time || "07:00",
+          actual_time: entry,
+          notes: arr.notes || existing.observation || ""
+        });
+      }
+    }
+    if (!records.length) { showAlert("No hay filas con datos para guardar", "info"); return; }
+    const res = await api("/api/attendance/batch", {
+      method: "POST", body: { work_date: d, records: records }
+    });
+    // La misma pestaña registra la llegada del día (base para enlazar el QR futuro).
+    if (arrivals.length) {
+      await api("/api/arrival/batch", {
+        method: "POST",
+        body: {
+          record_date: d,
+          tolerance_minutes: Number($("#attTolerance").value || 10),
+          bonus_amount: 0, records: arrivals
+        }
+      });
+    }
+    showAlert(`Asistencia guardada: ${res.saved} registros · ${arrivals.length} llegada(s)`, "success");
+    await Promise.all([loadAttendanceDay(), loadCompliance()]);
+    await loadDashboard();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+/* ---------------- edicion / borrado de registros ---------------- */
+function findAttendanceRecord(id) {
+  const pools = [
+    state.attendanceRows || [],
+    state.permitRows || [],
+    (state.novelties && state.novelties.details) || []
+  ];
+  for (const pool of pools) {
+    const r = pool.find(x => Number(x.id) === Number(id));
+    if (r) {
+      return Object.assign({}, r, { work_date: r.work_date || r.date });
+    }
+  }
+  return null;
+}
+
+function fillAttendanceTypeSelect(selected) {
+  const sel = $("#attEditType");
+  if (!sel) return;
+  sel.innerHTML = state.absenceTypes.map(t =>
+    `<option value="${esc(t.name)}" ${t.name === selected ? "selected" : ""}>${esc(t.name)}</option>`
+  ).join("");
+}
+
+function updateAttendanceEditTimed() {
+  const row = $("#attEditTimedRow");
+  if (!row) return;
+  row.style.display = isTimedPermType($("#attEditType").value) ? "" : "none";
+}
+
+// El modal se comparte con Novedades y Permisos. Desde Asistencia solo se editan
+// fecha, entrada, salida y comida; el resto de campos se oculta y se conserva.
+function setAttendanceEditMode(source) {
+  const simple = source === "attendance";
+  ["attEditTypeWrap", "attEditScheduledWrap", "attEditObservationWrap", "attEditSupportRow"].forEach(id => {
+    const el = $("#" + id);
+    if (el) el.style.display = simple ? "none" : "";
+  });
+  const title = $("#attEditTitle");
+  if (title) title.textContent = simple ? "Editar asistencia" : "Editar novedad";
+  const mealLabel = $("#attEditMealLabel");
+  if (mealLabel) mealLabel.textContent = simple ? "Comida (min)" : "Comida (h)";
+  const mealInput = $("#attEditMeal");
+  if (mealInput) mealInput.step = simple ? "1" : "0.5";
+  if (simple) {
+    const timed = $("#attEditTimedRow");
+    if (timed) timed.style.display = "none";
+  } else {
+    updateAttendanceEditTimed();
+  }
+}
+
+function openAttendanceEdit(id, source) {
+  const a = findAttendanceRecord(id);
+  if (!a) {
+    showAlert("No encontré el registro. Actualiza la tabla e inténtalo de nuevo.", "error");
+    return;
+  }
+  state.editingSource = source || "attendance";
+  setAttendanceEditMode(state.editingSource);
+  state.editingAttendance = a;
+  $("#attEditId").value = a.id;
+  $("#attEditIntro").textContent =
+    `${a.full_name || "Empleado"} · ${fmtDateShort(a.work_date)}`;
+  fillAttendanceTypeSelect(a.absence_type || "Ninguna");
+  $("#attEditDate").value = a.work_date || state.today;
+  $("#attEditScheduled").value = a.scheduled_entry || "07:00";
+  $("#attEditEntry").value = a.entry_time || "";
+  $("#attEditExit").value = a.exit_time || "";
+  const canEditTimes = (state.currentUser || {}).role === "superadmin";
+  $("#attEditEntry").disabled = !canEditTimes;
+  $("#attEditExit").disabled = !canEditTimes;
+  $("#attEditMeal").value = state.editingSource === "attendance"
+    ? ($("#attMealMinutes").value || 60)
+    : (a.meal_hours != null ? a.meal_hours : 1);
+  $("#attEditLateHours").value = a.discounted_hours != null ? a.discounted_hours : "";
+  $("#attEditDiscountHours").value = a.discounted_hours != null ? a.discounted_hours : "";
+  $("#attEditObservation").value = a.observation || "";
+  $("#attEditFile").value = "";
+  $("#attEditCurrentFile").textContent = a.attachment_path
+    ? `📎 ${String(a.attachment_path).split("/").pop()}`
+    : "Sin soporte";
+  const warn = $("#attEditWarning");
+  if (state.editingSource !== "attendance" && a.absence_type === "Remunerado" && !a.attachment_path) {
+    warn.textContent = "Sin soporte, al cierre de quincena se convierte en Permiso no remunerado ($85.000/día).";
+    warn.classList.remove("hidden");
+  } else {
+    warn.classList.add("hidden");
+  }
+  updateAttendanceEditTimed();
+  $("#attendanceEditModal").classList.remove("hidden");
+}
+
+function closeAttendanceEdit() {
+  $("#attendanceEditModal").classList.add("hidden");
+  state.editingAttendance = null;
+}
+
+async function saveAttendanceEdit() {
+  const a = state.editingAttendance;
+  if (!a) return;
+  const simple = state.editingSource === "attendance";
+  const type = simple ? (a.absence_type || "Ninguna") : $("#attEditType").value;
+  const btn = $("#attEditSave");
+  btn.disabled = true;
+  btn.textContent = "Guardando…";
+  try {
+    let path = a.attachment_path || null;
+    const workDate = $("#attEditDate").value || a.work_date;
+    const fileInput = $("#attEditFile");
+    if (!simple && fileInput.files && fileInput.files.length) {
+      path = await uploadIfAny(fileInput, workDate, workDate + "_" + a.employee_id);
+    }
+    if (simple) {
+      $("#attMealMinutes").value = String(Math.max(0, Math.round(Number($("#attEditMeal").value || 0))));
+    }
+    const mealMinutes = Math.max(0, Math.round(Number($("#attMealMinutes").value || 0)));
+    const body = {
+      work_date: workDate,
+      scheduled_entry: simple ? (a.scheduled_entry || "07:00") : ($("#attEditScheduled").value || "07:00"),
+      entry_time: $("#attEditEntry").value || null,
+      exit_time: $("#attEditExit").value || null,
+      meal_hours: simple ? Math.round(mealMinutes / 60 * 10000) / 10000 : Number($("#attEditMeal").value || 0),
+      absence_type: type,
+      observation: simple ? (a.observation || "") : $("#attEditObservation").value.trim(),
+      attachment_path: path
+    };
+    if (!simple && isTimedPermType(type)) {
+      body.discount_hours = Number($("#attEditDiscountHours").value || 0);
+    } else if (simple && isTimedPermType(type) && a.discounted_hours != null) {
+      body.discount_hours = a.discounted_hours;
+    }
+    await api("/api/attendance/" + a.id, { method: "PUT", body });
+    if (body.entry_time) {
+      await api("/api/arrival/batch", {
+        method: "POST",
+        body: {
+          record_date: workDate,
+          tolerance_minutes: Number($("#attTolerance").value || 10),
+          bonus_amount: 0,
+          records: [{
+            employee_id: a.employee_id,
+            expected_time: body.scheduled_entry,
+            actual_time: body.entry_time,
+            notes: body.observation
+          }]
+        }
+      });
+    }
+    closeAttendanceEdit();
+    showAlert("Novedad actualizada y nómina recalculada", "success");
+    await Promise.all([loadAttendanceDay(), loadCompliance()]);
+    if (state.permitRows && state.permitRows.length) await loadPermitRecords();
+    if (state.novPeriod && $("#novMonth").value) await loadNovelties();
+  } catch (err) {
+    showAlert(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Guardar cambios";
+  }
+}
+
+async function deleteAttendance(id) {
+  const a = findAttendanceRecord(id);
+  const label = a
+    ? `${a.full_name || "Empleado"} · ${fmtDateShort(a.work_date)} · ${a.absence_type}`
+    : `Registro #${id}`;
+  if (!confirm(`¿Eliminar ${label}?\nEsta acción no se puede deshacer.`)) return;
+  try {
+    await api("/api/attendance/" + id, { method: "DELETE" });
+    showAlert("Registro eliminado", "success");
+    await Promise.all([loadAttendanceDay(), loadCompliance()]);
+    if (state.permitRows && state.permitRows.length) await loadPermitRecords();
+    if (state.novPeriod && $("#novMonth").value) await loadNovelties();
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+let pendingPermission = null;
+
+function fmtDateShort(iso) {
+  if (!iso) return "—";
+  const parts = String(iso).split("-");
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : iso;
+}
+
+function collectPermissionRange() {
+  const eid = $("#permEmployee").value;
+  const start = $("#permStart").value;
+  const end = $("#permEnd").value;
+  const type = $("#permType").value;
+  const timed = isTimedPermType(type);
+  const lateHours = timed ? Number($("#permLateHours").value || 0) : 0;
+  const discountHours = timed ? Number($("#permDiscountHours").value || 0) : 0;
+  const expected = $("#permExpectedTime").value || null;
+  const rawNotes = $("#permNotes").value.trim();
+  const noteParts = [];
+  if (expected) noteParts.push(`Entrada programada autorizada: ${expected}.`);
+  if (timed && (lateHours > 0 || discountHours > 0)) {
+    noteParts.push(`Retardo/salida anticipada: ${lateHours} h registradas, ${discountHours} h descontadas.`);
+  }
+  if (rawNotes) noteParts.push(rawNotes);
+  if (!eid || !start || !end) { showAlert("Completa empleado y fechas", "error"); return null; }
+  if (end < start) { showAlert("La fecha final no puede ser anterior a la inicial", "error"); return null; }
+  if (timed && discountHours > 12) { showAlert("Las horas a descontar no pueden superar 12", "error"); return null; }
+  const emp = (state.activeEmployees || []).find(e => e.id === Number(eid));
+  const days = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
+  const daily = emp ? Number(emp.daily_salary || 0) : 0;
+  const hourly = daily / (Number(emp && emp.workday_hours) || 12);
+  return {
+    eid: Number(eid), start, end, type, timed, lateHours, discountHours,
+    expected, notes: noteParts.join(" "), days,
+    employee: emp ? emp.full_name : ("Empleado #" + eid),
+    hourly, discountMoney: discountHours * hourly,
+    fileInput: $("#permFile")
+  };
+}
+
+function openPermissionConfirm() {
+  const data = collectPermissionRange();
+  if (!data) return;
+  pendingPermission = data;
+  const rows = [
+    ["Empleado", data.employee],
+    ["Novedad", data.type],
+    ["Desde", fmtDateShort(data.start)],
+    ["Hasta", fmtDateShort(data.end)],
+    ["Días", data.days + (data.days === 1 ? " día" : " días")]
+  ];
+  if (data.timed) {
+    rows.push(["Horas de retardo", fmtNum(data.lateHours) + " h"]);
+    rows.push(["Horas a descontar", fmtNum(data.discountHours) + " h" +
+      (data.discountHours > 0 ? " ≈ " + fmtMoney2(data.discountMoney) : " (sin descuento)")]);
+  }
+  if (data.expected) rows.push(["Entrada programada", data.expected]);
+  const file = data.fileInput && data.fileInput.files && data.fileInput.files[0];
+  rows.push(["Soporte", file ? file.name : "Sin soporte"]);
+  if (data.notes) rows.push(["Observación", data.notes]);
+  $("#noveltyConfirmBody").innerHTML = rows.map(([k, v]) =>
+    `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  const warn = $("#noveltyConfirmWarning");
+  if (data.type === "Remunerado" && !file) {
+    warn.textContent = "Este Remunerado no tiene soporte. Al cerrar la quincena se convertirá en Permiso no remunerado ($85.000 por día).";
+    warn.classList.remove("hidden");
+  } else {
+    warn.classList.add("hidden");
+  }
+  $("#noveltyConfirmModal").classList.remove("hidden");
+  $("#noveltyConfirmOk").focus();
+}
+
+function closePermissionConfirm() {
+  $("#noveltyConfirmModal").classList.add("hidden");
+  pendingPermission = null;
+}
+
+async function confirmPermissionRange() {
+  if (!pendingPermission) return;
+  const data = pendingPermission;
+  const btn = $("#noveltyConfirmOk");
+  btn.disabled = true;
+  btn.textContent = "Registrando…";
+  try {
+    const path = await uploadIfAny(data.fileInput, data.start, data.start + "_permiso_" + data.eid);
+    const res = await api("/api/permissions/range", {
+      method: "POST",
+      body: {
+        employee_id: data.eid, start_date: data.start, end_date: data.end,
+        absence_type: data.type, attachment_path: path, notes: data.notes,
+        expected_time: data.expected, discount_hours: data.discountHours
+      }
+    });
+    closePermissionConfirm();
+    showAlert(`Novedad "${data.type}" registrada en ${res.saved} día(s)`, "success");
+    $("#permFile").value = "";
+    $("#permNotes").value = "";
+    $("#permExpectedTime").value = "";
+    $("#permLateHours").value = "";
+    $("#permDiscountHours").value = "";
+    updatePermHoursHint();
+    await Promise.all([loadAttendanceDay(), loadCompliance()]);
+    await loadPermitRecords();
+  } catch (err) {
+    showAlert(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Sí, registrar";
+  }
+}
+
+/* ---------------- cumplimiento ---------------- */
+async function loadCompliance() {
+  const month = $("#arrMonth").value;
+  if (!month) return;
+  try {
+    const rows = await api("/api/compliance-summary?month=" + month);
+    const tbody = $("#complianceTable");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty">Sin datos.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(r => {
+      const total = Number(r.total || 0);
+      const pct = total ? Math.round((Number(r.cumple || 0) / total) * 100) : 0;
+      return `<tr>
+        <td>${esc(r.full_name)}</td>
+        <td>${esc(r.position || "")}</td>
+        <td class="num status-cumple">${r.cumple || 0}</td>
+        <td class="num status-medio">${r.medio || 0}</td>
+        <td class="num status-no">${r.no_cumple || 0}</td>
+        <td class="num">${total}</td>
+        <td class="num"><b>${pct}%</b></td>
+      </tr>`;
+    }).join("");
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+/* ---------------- bono por cumplimiento ---------------- */
+const BONUS_AMOUNTS = { 1: 170000, 2: 130000, 3: 90000, 4: 70000, 5: 40000 };
+
+async function loadPunctuality() {
+  const month = $("#bonusMonth").value;
+  const tbody = $("#punctualityTable");
+  if (!tbody) return;
+  if (!month) {
+    tbody.innerHTML = `<tr><td colspan="11" class="empty">Selecciona un mes.</td></tr>`;
+    return;
+  }
+  try {
+    const rows = await api("/api/punctuality-ranking?month=" + encodeURIComponent(month));
+    state.punctuality = rows;
+    renderPunctuality();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function renderPunctuality() {
+  const tbody = $("#punctualityTable");
+  const hint = $("#punctualityHint");
+  if (!tbody) return;
+  const rows = state.punctuality || [];
+  const month = $("#bonusMonth").value;
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="11" class="empty">No hay llegadas registradas en ${esc(month || "")}.</td></tr>`;
+    if (hint) hint.textContent = "";
+    return;
+  }
+  const assigned = {};
+  (state.bonusPositions || []).forEach(p => { assigned[p.employee_id] = p; });
+  tbody.innerHTML = rows.map(r => {
+    const top = Number(r.rank) <= 5;
+    const asg = assigned[r.employee_id];
+    const puesto = asg
+      ? `<span class="badge active">${asg.position}.°</span>`
+      : (top ? `<span class="badge gold">Top ${r.rank}</span>` : `<span class="badge neutral">—</span>`);
+    const action = top
+      ? (asg
+          ? `<span class="hint">Ya postulado</span>`
+          : `<button class="btn small" onclick="postulateRank(${r.rank})">Postular ${r.rank}.°</button>`)
+      : "";
+    return `<tr class="${top ? "top-rank" : ""}">
+      <td class="num">${r.rank}</td>
+      <td><b>${esc(r.employee)}</b></td>
+      <td>${esc(r.position || "")}</td>
+      <td class="num">${r.total}</td>
+      <td class="num status-cumple">${r.cumple}</td>
+      <td class="num status-medio">${r.medio}</td>
+      <td class="num status-no">${r.no_cumple}</td>
+      <td class="num"><b>${r.compliance_pct}%</b></td>
+      <td class="num">${r.avg_minutes_late}</td>
+      <td>${puesto}</td>
+      <td>${action}</td>
+    </tr>`;
+  }).join("");
+  if (hint) {
+    const top5 = rows.slice(0, 5)
+      .map(r => `${r.rank}. ${r.employee} (${r.cumple}/${r.total})`)
+      .join(" · ");
+    hint.innerHTML = `<b>Top 5:</b> ${esc(top5)}`;
+  }
+}
+
+async function loadBonusPositions() {
+  const period = $("#bonusMonth").value;
+  try {
+    const rows = await api("/api/bonus-positions?period=" + encodeURIComponent(period || ""));
+    state.bonusPositions = rows;
+    const tbody = $("#bpTable");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="empty">No hay puestos asignados en ${esc(period)}.</td></tr>`;
+    } else {
+      tbody.innerHTML = rows.map(b => `<tr>
+        <td>${esc(b.period)}</td>
+        <td>${esc(b.full_name)}</td>
+        <td class="num">${b.position}.°</td>
+        <td class="num">${fmtMoney(b.amount)}</td>
+        <td>${esc(b.notes || "")}</td>
+        <td><button class="btn small danger" onclick="deleteBonusPosition(${b.id})">Eliminar</button></td>
+      </tr>`).join("");
+    }
+    renderPunctuality();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function assignBonusPositionApi(eid, period, position, notes, amount) {
+  await api("/api/bonus-positions", {
+    method: "POST",
+    body: {
+      employee_id: Number(eid), period: period, position: Number(position),
+      amount: Number(amount || BONUS_AMOUNTS[position] || 0), notes: notes || ""
+    }
+  });
+}
+
+async function postulateRank(rank) {
+  const row = (state.punctuality || []).find(r => Number(r.rank) === Number(rank));
+  if (!row) return;
+  const period = $("#bonusMonth").value;
+  if (!period) { showAlert("Selecciona el mes", "error"); return; }
+  const amount = BONUS_AMOUNTS[rank] || 0;
+  if (!confirm(`¿Postular a ${row.employee} en el puesto ${rank}.° por ${fmtMoney(amount)}?`)) return;
+  try {
+    await assignBonusPositionApi(row.employee_id, period, rank,
+      `Ranking: ${row.cumple}/${row.total} llegadas a tiempo (${row.compliance_pct}%)`, amount);
+    showAlert("Puesto asignado", "success");
+    await loadBonusPositions();
+    await loadDashboard();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function autoPostulateTop5() {
+  const period = $("#bonusMonth").value;
+  if (!period) { showAlert("Selecciona el mes", "error"); return; }
+  if (!state.punctuality.length) await loadPunctuality();
+  if (!state.punctuality.length) {
+    showAlert("No hay llegadas registradas en ese mes", "error");
+    return;
+  }
+  if (!confirm(`Se asignarán los puestos 1.° a 5.° de ${period} según el ranking de puntualidad. Esto reemplaza los puestos ya asignados en ese mes. ¿Continuar?`)) return;
+  try {
+    const res = await api("/api/bonus-positions/auto", {
+      method: "POST", body: { period: period, replace: true }
+    });
+    showAlert(`Top 5 postulado: ${res.assigned.length} puesto(s)`, "success");
+    await loadBonusPositions();
+    await loadDashboard();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function assignBonusPosition() {
+  const eid = $("#bpEmp").value;
+  const period = $("#bonusMonth").value;
+  const position = Number($("#bpPosition").value);
+  const notes = $("#bpNotes").value.trim();
+  if (!eid) { showAlert("Selecciona un empleado", "error"); return; }
+  if (!period) { showAlert("Selecciona el mes", "error"); return; }
+  const sel = $("#bpEmp");
+  const name = sel.selectedOptions && sel.selectedOptions[0]
+    ? sel.selectedOptions[0].textContent : "el empleado";
+  if (!confirm(`¿Asignar el puesto ${position}.° a ${name} en ${period} por ${fmtMoney(BONUS_AMOUNTS[position])}?`)) return;
+  try {
+    await assignBonusPositionApi(eid, period, position, notes, BONUS_AMOUNTS[position]);
+    showAlert("Puesto asignado", "success");
+    $("#bpNotes").value = "";
+    await loadBonusPositions();
+    await loadDashboard();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function deleteBonusPosition(id) {
+  if (!confirm("¿Eliminar esta asignación de puesto?")) return;
+  try {
+    await api("/api/bonus-positions/" + id, { method: "DELETE" });
+    showAlert("Asignación eliminada", "success");
+    await loadBonusPositions();
+    await loadDashboard();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+/* ---------------- bonos ---------------- */
+async function initBonusesTab() {
+  if (!state.activeEmployees) await loadActiveEmployeesForSelects();
+  await loadBonusPositions();
+  await loadPunctuality();
+  await loadBonuses();
+}
+
+async function saveBonus() {
+  const eid = $("#bonusEmployee").value;
+  const amount = Number($("#bonusAmount").value || 0);
+  if (!eid) { showAlert("Selecciona un empleado", "error"); return; }
+  if (amount <= 0) { showAlert("El monto debe ser mayor a cero", "error"); return; }
+  try {
+    await api("/api/bonuses", {
+      method: "POST",
+      body: {
+        employee_id: Number(eid),
+        bonus_date: $("#bonusDate").value,
+        concept: $("#bonusConcept").value.trim(),
+        amount: amount,
+        authorized_by: $("#bonusAuthorized").value.trim(),
+        observation: $("#bonusObservation").value.trim()
+      }
+    });
+    showAlert("Bono registrado", "success");
+    $("#bonusAmount").value = 0;
+    $("#bonusConcept").value = "";
+    $("#bonusObservation").value = "";
+    await loadBonuses();
+    await loadDashboard();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function loadBonuses() {
+  const month = $("#bonusMonth").value;
+  try {
+    const rows = await api("/api/bonuses?month=" + encodeURIComponent(month || ""));
+    const tbody = $("#bonusesTable");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty">No hay bonos registrados en ${esc(month)}.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(b => `<tr>
+      <td>${esc(b.bonus_date)}</td>
+      <td>${esc(b.full_name)}</td>
+      <td>${esc(b.concept || "")}</td>
+      <td class="num">${fmtMoney(b.amount)}</td>
+      <td>${esc(b.authorized_by || "")}</td>
+      <td>${esc(b.observation || "")}</td>
+      <td><button class="btn small danger" onclick="deleteBonus(${b.id})">Eliminar</button></td>
+    </tr>`).join("");
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function deleteBonus(id) {
+  if (!confirm("¿Eliminar este bono?")) return;
+  try {
+    await api("/api/bonuses/" + id, { method: "DELETE" });
+    showAlert("Bono eliminado", "success");
+    await loadBonuses();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+/* ---------------- resumen / reportes ---------------- */
+function currentQuincena(month) {
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  if (month && month !== currentMonth) return null;
+  return now.getDate() <= 15 ? "q1" : "q2";
+}
+
+function setReportPeriod(period) {
+  state.reportPeriod = period;
+  $$("#quincenaSwitch button").forEach(b =>
+    b.classList.toggle("active", b.dataset.period === period));
+}
+
+function setProbPeriod(period) {
+  state.probationPeriod = period;
+  $$("#probPeriod button").forEach(b =>
+    b.classList.toggle("active", b.dataset.period === period));
+}
+
+async function fillPayslipEmployees() {
+  if (!state.activeEmployees) await loadActiveEmployeesForSelects();
+  const sel = $("#payslipEmployee");
+  const current = sel.value;
+  sel.innerHTML = (state.activeEmployees || []).map(e =>
+    `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
+  if (current) sel.value = current;
+}
+
+function openPayslip() {
+  const month = $("#sumMonth").value;
+  const eid = $("#payslipEmployee").value;
+  const period = $("#payslipPeriod").value;
+  if (!month || !eid) { showAlert("Selecciona el mes y el empleado", "error"); return; }
+  window.open(`/api/payslip?employee_id=${encodeURIComponent(eid)}&month=${encodeURIComponent(month)}&period=${encodeURIComponent(period)}`, "_blank");
+}
+
+async function loadSummary() {
+  const month = $("#sumMonth").value;
+  if (!month) return;
+  fillPayslipEmployees();
+  if (!state.reportPeriod) setReportPeriod(currentQuincena(month) || "q1");
+  const period = state.reportPeriod;
+  setReportPeriod(period);
+  try {
+    const data = await api(`/api/summary?month=${month}&period=${period}&group=planta&pay_rest_day=0`);
+    $("#quincenaReports").innerHTML = renderSummaryCard(period, data, "planta", true);
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function renderSummaryCard(period, data, group, showClose) {
+  const t = data.totals;
+  const title = period === "q1" ? "Primera quincena" : "Segunda quincena";
+  const label = period === "q1" ? "1 – 15" : "16 – fin de mes";
+  const rows = data.rows.map(r => `<tr>
+      <td class="num">${r.n}</td>
+      <td><b>${esc(r.employee)}</b></td>
+      <td><span class="badge ${r.status === "Activo" ? "active" : "inactive"}">${esc(r.status)}</span></td>
+      <td class="num">${r.payable_days}</td>
+      <td class="num">${fmtNum(r.worked_hours)}</td>
+      <td class="num">${fmtMoney(r.discount_day)}</td>
+      <td class="num">${fmtMoney(r.discount_transport)}</td>
+      <td class="num">${fmtMoney(r.discount_bonus)}</td>
+      <td class="num">${fmtMoney(r.health_discount + r.pension_discount)}</td>
+      <td class="num">${fmtMoney(r.festive_bonus)}</td>
+      <td class="num">${fmtMoney(r.discount_money)}</td>
+      <td class="num"><b>${fmtMoney(r.net)}</b></td>
+    </tr>`).join("");
+  const body = rows || `<tr><td colspan="12" class="empty">Sin empleados en esta quincena.</td></tr>`;
+  const extras = [];
+  if (t.transport_total > 0) extras.push(`Auxilio: <b>+${fmtMoney(t.transport_total)}</b>`);
+  if (t.bonus_total > 0) extras.push(`Bono: <b>+${fmtMoney(t.bonus_total)}</b>`);
+  if (t.festive_bonus > 0) extras.push(`Dominical: <b>+${fmtMoney(t.festive_bonus)}</b>`);
+  const extraLine = extras.length ? " · " + extras.join(" · ") : "";
+
+  return `<div class="card" data-quincena="${period}" data-group="${group}">
+    <h2>${title} <span class="badge gold">${label}</span></h2>
+    <div class="hint">
+      Periodo: ${data.start} a ${data.end} · Sueldo: <b>${fmtMoney(t.base_salary)}</b>
+      · Descuento bruto: <b>−${fmtMoney(t.discount_money)}</b>${extraLine}
+      · Neto a pagar: <b>${fmtMoney(t.net)}</b>
+    </div>
+    <div class="kpi" style="margin-bottom:14px">
+      <div class="box green"><div class="label">Días a pagar</div><div class="value">${t.payable_days || ""}</div></div>
+      <div class="box"><div class="label">Horas trabajadas</div><div class="value">${fmtNum(t.worked_hours)} h</div></div>
+      <div class="box"><div class="label">Desc. día</div><div class="value">${fmtMoney(t.discount_day)}</div></div>
+      <div class="box"><div class="label">Desc. auxilio</div><div class="value">${fmtMoney(t.discount_transport)}</div></div>
+      <div class="box"><div class="label">Desc. bono</div><div class="value">${fmtMoney(t.discount_bonus)}</div></div>
+      <div class="box orange"><div class="label">Salud + pensión</div><div class="value">${fmtMoney(t.health_discount + t.pension_discount)}</div></div>
+      <div class="box brand"><div class="label">Neto a pagar</div><div class="value">${fmtMoney(t.net)}</div></div>
+    </div>
+    <div class="table-wrap" style="max-height:60vh">
+      <table>
+        <thead>
+          <tr>
+            <th class="num">N</th><th>Empleado</th><th>Estado</th><th class="num">Días</th>
+            <th class="num">H. trabajadas</th><th class="num">Día $</th><th class="num">Auxilio $</th>
+            <th class="num">Bono $</th><th class="num">Ley $</th><th class="num">Dom. $</th>
+            <th class="num">Desc. bruto $</th><th class="num">Neto $</th>
+          </tr>
+        </thead>
+        <tbody>${body}</tbody>
+        <tfoot>
+          <tr>
+            <td colspan="3">TOTALES</td>
+            <td class="num">${t.payable_days || t.days_worked}</td>
+            <td class="num">${fmtNum(t.worked_hours)}</td>
+            <td class="num">${fmtMoney(t.discount_day)}</td>
+            <td class="num">${fmtMoney(t.discount_transport)}</td>
+            <td class="num">${fmtMoney(t.discount_bonus)}</td>
+            <td class="num">${fmtMoney(t.health_discount + t.pension_discount)}</td>
+            <td class="num">${fmtMoney(t.festive_bonus)}</td>
+            <td class="num">${fmtMoney(t.discount_money)}</td>
+            <td class="num">${fmtMoney(t.net)}</td>
+          </tr>
+        </tfoot>
+      </table>
+    </div>
+    <div class="actions">
+      <button class="btn secondary" data-export="csv">CSV</button>
+      <button class="btn success" data-export="xlsx">Excel</button>
+      <button class="btn danger" data-export="pdf">PDF</button>
+      <button class="btn gold" data-export="zip">ZIP + soportes</button>
+      ${showClose ? `<button class="btn danger" data-close="1">Cerrar ${title.toLowerCase()}</button>` : ""}
+    </div>
+  </div>`;
+}
+
+function exportSummary(kind, group, monthSelector, period) {
+  const month = $(monthSelector).value;
+  const base = kind === "zip" ? "/api/export/zip" : `/api/export/summary.${kind}`;
+  window.location.href = `${base}?month=${month}&period=${period}&group=${group}&pay_rest_day=0`;
+}
+
+function exportQuincena(kind) {
+  exportSummary(kind, "planta", "#sumMonth", state.reportPeriod || "q1");
+}
+
+async function closeQuincena() {
+  const month = $("#sumMonth").value;
+  const period = state.reportPeriod || "q1";
+  const label = period === "q1" ? "primera quincena (1–15)" : "segunda quincena (16–fin de mes)";
+  if (!confirm(`¿Cerrar la ${label} de ${month}? Las novedades "Remunerado" sin soporte pasarán a "Permiso no remunerado".`)) return;
+  try {
+    const res = await api("/api/close-period", { method: "POST", body: { month: month, period: period } });
+    showAlert(`Cierre realizado: ${res.reclassified} permiso(s) reclasificado(s)`, "success");
+    await loadSummary();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+/* ---------------- nomina periodo de prueba ---------------- */
+async function loadProbationTab() {
+  if (!state.probationPeriod) {
+    state.probationPeriod = currentQuincena($("#probMonth").value) || state.reportPeriod || "q1";
+  }
+  setProbPeriod(state.probationPeriod);
+  await Promise.all([loadProbationSummary(), loadProbationEmployees(), loadProbPayments()]);
+}
+
+async function loadProbationSummary() {
+  const month = $("#probMonth").value;
+  if (!month) return;
+  const period = state.probationPeriod || "q1";
+  try {
+    const data = await api(`/api/summary?month=${month}&period=${period}&group=prueba&pay_rest_day=0`);
+    $("#probationReports").innerHTML = renderSummaryCard(period, data, "prueba", false);
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function loadProbationEmployees() {
+  try {
+    const rows = await api("/api/employees?status=Activo&group=prueba");
+    state.probationEmployees = rows;
+    const tbody = $("#probationEmployeesTable");
+    if (!tbody) return;
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty">No hay empleados en periodo de prueba.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(e => `<tr>
+      <td><b>${esc(e.full_name)}</b><div class="hint" style="margin:0">${esc(e.code || "")}</div></td>
+      <td>${esc(e.position || "")}</td>
+      <td class="num">${fmtMoney(e.daily_salary)}</td>
+      <td class="num">${e.probation_days != null ? e.probation_days : "—"}</td>
+      <td><button class="btn gold small" onclick="promoteProbationEmployee(${e.id})">Pasar a nómina</button></td>
+    </tr>`).join("");
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function promoteProbationEmployee(id) {
+  const emp = state.probationEmployees.find(e => Number(e.id) === Number(id));
+  if (!emp) return;
+  const role = probationRoleFor(emp.position);
+  const newPosition = role ? PROBATION_ROLES[role].normal : (emp.position || "Auxiliar de Bodega");
+  const plant = (state.salaryTable || []).find(r => r.key === "planta_12");
+  state.pendingPromotion = { emp, newPosition };
+  $("#promoEmployeeId").value = emp.id;
+  $("#promoIntro").textContent = `Confirma el cambio de rol de ${emp.full_name}.`;
+  $("#promoInfoBody").innerHTML = [
+    ["Empleado", emp.full_name],
+    ["Cargo actual", emp.position || "—"],
+    ["Nuevo cargo", newPosition],
+    ["Sueldo actual", fmtMoney2(emp.daily_salary) + "/día"],
+    ["Nuevo sueldo", plant
+      ? fmtMoney2(plant.daily) + "/día + auxilio + bono no prestacional"
+      : "mínimo + auxilio + bono no prestacional"]
+  ].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
+  $("#promoDate").value = state.today;
+  $("#promoNotes").value = "";
+  updatePromotionWarning();
+  $("#promotionModal").classList.remove("hidden");
+  $("#promoDate").focus();
+}
+
+function updatePromotionWarning() {
+  const warn = $("#promoWarning");
+  const d = $("#promoDate").value;
+  if (!d) { warn.classList.add("hidden"); return; }
+  const day = Number(d.slice(8, 10));
+  if (day !== 1 && day !== 16) {
+    warn.textContent = `La fecha ${fmtDateShort(d)} no es inicio de quincena: la nómina prorrateará los días de prueba y los de planta.`;
+    warn.classList.remove("hidden");
+  } else {
+    warn.classList.add("hidden");
+  }
+}
+
+function closePromotion() {
+  $("#promotionModal").classList.add("hidden");
+  state.pendingPromotion = null;
+}
+
+async function confirmPromotion() {
+  const pending = state.pendingPromotion;
+  if (!pending) return;
+  const d = $("#promoDate").value;
+  if (!d) { showAlert("Selecciona la fecha efectiva del pase", "error"); return; }
+  const btn = $("#promoConfirm");
+  btn.disabled = true;
+  btn.textContent = "Procesando…";
+  try {
+    const res = await api("/api/employees/promote-to-planta", {
+      method: "POST",
+      body: {
+        employee_id: pending.emp.id,
+        promotion_date: d,
+        notes: $("#promoNotes").value.trim()
+      }
+    });
+    closePromotion();
+    showAlert(
+      `${pending.emp.full_name} pasó a planta como ${res.position} (efectivo ${fmtDateShort(res.promotion_date)})`,
+      "success"
+    );
+    await Promise.all([
+      loadProbationSummary(), loadProbationEmployees(), loadEmployees(), loadDashboard()
+    ]);
+  } catch (err) {
+    showAlert(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Confirmar pase";
+  }
+}
+
+function renderProbPayments(rows, title, hint) {
+  const tbody = $("#probPayTable");
+  $("#probPayHint").textContent = hint;
+  if (!tbody) return;
+  if (!rows || !rows.length) {
+    tbody.innerHTML = `<tr><td colspan="7" class="empty">${title || "Sin pagos para esta semana."}</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(r => `<tr>
+    <td><b>${esc(r.employee || r.full_name)}</b></td>
+    <td>${esc(r.position || "")}</td>
+    <td class="num">${r.days != null ? r.days : "—"}</td>
+    <td class="num">${r.daily != null ? fmtMoney(r.daily) : "—"}</td>
+    <td class="num">${fmtMoney(r.festive_amount || 0)}</td>
+    <td class="num"><b>${fmtMoney(r.amount)}</b></td>
+    <td>${r.already_paid
+      ? `<span class="badge active">Pagado ${esc(r.paid_at || "")}</span>`
+      : `<span class="badge gold">Nuevo</span>`}</td>
+  </tr>`).join("");
+}
+
+async function payProbationWeek() {
+  const weekStart = $("#probWeekStart").value;
+  if (!weekStart) { showAlert("Selecciona el lunes", "error"); return; }
+  const d = new Date(weekStart + "T00:00:00");
+  if (d.getDay() !== 1) { showAlert("La fecha debe ser un lunes", "error"); return; }
+  try {
+    const res = await api("/api/probation/pay", {
+      method: "POST", body: { week_start: weekStart }
+    });
+    renderProbPayments(res.rows,
+      "",
+      `${res.week_start} a ${res.week_end} · ${res.rows.length} empleado(s) · total ${fmtMoney(res.total)} · ${res.newly_paid} pago(s) nuevo(s).`);
+    showAlert(`Pago de 7 días generado: ${fmtMoney(res.total)}`, "success");
+    await loadProbationSummary();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function loadProbPayments() {
+  const weekStart = $("#probWeekStart").value;
+  if (!weekStart) return;
+  try {
+    const rows = await api("/api/probation/payments?week_start=" + weekStart);
+    renderProbPayments(rows, "Aún no hay pagos registrados para esta semana.",
+      `${weekStart} · ${rows.length} pago(s) registrado(s).`);
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function saveFestiveWork() {
+  const eid = Number($("#festiveEmployee").value || 0);
+  const date = $("#festiveDate").value;
+  if (!eid || !date) { showAlert("Selecciona empleado y fecha", "error"); return; }
+  try {
+    const res = await api("/api/festive-work", {
+      method: "POST",
+      body: {
+        employee_id: eid, date: date,
+        entry_time: $("#festiveEntry").value || "07:00",
+        exit_time: $("#festiveExit").value || "19:00"
+      }
+    });
+    showAlert(`Domingo/festivo registrado: pago adicional ${fmtMoney(res.bonus)}`, "success");
+    await Promise.all([loadProbationSummary(), loadProbPayments(), loadDashboard()]);
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+$("#quincenaSwitch").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-period]");
+  if (!btn) return;
+  setReportPeriod(btn.dataset.period);
+  loadSummary();
+});
+
+$("#quincenaReports").addEventListener("click", (ev) => {
+  const exportBtn = ev.target.closest("[data-export]");
+  if (exportBtn) { exportQuincena(exportBtn.dataset.export); return; }
+  if (ev.target.closest("[data-close]")) closeQuincena();
+});
+
+$("#probPeriod").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-period]");
+  if (!btn) return;
+  setProbPeriod(btn.dataset.period);
+  loadProbationSummary();
+});
+
+$("#probationReports").addEventListener("click", (ev) => {
+  const exportBtn = ev.target.closest("[data-export]");
+  if (exportBtn) {
+    exportSummary(exportBtn.dataset.export, "prueba", "#probMonth", state.probationPeriod || "q1");
+  }
+});
+
+$("#btnPayProbationWeek").addEventListener("click", payProbationWeek);
+$("#btnLoadProbPayments").addEventListener("click", loadProbPayments);
+$("#btnLoadProbation").addEventListener("click", loadProbationTab);
+$("#probMonth").addEventListener("change", () => {
+  const def = currentQuincena($("#probMonth").value);
+  if (def) setProbPeriod(def);
+  loadProbationTab();
+});
+$("#probWeekStart").addEventListener("change", loadProbPayments);
+$("#btnSaveFestive").addEventListener("click", saveFestiveWork);
+
+/* ---------------- novedades ---------------- */
+function setNovPeriod(period) {
+  state.novPeriod = period;
+  $$("#novPeriod button").forEach(b =>
+    b.classList.toggle("active", b.dataset.period === period));
+}
+
+async function initNoveltiesTab() {
+  if (!state.novPeriod) {
+    state.novPeriod = state.reportPeriod || currentQuincena($("#novMonth").value) || "q1";
+  }
+  setNovPeriod(state.novPeriod);
+  await loadNovelties();
+}
+
+async function loadNovelties() {
+  const month = $("#novMonth").value;
+  if (!month) return;
+  const include = $("#novIncludeNone").checked ? "1" : "0";
+  try {
+    const data = await api(`/api/novelties?month=${month}&period=${state.novPeriod}&include_none=${include}`);
+    state.novelties = data;
+    renderNovelties(data);
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function renderNovelties(data) {
+  const t = data.totals;
+  const label = data.period === "q1" ? "1.ª quincena" : data.period === "q2" ? "2.ª quincena" : "Mes completo";
+  $("#novPeriodInfo").textContent =
+    `${label} · ${data.start} a ${data.end} · ${t.novelty_records} novedad(es) · ` +
+    `${t.missing_document} sin anexo · suspensión: ${t.suspension_days_total} día(s) ` +
+    `(${t.suspension_extra_days} adicionales por bloque).`;
+  $("#novTotal").textContent = t.novelty_records;
+  $("#novWithDoc").textContent = t.with_document;
+  $("#novMissing").textContent = t.missing_document;
+  $("#novEmployees").textContent = data.by_employee.filter(e => e.novelties > 0).length;
+  $("#novDiscount").textContent = fmtMoney(t.discount_money);
+  $("#novRuleHint").textContent =
+    "Requieren anexo: " + data.requires_document.join(", ") + ". " +
+    "Las demás novedades se validan por horas o por descuento, sin documento. " +
+    "Las renuncias y bajas se toman de la fecha de retiro registrada en Empleados.";
+
+  const empRows = data.by_employee.map(e => {
+    const c = e.counts || {};
+    const susp = (c["Suspension"] || 0) + (e.suspension_extra_days || 0);
+    const permits = (c["Remunerado"] || 0) + (c["Permiso no remunerado"] || 0);
+    const falls = (c["Falta injustificada"] || 0);
+    const late = (c["Retardo"] || 0) + (c["Salida anticipada"] || 0);
+    const resignations = (c["Renuncia"] || 0) + (c["Baja"] || 0);
+    const badge = e.validation === "Falta anexo" ? "inactive"
+      : e.validation === "Con novedades" ? "active" : "neutral";
+    const stateBadge = e.status === "Activo" ? "" :
+      ` <span class="badge inactive">${esc(e.status)}</span>`;
+    return `<tr>
+      <td><b>${esc(e.full_name)}</b>${stateBadge}<div class="hint" style="margin:0">${esc(e.code || "")}</div></td>
+      <td>${esc(e.position || "")}</td>
+      <td class="num">${c["Vacaciones"] || 0}</td>
+      <td class="num">${c["Incapacidad"] || 0}</td>
+      <td class="num">${susp}</td>
+      <td class="num">${permits}</td>
+      <td class="num">${falls}</td>
+      <td class="num">${late}</td>
+      <td class="num">${resignations}</td>
+      <td class="num"><b>${e.novelties}</b></td>
+      <td class="num">${e.missing_document ? `<span class="badge inactive">${e.missing_document}</span>` : "0"}</td>
+      <td><span class="badge ${badge}">${esc(e.validation)}</span></td>
+    </tr>`;
+  }).join("");
+  $("#novEmployeeTable").innerHTML = empRows ||
+    `<tr><td colspan="12" class="empty">No hay empleados para este periodo.</td></tr>`;
+
+  let details = data.details.slice();
+  if ($("#novOnlyIssues").checked) {
+    details = details.filter(r => r.status === "Falta anexo");
+  }
+  const detailRows = details.map(r => {
+    const anexo = r.has_document
+      ? `<a href="/api/file?path=${encodeURIComponent(r.attachment_path)}" target="_blank" rel="noopener">📎 ${esc(r.attachment_name || "Ver archivo")}</a>`
+      : (r.requires_document ? `<span class="badge inactive">Falta</span>` : `<span class="badge neutral">—</span>`);
+    const actions = r.id
+      ? `<button class="btn small secondary" onclick="openAttendanceEdit(${r.id}, 'permissions')">Editar</button>
+         <button class="btn small danger" onclick="deleteAttendance(${r.id})">Eliminar</button>`
+      : `<span class="hint">—</span>`;
+    return `<tr>
+      <td>${esc(r.date)}</td>
+      <td><b>${esc(r.full_name)}</b><div class="hint" style="margin:0">${esc(r.code || "")}</div></td>
+      <td>${esc(r.type)}</td>
+      <td>${esc(r.entry || r.scheduled_entry || "—")}</td>
+      <td>${esc(r.exit || "—")}</td>
+      <td class="num">${fmtNum(r.discounted_hours)}</td>
+      <td class="num">${fmtNum(r.discounted_days)}</td>
+      <td class="num">${fmtMoney(r.discount_money)}</td>
+      <td>${anexo}</td>
+      <td><span class="badge ${r.status_key}">${esc(r.status)}</span></td>
+      <td class="hint" style="white-space:normal;margin:0">${esc(r.observation)}</td>
+      <td>${actions}</td>
+    </tr>`;
+  }).join("");
+  $("#novDetailTable").innerHTML = detailRows ||
+    `<tr><td colspan="12" class="empty">No hay novedades con este filtro.</td></tr>`;
+}
+
+$("#novPeriod").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-period]");
+  if (!btn) return;
+  setNovPeriod(btn.dataset.period);
+  loadNovelties();
+});
+$("#btnLoadNovelties").addEventListener("click", loadNovelties);
+$("#novMonth").addEventListener("change", loadNovelties);
+$("#novIncludeNone").addEventListener("change", loadNovelties);
+$("#novOnlyIssues").addEventListener("change", () => {
+  if (state.novelties) renderNovelties(state.novelties);
+});
+$("#btnExportNovelties").addEventListener("click", () => {
+  const month = $("#novMonth").value;
+  window.location.href =
+    `/api/export/summary.xlsx?month=${month}&period=${state.novPeriod}&pay_rest_day=0`;
+});
+
+/* ---------------- domingos y festivos ---------------- */
+async function initFestiveTab() {
+  if (!state.activeEmployees) await loadActiveEmployeesForSelects();
+  const dateEl = $("#festiveDate");
+  if (dateEl && !dateEl.value) dateEl.value = state.today;
+}
+
+/* ---------------- descuentos ---------------- */
+async function initDiscountsTab() {
+  if (!state.discountEmployees) await loadDiscountEmployees();
+  const dateEl = $("#discDate");
+  if (dateEl && !dateEl.value) dateEl.value = state.today;
+  await loadDiscounts();
+}
+
+async function loadDiscountEmployees() {
+  try {
+    const all = await api("/api/employees?status=all");
+    state.discountEmployees = all;
+    const opts = all.map(e => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
+    const sel = $("#discEmployee");
+    sel.innerHTML = `<option value="">Selecciona un empleado</option>` + opts;
+    const listSel = $("#discListEmployee");
+    const prev = listSel ? listSel.value : "";
+    listSel.innerHTML = `<option value="">Todos</option>` + opts;
+    if (prev) listSel.value = prev;
+  } catch (e) { /* silencioso */ }
+}
+
+async function searchDiscountEmployees() {
+  const q = ($("#discSearch") || {}).value || "";
+  const rows = await api("/api/employees?status=all&search=" + encodeURIComponent(q.trim()));
+  const sel = $("#discEmployee");
+  const prev = sel.value;
+  sel.innerHTML = `<option value="">Selecciona un empleado</option>` +
+    (rows || []).map(e => `<option value="${e.id}">${esc(e.full_name)}</option>`).join("");
+  const found = (rows || []).find(e => String(e.id) === String(prev));
+  if (found) sel.value = found.id;
+}
+
+function updateDiscountCustom() {
+  const reason = $("#discReason") ? $("#discReason").value : "";
+  const wrap = $("#discCustomRow");
+  const input = $("#discCustomReason");
+  if (wrap) wrap.style.display = reason === "Otro" ? "" : "none";
+  if (input) input.required = reason === "Otro";
+}
+
+function clearDiscountForm() {
+  const sel = $("#discEmployee");
+  if (sel) sel.value = "";
+  const dateEl = $("#discDate");
+  if (dateEl) dateEl.value = state.today;
+  const reason = $("#discReason");
+  if (reason) reason.value = "";
+  const custom = $("#discCustomReason");
+  if (custom) custom.value = "";
+  const amount = $("#discAmount");
+  if (amount) amount.value = 0;
+  const notes = $("#discNotes");
+  if (notes) notes.value = "";
+  updateDiscountCustom();
+}
+
+async function saveDiscount() {
+  const eid = $("#discEmployee").value;
+  const date = $("#discDate").value;
+  const reason = $("#discReason").value;
+  const custom = $("#discCustomReason").value.trim();
+  const amount = Number($("#discAmount").value || 0);
+  const notes = $("#discNotes").value.trim();
+  if (!eid) { showAlert("Selecciona un empleado", "error"); return; }
+  if (!date) { showAlert("Selecciona la fecha del descuento", "error"); return; }
+  if (!reason) { showAlert("Selecciona el motivo del descuento", "error"); return; }
+  if (reason === "Otro" && !custom) { showAlert("Especifica el motivo cuando eliges 'Otro'", "error"); return; }
+  if (!amount || amount <= 0) { showAlert("El monto a descontar debe ser mayor a cero", "error"); return; }
+  try {
+    const res = await api("/api/discounts", {
+      method: "POST",
+      body: { employee_id: Number(eid), work_date: date, reason: reason, custom_reason: custom, amount: amount, notes: notes }
+    });
+    showAlert(`Descuento registrado: ${reason}${custom ? " (" + custom + ")" : ""} · ${fmtMoney2(amount)}`, "success");
+    clearDiscountForm();
+    await loadDiscounts();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function loadDiscounts() {
+  const month = $("#discMonth") ? $("#discMonth").value : "";
+  const eid = $("#discListEmployee") ? $("#discListEmployee").value : "";
+  const url = `/api/discounts?month=${month || ""}` + (eid ? `&employee_id=${eid}` : "");
+  try {
+    const rows = await api(url);
+    state.discounts = rows;
+    const tbody = $("#discountsTable");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="empty">No hay descuentos registrados.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(d => {
+      const reason = d.reason + (d.reason === "Otro" && d.custom_reason ? ` (${d.custom_reason})` : "");
+      return `<tr>
+        <td>${esc(d.work_date)}</td>
+        <td><b>${esc(d.full_name)}</b><div class="hint" style="margin:0">${esc(d.code || "")}</div></td>
+        <td>${esc(d.position || "")}</td>
+        <td><span class="badge neutral">${esc(d.pay_group || "")}</span></td>
+        <td>${esc(reason)}</td>
+        <td class="hint" style="white-space:normal;margin:0">${esc(d.notes || "")}</td>
+        <td class="num">${fmtMoney2(d.amount)}</td>
+        <td><button class="btn small danger" onclick="deleteDiscount(${d.id})">Eliminar</button></td>
+      </tr>`;
+    }).join("");
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function deleteDiscount(id) {
+  if (!confirm("¿Eliminar este descuento?")) return;
+  try {
+    await api("/api/discounts/" + id, { method: "DELETE" });
+    showAlert("Descuento eliminado", "success");
+    await loadDiscounts();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+/* ---------------- historial ---------------- */
+async function loadHistory() {
+  const limit = $("#historyLimit").value || 100;
+  try {
+    const rows = await api("/api/history?limit=" + limit);
+    const tbody = $("#historyTable");
+    if (!rows.length) {
+      tbody.innerHTML = `<tr><td colspan="5" class="empty">Sin movimientos.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = rows.map(h => `<tr>
+      <td>${esc(h.created_at)}</td>
+      <td>${esc(h.user_name || h.user_username || "—")}</td>
+      <td>${esc(h.entity_type)}</td>
+      <td>${esc(h.action)}</td>
+      <td>${esc(h.details || "")}</td>
+    </tr>`).join("");
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+/* ---------------- dashboard ---------------- */
+async function loadDashboard() {
+  const month = $("#dashMonth").value || state.month;
+  try {
+    const [all, active, inactive, summary, attMonth, bonusRows] = await Promise.all([
+      api("/api/employees?status=all"),
+      api("/api/employees?status=Activo"),
+      api("/api/employees?status=Inactivo"),
+      api(`/api/summary?month=${month}&period=all&group=planta&pay_rest_day=0`),
+      api("/api/attendance?month=" + month),
+      api("/api/bonuses?month=" + month)
+    ]);
+    $("#kpiActive").textContent = active.length;
+    $("#kpiInactive").textContent = `${inactive.length} inactivo(s) conservado(s)`;
+    $("#kpiRecords").textContent = attMonth.length;
+
+    const noSupport = attMonth.filter(a =>
+      a.absence_type === "Remunerado" && !a.attachment_path
+    ).length;
+    $("#kpiNoSupport").textContent = noSupport;
+
+    const bonusTotal = bonusRows.reduce((s, b) => s + Number(b.amount || 0), 0);
+    $("#kpiBonuses").textContent = fmtMoney(bonusTotal);
+    $("#kpiBonusFoot").textContent = `Bonos manuales de ${month}`;
+
+    $("#dashHours").textContent = fmtNum(summary.totals.worked_hours) + " h";
+    $("#dashDiscounts").textContent = fmtMoney(summary.totals.discount_money);
+    $("#dashNet").textContent = fmtMoney(summary.totals.net);
+    $("#dashPeriodInfo").textContent =
+      `Mes ${month} · ${summary.rows.length} empleado(s) en nómina · periodo ${summary.start} a ${summary.end}`;
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+/* ---------------- eventos ---------------- */
+attachThousandsFormat("empCode");
+attachThousandsFormat("empIdNumber");
+
+$("#btnEmpSearch").addEventListener("click", loadEmployees);
+$("#btnFilterBlocked").addEventListener("click", () => toggleAccessFilter("bloqueado"));
+$("#btnFilterPending").addEventListener("click", () => toggleAccessFilter("pendiente"));
+$("#btnFilterAllAccess").addEventListener("click", () => toggleAccessFilter(""));
+$("#accessClose").addEventListener("click", () => $("#accessModal").classList.add("hidden"));
+$("#accessModal").addEventListener("click", ev => {
+  if (ev.target === $("#accessModal")) $("#accessModal").classList.add("hidden");
+});
+$("#empSearch").addEventListener("keydown", e => { if (e.key === "Enter") loadEmployees(); });
+$("#empCargo").addEventListener("change", loadEmployees);
+$("#empStatus").addEventListener("change", loadEmployees);
+$("#btnNewEmployee").addEventListener("click", () => openEmployeeForm(null));
+$("#btnCancelEmployee").addEventListener("click", () => $("#empFormCard").classList.add("hidden"));
+$("#btnSaveEmployee").addEventListener("click", saveEmployee);
+$("#empPosition").addEventListener("change", applyRoleSalary);
+$("#empPosition").addEventListener("input", applyRoleSalary);
+$("#empHours").addEventListener("change", applyRoleSalary);
+
+$("#btnLoadAttendance").addEventListener("click", loadAttendanceDay);
+$("#btnRestDayAll").addEventListener("click", restDayAll);
+$("#btnPayslip").addEventListener("click", openPayslip);
+$("#attDate").addEventListener("change", loadAttendanceDay);
+$("#attTolerance").addEventListener("change", loadAttendanceDay);
+$("#btnSaveAttendance").addEventListener("click", saveAttendance);
+$("#btnSaveAttendance2").addEventListener("click", saveAttendance);
+$("#btnSavePermission").addEventListener("click", openPermissionConfirm);
+$("#noveltyConfirmCancel").addEventListener("click", closePermissionConfirm);
+$("#noveltyConfirmOk").addEventListener("click", confirmPermissionRange);
+$("#noveltyConfirmModal").addEventListener("click", (e) => {
+  if (e.target.id === "noveltyConfirmModal") closePermissionConfirm();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!$("#attendanceEditModal").classList.contains("hidden")) closeAttendanceEdit();
+  if (!$("#promotionModal").classList.contains("hidden")) closePromotion();
+  if (!$("#noveltyConfirmModal").classList.contains("hidden")) closePermissionConfirm();
+});
+$("#permType").addEventListener("change", updatePermTypeHint);
+$("#permEmployee").addEventListener("change", updatePermHoursHint);
+$("#permLateHours").addEventListener("input", () => {
+  $("#permDiscountHours").value = $("#permLateHours").value;
+  updatePermHoursHint();
+});
+$("#permDiscountHours").addEventListener("input", updatePermHoursHint);
+$("#btnExportAttendance").addEventListener("click", () => {
+  window.location.href = "/api/export/attendance.csv?month=" + ($("#attDate").value || "").slice(0, 7);
+});
+
+$("#attEditCancel").addEventListener("click", closeAttendanceEdit);
+$("#attEditSave").addEventListener("click", saveAttendanceEdit);
+$("#attEditType").addEventListener("change", updateAttendanceEditTimed);
+$("#attendanceEditModal").addEventListener("click", (e) => {
+  if (e.target.id === "attendanceEditModal") closeAttendanceEdit();
+});
+
+$("#promoCancel").addEventListener("click", closePromotion);
+$("#promoConfirm").addEventListener("click", confirmPromotion);
+$("#promoDate").addEventListener("change", updatePromotionWarning);
+$("#promotionModal").addEventListener("click", (e) => {
+  if (e.target.id === "promotionModal") closePromotion();
+});
+
+$("#btnLoadCompliance").addEventListener("click", loadCompliance);
+$("#arrMonth").addEventListener("change", loadCompliance);
+$("#btnLoadPermitRecords").addEventListener("click", loadPermitRecords);
+$("#permListStart").addEventListener("change", loadPermitRecords);
+$("#permListEnd").addEventListener("change", loadPermitRecords);
+$("#permListEmployee").addEventListener("change", loadPermitRecords);
+
+$("#btnLoadBonusPositions").addEventListener("click", loadBonusPositions);
+$("#btnLoadPunctuality").addEventListener("click", loadPunctuality);
+$("#btnAutoPostulate").addEventListener("click", autoPostulateTop5);
+$("#btnAssignPosition").addEventListener("click", assignBonusPosition);
+
+$("#btnLoadSummary").addEventListener("click", loadSummary);
+$("#sumMonth").addEventListener("change", () => {
+  const def = currentQuincena($("#sumMonth").value);
+  if (def) setReportPeriod(def);
+  loadSummary();
+});
+
+$("#btnSaveBonus").addEventListener("click", saveBonus);
+$("#btnLoadBonuses").addEventListener("click", loadBonuses);
+$("#bonusMonth").addEventListener("change", async () => {
+  await loadBonusPositions();
+  await loadPunctuality();
+  await loadBonuses();
+});
+
+$("#btnLoadHistory").addEventListener("click", loadHistory);
+$("#historyLimit").addEventListener("change", loadHistory);
+
+$("#btnDashRefresh").addEventListener("click", loadDashboard);
+$("#dashMonth").addEventListener("change", loadDashboard);
+
+/* ---------------- descuentos: eventos ---------------- */
+$("#btnDiscSearch").addEventListener("click", searchDiscountEmployees);
+$("#discSearch").addEventListener("keydown", e => { if (e.key === "Enter") searchDiscountEmployees(); });
+$("#discReason").addEventListener("change", updateDiscountCustom);
+$("#btnSaveDiscount").addEventListener("click", saveDiscount);
+$("#btnDiscClear").addEventListener("click", clearDiscountForm);
+$("#btnLoadDiscounts").addEventListener("click", loadDiscounts);
+$("#discListEmployee").addEventListener("change", loadDiscounts);
+$("#discMonth").addEventListener("change", loadDiscounts);
+
+/* ---------------- sesion y cuentas de administracion: eventos ---------------- */
+$("#loginForm").addEventListener("submit", doLogin);
+$("#btnLogout").addEventListener("click", doLogout);
+$("#btnCreateAdmin").addEventListener("click", createAdminUser);
+$("#admNewPass").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); createAdminUser(); } });
+
+/* ---------------- cambiar contraseña ---------------- */
+function openChangePassword() {
+  $("#cpCurrent").value = "";
+  $("#cpNew").value = "";
+  $("#cpRepeat").value = "";
+  $("#cpNotice").classList.add("hidden");
+  $("#changePassModal").classList.remove("hidden");
+  setTimeout(() => $("#cpCurrent").focus(), 40);
+}
+function closeChangePassword() {
+  $("#changePassModal").classList.add("hidden");
+  $("#cpCurrent").value = "";
+  $("#cpNew").value = "";
+  $("#cpRepeat").value = "";
+}
+async function saveChangePassword() {
+  const notice = $("#cpNotice");
+  const current = $("#cpCurrent").value;
+  const next = $("#cpNew").value;
+  const repeat = $("#cpRepeat").value;
+  notice.classList.add("hidden");
+  if (!current || !next) {
+    notice.textContent = "Completa la contraseña actual y la nueva.";
+    notice.classList.remove("hidden");
+    return;
+  }
+  if (next.length < 8) {
+    notice.textContent = "La nueva contraseña debe tener al menos 8 caracteres.";
+    notice.classList.remove("hidden");
+    return;
+  }
+  if (next !== repeat) {
+    notice.textContent = "La nueva contraseña y su repetición no coinciden.";
+    notice.classList.remove("hidden");
+    return;
+  }
+  const btn = $("#cpSave");
+  btn.disabled = true;
+  try {
+    await api("/api/auth/change-password", {
+      method: "POST",
+      body: { current_password: current, new_password: next }
+    });
+    closeChangePassword();
+    showAlert("Contraseña actualizada. Las demás sesiones abiertas se cerraron.", "success");
+  } catch (err) {
+    notice.textContent = err.message;
+    notice.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+  }
+}
+$("#btnChangePassword").addEventListener("click", openChangePassword);
+$("#cpCancel").addEventListener("click", closeChangePassword);
+$("#cpSave").addEventListener("click", saveChangePassword);
+
+/* ---------------- marcaciones QR: eventos ---------------- */
+$("#btnWcLocation").addEventListener("click", useMyLocationForCenter);
+$("#btnWcSave").addEventListener("click", saveWorkCenter);
+$("#btnWcNew").addEventListener("click", newWorkCenter);
+$("#btnLoadMarks").addEventListener("click", loadMarks);
+$("#marksDate").addEventListener("change", loadMarks);
+$("#btnLoadMarkAlerts").addEventListener("click", loadMarkAlerts);
+
+/* ---------------- arranque ---------------- */
+(async function init() {
+  startClock();
+  try {
+    const me = await api("/api/auth/me");
+    setCurrentUser(me.user);
+    hideLogin();
+    await startAppData();
+  } catch (e) {
+    showLogin();
+  }
+})();

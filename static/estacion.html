@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Estación QR · Huevos El Granjero</title>
+<link rel="stylesheet" href="/static/portal.css">
+</head>
+<body class="portal estacion">
+<div class="estacion-wrap">
+  <section class="estacion-card estacion-qr">
+    <img src="/static/logo.png?v=1" alt="Huevos El Granjero" style="height:90px;display:block;margin:0 auto 4px"><img src="/static/Slogan.png?v=1" alt="Huevos El Granjero" style="height:56px;display:block;margin:0 auto 8px"><h1 id="stationName">Estación El Granjero</h1>
+    <p class="p-hint" style="text-align:center">Escanea este QR desde tu celular en el <b>Portal del empleado</b> para marcar tu asistencia.</p>
+    <div id="qrBox" style="min-height:200px;display:flex;align-items:center;justify-content:center">Cargando…</div>
+    <div class="estacion-code" id="manualCode">------</div>
+    <p class="p-hint" style="text-align:center;margin-top:0">Código manual (si la cámara no funciona)</p>
+    <div class="estacion-bar"><span id="qrBar"></span></div>
+    <p class="estacion-note p-hint" id="qrCountdown">—</p>
+    <div id="qrMsg" class="estacion-msg hidden"></div>
+  </section>
+
+  <section class="estacion-card">
+    <h2>¿No puedes escanear? Marca aquí</h2>
+    <p class="p-hint">Escribe tu cédula y tu PIN de 4 dígitos. Esta marca queda registrada como <b>Sin ubicación</b> porque se hace en la estación fija.</p>
+    <label for="kUser">Cédula</label>
+    <input id="kUser" type="text" inputmode="numeric" autocomplete="off" placeholder="Ej: 1023456789">
+    <label for="kPin">PIN de 4 dígitos</label>
+    <input id="kPin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••">
+    <label for="kMark">Marca</label>
+    <select id="kMark">
+      <option value="">Siguiente marca automática</option>
+      <option value="entrada">Entrada</option>
+      <option value="salida_almuerzo">Salida a almuerzo</option>
+      <option value="regreso_almuerzo">Regreso de almuerzo</option>
+      <option value="salida_final">Salida final</option>
+    </select>
+    <button id="btnKioskMark" class="p-btn" type="button">Registrar marca</button>
+    <div id="kMsg" class="estacion-msg hidden"></div>
+    <div id="kMarks" class="p-list" style="margin-top:12px"></div>
+    <p class="p-hint" style="margin-top:16px">
+      <a href="/">Volver al panel de administración</a> ·
+      <a href="/empleado" target="_blank" rel="noopener">Abrir portal del empleado</a>
+    </p>
+  </section>
+</div>
+<script src="/static/estacion.js"></script>
+</body>
+</html>

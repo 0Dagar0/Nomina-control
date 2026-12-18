@@ -1,0 +1,947 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Huevos El Granjero · Control de Personal y Horario</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body class="logged-out">
+
+<div id="loginScreen" class="login-screen">
+  <form id="loginForm" class="login-card" autocomplete="on">
+    <img src="/static/logo.png" alt="Huevos El Granjero" class="login-logo" onerror="this.style.display='none'">
+    <img src="/static/Slogan.png?v=1" alt="Huevos El Granjero" style="height:60px;display:block;margin:0 auto 8px"><h2>Control de Personal y Horario</h2>
+    <p class="hint">Ingresa con tu usuario y contraseña.</p>
+    <label for="loginUser">Usuario</label>
+    <input type="text" id="loginUser" autocomplete="username" required>
+    <label for="loginPass">Contraseña</label>
+    <input type="password" id="loginPass" autocomplete="current-password" required>
+    <div id="loginError" class="login-error hidden"></div>
+    <button type="submit" class="btn" id="loginBtn">Entrar</button>
+  </form>
+</div>
+
+<header>
+  <div class="brand">
+    <img src="/static/logo.png?v=0.18" alt="Huevos El Granjero" class="logo" onerror="this.onerror=null; this.style.display='none'">
+    <div>
+      <img src="/static/Slogan.png?v=1" alt="Huevos El Granjero" style="height:56px;display:block;margin-bottom:4px"><h1 style="display:none">Control de Personal y Horario</h1>
+      <div class="subtitle">Huevos El Granjero · Asistencia, permisos, bonos y nómina quincenal</div>
+    </div>
+  </div>
+  <div class="header-right">
+    <span class="clock" id="clock"></span>
+    <span id="statusBadge" class="badge neutral">Conectando…</span>
+    <span id="currentUser" class="user-chip"></span>
+    <button class="btn small secondary" id="btnChangePassword" type="button">Cambiar contraseña</button>
+    <button class="btn small secondary" id="btnLogout" type="button">Cerrar sesión</button>
+  </div>
+</header>
+
+<nav>
+  <button data-tab="dashboard" class="active">Inicio</button>
+  <button data-tab="employees">Empleados</button>
+  <button data-tab="attendance">Asistencia y llegada</button>
+  <button data-tab="marcacion">Marcación QR y alertas</button>
+  <button data-tab="novelties">Novedades (quincena / mes)</button>
+  <button data-tab="permits">Permisos (rango de fechas)</button>
+  <button data-tab="bonuses">Bonos y cumplimiento</button>
+  <button data-tab="discounts">Descuentos</button>
+  <button data-tab="reports">Nómina - Planta</button>
+  <button data-tab="payroll">Nómina - Periodo de prueba</button>
+  <button data-tab="festivos">Domingos y festivos</button>
+  <button data-tab="history">Historial</button>
+</nav>
+
+<main>
+  <div id="alerts"></div>
+
+  <!-- ================= INICIO ================= -->
+  <section id="tab-dashboard" class="tab-panel active">
+    <div class="kpi">
+      <div class="box brand">
+        <div class="label">Empleados activos</div>
+        <div class="value" id="kpiActive">—</div>
+        <div class="foot" id="kpiInactive">—</div>
+      </div>
+      <div class="box green">
+        <div class="label">Registros del mes</div>
+        <div class="value" id="kpiRecords">—</div>
+        <div class="foot">Marcaciones de asistencia</div>
+      </div>
+      <div class="box orange">
+        <div class="label">Permisos sin soporte</div>
+        <div class="value" id="kpiNoSupport">—</div>
+        <div class="foot">Se reclasifican al cerrar quincena</div>
+      </div>
+      <div class="box">
+        <div class="label">Bonos asignados</div>
+        <div class="value" id="kpiBonuses">—</div>
+        <div class="foot" id="kpiBonusFoot">Mes actual</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Resumen del mes</h2>
+      <div class="row tight">
+        <div style="flex:0 0 190px">
+          <label>Mes</label>
+          <input type="month" id="dashMonth">
+        </div>
+        <div class="fit"><button class="btn secondary" id="btnDashRefresh">Actualizar</button></div>
+        <div class="fit"><button class="btn" data-goto="attendance">Registrar asistencia</button></div>
+        <div class="fit"><button class="btn gold" data-goto="reports">Ver nómina planta</button></div>
+        <div class="fit"><button class="btn gold" data-goto="payroll">Ver nómina prueba</button></div>
+      </div>
+      <div class="kpi" style="margin-top:16px; margin-bottom:0">
+        <div class="box green"><div class="label">Horas trabajadas</div><div class="value" id="dashHours">—</div></div>
+        <div class="box"><div class="label">Descuentos</div><div class="value" id="dashDiscounts">—</div></div>
+        <div class="box brand"><div class="label">Neto sugerido</div><div class="value" id="dashNet">—</div></div>
+      </div>
+      <div class="hint" style="margin-top:10px" id="dashPeriodInfo">—</div>
+    </div>
+
+    <div class="card manual">
+      <h2>Manual rápido</h2>
+      <ol>
+        <li><b>Empleados:</b> elige el cargo y la jornada (8 o 12 horas); el sueldo y el auxilio se asignan solos. Hay dos grupos: <b>planta</b> y <b>periodo de prueba</b>. El pase a planta es manual, desde la pestaña <b>Nómina - Periodo de prueba</b>, con fecha efectiva editable.</li>
+        <li><b>Asistencia y llegada:</b> elige la fecha, escribe entrada/salida y el tipo de ausencia. El sistema calcula horas, descuentos y puntualidad en la misma tabla. Si se trabaja un domingo/festivo, marca <b>Descanso / Festivo</b> con entrada y salida: planta recibe $52.527 adicionales y prueba recibe un día más según su cargo.</li>
+        <li><b>Descuentos de nómina:</b> el día de planta vale <b>$85.000</b> = sueldo $58.363,50 + auxilio $8.303,17 + bono $18.333,33. Remunerado y falta justificada se unifican: se paga solo el mínimo ($58.363,50), sin auxilio ni bono. Días no pagados/sanciones descuentan $85.000 del bruto y el neto también baja los aportes de la quincena.</li>
+        <li><b>Permisos (rango de fechas):</b> registra permisos de varios días, adjunta foto o PDF y consulta la tabla de reglas de descuento. En <b>Novedades registradas</b> puedes editar el tipo, las horas, la observación o subir el soporte que faltaba.</li>
+        <li><b>Novedades:</b> consulta por quincena o mes las novedades registradas, cuáles tienen anexo y cuáles lo necesitan. Puedes editar o eliminar cada registro desde la tabla.</li>
+        <li><b>Puntualidad:</b> el resultado (cumple / medio / no cumple) se calcula en la misma pestaña de asistencia y alimenta el resumen mensual y el bono por cumplimiento.</li>
+        <li><b>Bono por cumplimiento:</b> es <b>manual</b>. Tú eliges quién ocupa el 1.° a 5.° puesto cada mes.</li>
+        <li><b>Nóminas:</b> hay dos pestañas separadas. Cada una genera su quincena 1–15 o 16–fin de mes en Excel, PDF o ZIP con el desglose de día, auxilio, bono, salud, pensión y dominical.</li>
+      </ol>
+      <div class="chips">
+        <span class="chip">Planta $85.000/día</span>
+        <span class="chip red">Sanción $85.000 + 1 día</span>
+        <span class="chip gold">Remunerado: solo mínimo</span>
+        <span class="chip green">Dominical $52.527</span>
+        <span class="chip">Prueba $70.000 / $80.000</span>
+      </div>
+      <div class="tip">
+        <b>Conservación:</b> la información no se borra automáticamente. Los empleados retirados quedan como <b>Inactivo</b> con fecha y motivo.
+        Los soportes se guardan en <b>comprobantes de nómina/&lt;fecha&gt;/</b>.
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= EMPLEADOS ================= -->
+  <section id="tab-employees" class="tab-panel">
+    <div class="card">
+      <h2>Empleados</h2>
+      <div class="row tight">
+        <div><label>Buscar por nombre o código</label><input type="text" id="empSearch" placeholder="Ej: Martha"></div>
+        <div><label>Cargo</label><select id="empCargo"><option value="">Todos los cargos</option></select></div>
+        <div><label>Estado</label>
+          <select id="empStatus">
+            <option value="Activo">Activos</option>
+            <option value="Inactivo">Inactivos</option>
+            <option value="all">Todos</option>
+          </select>
+        </div>
+        <div class="fit"><button class="btn secondary" id="btnEmpSearch">Filtrar</button></div>
+                <div class="fit"><button class="btn" id="btnNewEmployee">+ Nuevo empleado</button></div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="empFormCard">
+      <h2 id="empFormTitle">Nuevo empleado</h2>
+      <input type="hidden" id="empId">
+      <div class="row">
+        <div><label>Código</label><input type="text" id="empCode"></div>
+        <div style="flex:2"><label>Nombre completo *</label><input type="text" id="empName" required></div>
+        <div><label>Cargo *</label><select id="empPosition" required><option value="">Selecciona el cargo</option></select></div>
+        <div><label>Fecha de ingreso</label><input type="date" id="empHire"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label>Hora de entrada</label><input type="time" id="empEntry" title="Hora de entrada programada"></div>
+        <div><label>Sueldo diario</label><input type="number" id="empDaily" min="0" step="0.01"></div>
+        <div><label>Auxilio de transporte (mes)</label><input type="number" id="empTransport" min="0" step="0.01"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label>Hora de salida (vacía = variable)</label><input type="time" id="empExit" title="Salida programada; déjala vacía si no tiene horario fijo"></div>
+        <div><label>Días laborales</label>
+          <select id="empWorkDays" title="L-V: lunes a viernes. L-S: lunes a sábado">
+            <option value="L-S">L-S (lunes a sábado)</option>
+            <option value="L-V">L-V (lunes a viernes)</option>
+          </select>
+        </div>
+        <div><label>Comida por defecto (min)</label><input type="number" id="empMeal" min="0" max="240" step="1" value="60"></div>
+        <div><label>Bono no prestacional (mes)</label><input type="number" id="empBonus" min="0" step="0.01" title="Bono mensual de este empleado; 0 si no aplica"></div>
+        <div style="flex:2"><div class="hint" style="margin:18px 0 0">El bono de $550.000/mes es para el personal de 12 h y para William (8 h). Los demás de 8 h ganan solo el sueldo mínimo y el auxilio: ponles 0 en el bono.</div></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label>Jornada</label>
+          <select id="empHours" title="Jornada diaria del empleado">
+            <option value="8">Jornada 8 horas</option>
+            <option value="12" selected>Jornada 12 horas</option>
+          </select>
+        </div>
+        <div class="hidden" id="empPromotionWrap"><label>Fecha de pase a planta</label><input type="date" id="empPromotionDate"></div>
+        <div style="flex:2"><div class="hint" style="margin:18px 0 0">El sueldo, el auxilio, la jornada y la hora de entrada se pueden editar. Al elegir un cargo nuevo se sugiere el sueldo, pero puedes cambiarlo. Todos descansan el domingo.</div></div>
+      </div>
+      <div class="hint hidden" id="empRoleHint" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:12px">
+        <div><label>Cédula</label><input type="text" id="empIdNumber"></div>
+        <div><label>Teléfono</label><input type="text" id="empPhone"></div>
+        <div><label>Contacto de emergencia</label><input type="text" id="empEmergency"></div>
+        <div><label>Teléfono de emergencia</label><input type="text" id="empEmergencyPhone"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div style="flex:1 1 100%"><label>Observaciones</label><textarea id="empNotes" rows="2"></textarea></div>
+      </div>
+      <div class="actions">
+        <button class="btn success" id="btnSaveEmployee">Guardar empleado</button>
+        <button class="btn secondary" id="btnCancelEmployee">Cancelar</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Código</th><th>Empleado</th><th>Cargo</th><th class="num">Jornada</th><th>Entrada</th>
+              <th class="num">Sueldo diario</th><th class="num">Aux. transporte</th><th>Estado</th><th>Acceso</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="employeesTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Accesos y seguridad</h2>
+      <div class="hint" id="accessSummary">Cargando resumen de accesos…</div>
+      <div class="actions" style="margin-top:6px">
+        <button class="btn small secondary" id="btnFilterBlocked" type="button">Ver bloqueados</button>
+        <button class="btn small secondary" id="btnFilterPending" type="button">Ver pendientes</button>
+        <button class="btn small secondary" id="btnFilterAllAccess" type="button">Ver todos</button>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Cada empleado tiene su propio acceso con cédula y PIN de 4 dígitos. El PIN inicial es <b>0000</b> y debe cambiarse
+        en el primer ingreso desde el celular; mientras no lo cambie <b>no puede marcar asistencia</b>. El administrador solo
+        puede restablecer el PIN a 0000, desbloquear la cuenta y cerrar sus sesiones; el PIN personal nunca se muestra.
+      </div>
+    </div>
+
+    <div class="card hidden" id="adminAccountsCard">
+      <h2>Cuentas de administración</h2>
+      <div class="hint">Solo el superadministrador puede crear o bloquear cuentas de administración.</div>
+      <div class="row tight">
+        <div><label>Usuario</label><input type="text" id="admNewUser" maxlength="30" placeholder="Ej: AdminNomina"></div>
+        <div><label>Nombre</label><input type="text" id="admNewName" placeholder="Nombre visible"></div>
+        <div><label>Rol</label>
+          <select id="admNewRole">
+            <option value="administrador">Administrador</option>
+            <option value="superadmin">Superadministrador</option>
+          </select>
+        </div>
+        <div><label>Contraseña</label><input type="password" id="admNewPass" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div>
+        <div class="fit"><button class="btn small success" id="btnCreateAdmin" type="button">Crear cuenta</button></div>
+      </div>
+      <div class="table-wrap" style="margin-top:12px">
+        <table>
+          <thead>
+            <tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Último ingreso</th><th>Acciones</th></tr>
+          </thead>
+          <tbody id="adminUsersTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Calculadora de sueldos, auxilio, bono y aportes</h2>
+      <div class="hint">
+        Planta = mínimo legal + auxilio de transporte + bono no prestacional de $550.000/mes.
+        Salud y pensión (4% + 4%) se calculan solo sobre el mínimo. Periodo de prueba = tarifa diaria
+        del cargo, sin auxilio, sin bono y sin aportes.
+      </div>
+      <div class="table-wrap" style="margin-top:10px">
+        <table>
+          <thead>
+            <tr>
+              <th>Cargo / condición</th><th>Jornada</th>
+              <th class="num">Sueldo/día</th><th class="num">Sueldo/quincena</th><th class="num">Sueldo/mes</th>
+              <th class="num">Auxilio/día</th><th class="num">Auxilio/quincena</th><th class="num">Auxilio/mes</th>
+              <th class="num">Bono/mes</th><th class="num">Salud+ pensión/mes</th>
+              <th class="num">Total quincena</th><th class="num">Total mes</th><th class="num">Neto/mes</th>
+            </tr>
+          </thead>
+          <tbody id="salaryTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= ASISTENCIA ================= -->
+  <section id="tab-attendance" class="tab-panel">
+    <div class="card">
+      <h2>Registro diario de asistencia</h2>
+      <div class="row tight">
+        <div style="flex:0 0 190px"><label>Fecha</label><input type="date" id="attDate"></div>
+        <div style="flex:0 0 130px"><label>Comida (min)</label><input type="number" id="attMealMinutes" min="0" step="1" value="60" title="Tiempo de comida para todos los empleados"></div>
+        <div style="flex:0 0 150px"><label>Tolerancia (min)</label><input type="number" id="attTolerance" min="0" step="1" value="10"></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadAttendance">Cargar día</button></div>
+        <div class="fit"><button class="btn secondary" id="btnRestDayAll">Marcar día de descanso para todos</button></div>
+        <div class="fit"><button class="btn success" id="btnSaveAttendance">Guardar asistencia y llegada</button></div>
+        <div class="fit"><button class="btn gold" id="btnExportAttendance">Exportar asistencia del mes (CSV)</button></div>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Solo se guardan las filas con entrada o salida. El tiempo de <b>comida se define una sola vez para todos</b>
+        en minutos: puedes cambiarlo en el campo <b>Comida (min)</b> o en cualquier celda de esa columna y se aplica
+        a todas las filas; se descuenta de las horas trabajadas y se guarda con la asistencia.
+        La puntualidad usa la entrada programada ya registrada
+        (07:00 por omisión). Al guardar se registran la asistencia y la llegada del día; esta información es la base
+        para enlazar más adelante los registros del código QR.
+        Para un domingo/festivo trabajado, registra entrada y salida en ese día: genera el pago adicional
+        ($52.527 en planta; un día del cargo en prueba).
+      </div>
+      <div class="table-wrap" style="max-height:65vh">
+        <table>
+          <thead>
+            <tr>
+              <th>Empleado</th><th class="num">Jornada</th><th class="num">Comida (min)</th><th>Entrada</th><th>Salida</th>
+              <th class="num">Horas</th><th class="num">Min. tarde</th><th>Resultado</th><th>No laborados / Novedad</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="attendanceTable"></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button class="btn success" id="btnSaveAttendance2">Guardar asistencia y llegada</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Resumen mensual de cumplimiento</h2>
+      <div class="row tight">
+        <div style="flex:0 0 190px"><label>Mes</label><input type="month" id="arrMonth"></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadCompliance">Ver resumen</button></div>
+      </div>
+      <div class="table-wrap" style="max-height:60vh">
+        <table>
+          <thead>
+            <tr>
+              <th>Empleado</th><th>Cargo</th><th class="num">✅ Cumple</th>
+              <th class="num">⚠️ Medio</th><th class="num">❌ No cumple</th>
+              <th class="num">Días registrados</th><th class="num">% Cumplimiento</th>
+            </tr>
+          </thead>
+          <tbody id="complianceTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ================= MARCACIÓN QR Y ALERTAS ================= -->
+  <section id="tab-marcacion" class="tab-panel">
+    <div class="card">
+      <h2>Alertas de marcación y estación QR</h2>
+      <div class="hint">
+        La estación muestra un QR que cambia cada 15 segundos y acepta la ventana actual y la anterior (máximo 30 s).
+        El empleado marca desde su celular en <b>/empleado</b>; si no puede escanear, escribe en la estación su
+        cédula y PIN. Una marca con GPS fuera del radio se guarda con alerta y sin GPS se guarda como
+        <b>Sin ubicación</b>. Si hay varias sedes activas, el GPS se valida contra la más cercana.
+      </div>
+      <div class="row tight" style="margin-top:10px">
+        <div><label>Nombre de la sede</label><input type="text" id="wcName" maxlength="60" placeholder="Estación El Granjero"></div>
+        <div><label>Latitud</label><input type="number" id="wcLat" step="0.000001" placeholder="Ej: 4.710989"></div>
+        <div><label>Longitud</label><input type="number" id="wcLng" step="0.000001" placeholder="Ej: -74.072090"></div>
+        <div style="flex:0 0 110px"><label>Radio (m)</label><input type="number" id="wcRadius" min="10" max="5000" value="150"></div>
+        <div class="fit"><button class="btn small secondary" id="btnWcLocation" type="button">Usar mi ubicación</button></div>
+        <div class="fit"><button class="btn small success" id="btnWcSave" type="button">Guardar sede</button></div>
+        <div class="fit"><button class="btn small secondary" id="btnWcNew" type="button">Nueva sede</button></div>
+        <div class="fit"><a class="btn small gold" href="/estacion" target="_blank" rel="noopener">Abrir Estación QR</a></div>
+      </div>
+      <div class="hint" id="wcHint" style="margin-top:6px">—</div>
+      <div class="table-wrap" style="max-height:30vh; margin-top:10px">
+        <table>
+          <thead>
+            <tr><th>Sede</th><th>Latitud</th><th>Longitud</th><th class="num">Radio</th><th>Estado</th><th>Acciones</th></tr>
+          </thead>
+          <tbody id="wcTable"></tbody>
+        </table>
+      </div>
+      <div class="row tight" style="margin-top:12px">
+        <div style="flex:0 0 190px"><label>Marcas del día</label><input type="date" id="marksDate"></div>
+        <div class="fit"><button class="btn small secondary" id="btnLoadMarks" type="button">Ver marcas</button></div>
+        <div class="fit"><button class="btn small secondary" id="btnLoadMarkAlerts" type="button">Actualizar alertas</button></div>
+      </div>
+      <div class="table-wrap" style="max-height:35vh; margin-top:10px">
+        <table>
+          <thead>
+            <tr><th>Hora</th><th>Empleado</th><th>Marca</th><th>Origen</th><th>Ubicación</th><th>Alerta</th></tr>
+          </thead>
+          <tbody id="marksTable"></tbody>
+        </table>
+      </div>
+      <h3 style="margin:16px 0 0;font-size:15px;color:var(--brand)">Alertas recientes</h3>
+      <div class="table-wrap" style="max-height:40vh; margin-top:8px">
+        <table>
+          <thead>
+            <tr><th>Fecha y hora</th><th>Empleado</th><th>Marca</th><th>Origen</th><th>Alerta</th><th class="num">Distancia</th></tr>
+          </thead>
+          <tbody id="markAlertsTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= NOVEDADES ================= -->
+  <section id="tab-novelties" class="tab-panel">
+    <div class="card">
+      <h2>Resumen de novedades</h2>
+      <div class="row tight">
+        <div style="flex:0 0 190px"><label>Mes</label><input type="month" id="novMonth"></div>
+        <div style="flex:0 0 430px">
+          <label>Periodo</label>
+          <div class="segmented" id="novPeriod">
+            <button type="button" data-period="q1">1.ª quincena (1–15)</button>
+            <button type="button" data-period="q2">2.ª quincena (16–fin)</button>
+            <button type="button" data-period="all">Mes completo</button>
+          </div>
+        </div>
+        <div class="fit"><button class="btn secondary" id="btnLoadNovelties">Actualizar</button></div>
+        <div class="fit"><button class="btn success" id="btnExportNovelties">Excel de novedades</button></div>
+      </div>
+      <div class="row tight" style="margin-top:10px">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px">
+          <input type="checkbox" id="novOnlyIssues"> Solo las que faltan anexo
+        </label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px">
+          <input type="checkbox" id="novIncludeNone"> Incluir filas sin novedad
+        </label>
+      </div>
+      <div class="hint" id="novPeriodInfo" style="margin-top:10px">—</div>
+      <div class="kpi" style="margin-top:14px; margin-bottom:0">
+        <div class="box orange"><div class="label">Novedades registradas</div><div class="value" id="novTotal">—</div></div>
+        <div class="box green"><div class="label">Con anexo</div><div class="value" id="novWithDoc">—</div></div>
+        <div class="box"><div class="label">Faltan anexo</div><div class="value" id="novMissing">—</div></div>
+        <div class="box brand"><div class="label">Empleados con novedad</div><div class="value" id="novEmployees">—</div></div>
+        <div class="box"><div class="label">Descuento total</div><div class="value" id="novDiscount">—</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Validación por empleado</h2>
+      <div class="hint" id="novRuleHint">—</div>
+      <div class="table-wrap" style="max-height:52vh">
+        <table>
+          <thead>
+            <tr>
+              <th>Empleado</th><th>Cargo</th><th class="num">Vac.</th><th class="num">Incap.</th>
+              <th class="num">Susp. (días)</th><th class="num">Permisos</th><th class="num">Fallas</th>
+              <th class="num">Ret./Sal.</th><th class="num">Renunc.</th><th class="num">Total nov.</th>
+              <th class="num">Sin anexo</th><th>Validación</th>
+            </tr>
+          </thead>
+          <tbody id="novEmployeeTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Detalle de novedades</h2>
+      <div class="hint">
+        El estado <b>Falta anexo</b> solo aparece en los tipos que requieren soporte.
+        Puedes abrir el archivo desde la columna <b>Anexo</b>.
+      </div>
+      <div class="table-wrap" style="max-height:60vh">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th><th>Empleado</th><th>Tipo</th><th>Entrada</th><th>Salida</th>
+              <th class="num">Horas desc.</th><th class="num">Días desc.</th>
+              <th class="num">Descuento $</th><th>Anexo</th><th>Estado</th><th>Observación</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="novDetailTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= PERMISOS ================= -->
+  <section id="tab-permits" class="tab-panel">
+    <div class="card">
+      <h2>Permiso por rango de fechas</h2>
+      <div class="row">
+        <div style="flex:1.4"><label>Empleado</label><select id="permEmployee"></select></div>
+        <div><label>Desde</label><input type="date" id="permStart"></div>
+        <div><label>Hasta</label><input type="date" id="permEnd"></div>
+        <div style="flex:1.3"><label>Tipo</label><select id="permType"></select></div>
+      </div>
+      <div class="hint" id="permTypeHint" style="margin-top:8px">—</div>
+      <div class="row" id="permHoursRow" style="margin-top:12px; display:none">
+        <div><label>Horas de retardo</label><input type="number" id="permLateHours" min="0" max="12" step="0.25" placeholder="0" title="Horas que llegó tarde el empleado"></div>
+        <div><label>Horas a descontar</label><input type="number" id="permDiscountHours" min="0" max="12" step="0.25" placeholder="0" title="Horas que se descuentan en nómina; puede ser menor por tolerancia o autorización"></div>
+        <div style="flex:2" class="hint" id="permHoursHint">Escribe las horas de retardo o salida anticipada. Se descuentan a la tarifa del mínimo ÷ 12.</div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div><label>Entrada programada (si aplica)</label><input type="time" id="permExpectedTime"></div>
+        <div style="flex:1.4"><label>Soporte (foto o PDF, opcional)</label><input type="file" id="permFile" accept="image/*,.pdf"></div>
+        <div style="flex:2"><label>Observación</label><input type="text" id="permNotes"></div>
+        <div class="fit"><button class="btn" id="btnSavePermission">Registrar novedad</button></div>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Si el empleado tiene permiso para llegar tarde, escribe la <b>entrada programada</b> (hora autorizada).
+        Se anotará en la observación y se usará como hora esperada en el control de llegada de esos días.
+        Si el tipo es <b>Retardo</b> o <b>Salida anticipada</b>, aparecen los campos de
+        <b>horas de retardo</b> y <b>horas a descontar</b>: las primeras documentan el hecho y las segundas
+        se restan del neto a la tarifa del mínimo ÷ 12 (puedes descontar menos por tolerancia o autorización).
+        Si registras la novedad <b>Remunerado</b> sin soporte, al cerrar la quincena se convierte en
+        <b>Permiso no remunerado</b> ($85.000 por día: sueldo + auxilio + bono).
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Novedades registradas</h2>
+      <div class="row tight">
+        <div><label>Desde</label><input type="date" id="permListStart"></div>
+        <div><label>Hasta</label><input type="date" id="permListEnd"></div>
+        <div style="flex:1.4"><label>Empleado</label><select id="permListEmployee"><option value="">Todos</option></select></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadPermitRecords">Actualizar</button></div>
+      </div>
+      <div class="table-wrap" style="max-height:55vh; margin-top:10px">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th><th>Empleado</th><th>Tipo</th><th class="num">Horas desc.</th>
+              <th class="num">Descuento $</th><th>Anexo</th><th>Observación</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="permitRecordsTable"></tbody>
+        </table>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Puedes corregir el tipo, las horas, la observación o subir el soporte que faltaba.
+        Si un <b>Permiso no remunerado</b> se corrige a <b>Remunerado</b> con soporte, la nómina
+        vuelve a pagar el mínimo ($58.363,50/día) en lugar de descontar $85.000.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Reglas de descuento por tipo</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Tipo</th><th>¿Descuenta?</th><th>Detalle</th></tr></thead>
+          <tbody>
+            <tr><td>Permiso no remunerado</td><td><span class="badge active">Sí</span></td><td>$85.000/día = sueldo $58.363,50 + auxilio $8.303,17 + bono $18.333,33</td></tr>
+            <tr><td>Falta injustificada</td><td><span class="badge active">Sí</span></td><td>Sanción: $85.000 por día + 1 día por bloque/sanción</td></tr>
+            <tr><td>Remunerado / Falta justificada</td><td><span class="badge gold">Mínimo</span></td><td>Se paga solo $58.363,50; descuento $26.636,50 (auxilio + bono). Sin anexo pasa a no remunerado</td></tr>
+            <tr><td>Vacaciones</td><td><span class="badge active">Sí</span></td><td>Mínimo $58.363,50/día, sin auxilio ni bono. Derecho: 15 días hábiles/año</td></tr>
+            <tr><td>Incapacidad</td><td><span class="badge active">Sí</span></td><td>2/3 del salario con piso mínimo, sin auxilio ni bono</td></tr>
+            <tr><td>Retardo</td><td><span class="badge gold">Horas</span></td><td>Indica horas de retardo y horas a descontar; tarifa mínimo ÷ jornada (12 h = $4.863,63/h; 8 h = $7.295,44/h)</td></tr>
+            <tr><td>Salida anticipada</td><td><span class="badge gold">Horas</span></td><td>Indica las horas faltantes y las horas a descontar; misma tarifa horaria</td></tr>
+            <tr><td>Suspensión</td><td><span class="badge active">Sí</span></td><td>Sanción: $85.000/día registrado + 1 día por bloque continuo</td></tr>
+            <tr><td>Descanso / Festivo</td><td><span class="badge neutral">No</span></td><td>Sin asistencia no descuenta; si se labora genera pago adicional</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Requieren anexo: Remunerado, Vacaciones, Incapacidad, Falta injustificada y Suspensión.
+        La pestaña <b>Novedades</b> muestra cuáles no lo tienen.
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= DOMINGOS Y FESTIVOS ================= -->
+  <section id="tab-festivos" class="tab-panel">
+    <div class="card">
+      <h2>Registrar domingo/festivo trabajado</h2>
+      <div class="row">
+        <div style="flex:1.5"><label>Empleado</label><select id="festiveEmployee"></select></div>
+        <div><label>Fecha</label><input type="date" id="festiveDate"></div>
+        <div><label>Entrada</label><input type="time" id="festiveEntry" value="07:00"></div>
+        <div><label>Salida</label><input type="time" id="festiveExit" value="19:00"></div>
+        <div class="fit"><button class="btn success" id="btnSaveFestive">Registrar pago</button></div>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        En planta se paga <b>$52.527</b> adicionales; en periodo de prueba se paga un día más
+        según su tarifa ($70.000 o $80.000). Se suma al pago de la semana correspondiente.
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= DESCUENTOS ================= -->
+  <section id="tab-discounts" class="tab-panel">
+    <div class="card">
+      <h2>Registrar descuento</h2>
+      <div class="row tight">
+        <div style="flex:2"><label>Buscar empleado (nombre o código)</label><input type="text" id="discSearch" placeholder="Ej: Martha"></div>
+        <div class="fit"><button class="btn secondary" id="btnDiscSearch">Buscar</button></div>
+      </div>
+      <div class="row tight" style="margin-top:10px">
+        <div style="flex:2"><label>Empleado</label><select id="discEmployee"><option value="">Selecciona un empleado</option></select></div>
+        <div style="flex:0 0 170px"><label>Fecha</label><input type="date" id="discDate"></div>
+        <div style="flex:0 0 220px"><label>Motivo</label>
+          <select id="discReason">
+            <option value="">Selecciona el motivo</option>
+            <option value="Préstamos">Préstamos</option>
+            <option value="Rotura">Rotura</option>
+            <option value="Compra de huevo">Compra de huevo</option>
+            <option value="Vales">Vales</option>
+            <option value="Otro">Otro</option>
+          </select>
+        </div>
+      </div>
+      <div class="row" id="discCustomRow" style="display:none">
+        <div style="flex:2"><label>Motivo del descuento</label><input type="text" id="discCustomReason" placeholder="Especifica el motivo"></div>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div style="flex:2"><label>Monto a descontar ($)</label><input type="number" id="discAmount" min="0" step="1000" value="0"></div>
+        <div style="flex:2"><label>Observación (opcional)</label><input type="text" id="discNotes"></div>
+        <div class="fit"><button class="btn success" id="btnSaveDiscount">Guardar descuento</button></div>
+        <div class="fit"><button class="btn secondary" id="btnDiscClear">Limpiar</button></div>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Motivos de descuento: <b>Préstamos</b>, <b>Rotura</b>, <b>Compra de huevo</b>, <b>Vales</b> u <b>Otro</b>.
+        Si elige <b>Otro</b>, debe escribir el motivo específico. El descuento se descuenta de la
+        nómina (planta o periodo de prueba) en el periodo correspondiente.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Descuentos registrados</h2>
+      <div class="row tight">
+        <div style="flex:0 0 190px"><label>Mes</label><input type="month" id="discMonth"></div>
+        <div style="flex:1.4"><label>Empleado</label><select id="discListEmployee"><option value="">Todos</option></select></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadDiscounts">Actualizar</button></div>
+      </div>
+      <div class="table-wrap" style="max-height:50vh; margin-top:10px">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th><th>Empleado</th><th>Cargo</th><th>Grupo</th>
+              <th>Motivo</th><th>Observación</th><th class="num">Monto</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="discountsTable"></tbody>
+        </table>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Los descuentos registrados se restan del neto a pagar en las nóminas de planta y periodo de prueba.
+      </div>
+    </div>
+  </section>
+
+  <!-- La pestaña Bono por cumplimiento se unificó en Bonos y cumplimiento. -->
+
+  <!-- ================= REPORTES ================= -->
+  <section id="tab-reports" class="tab-panel">
+    <div class="card">
+      <h2>Nómina - Planta · por quincena</h2>
+      <div class="row tight">
+        <div style="flex:0 0 190px"><label>Mes</label><input type="month" id="sumMonth"></div>
+        <div style="flex:0 0 360px">
+          <label>Quincena a trabajar</label>
+          <div class="segmented" id="quincenaSwitch">
+            <button type="button" data-period="q1">1.ª quincena (1–15)</button>
+            <button type="button" data-period="q2">2.ª quincena (16–fin de mes)</button>
+          </div>
+        </div>
+        <div class="fit"><button class="btn secondary" id="btnLoadSummary">Recargar</button></div>
+      </div>
+      <div class="hint">
+        Personal de planta: <b>$85.000/día</b> = sueldo $58.363,50 + auxilio $8.303,17 + bono $18.333,33.
+        Salud y pensión (4% + 4%) se descuentan solo sobre el mínimo. El bono no es prestacional.
+      </div>
+    </div>
+    <div class="card">
+      <h2>Desprendible por empleado</h2>
+      <div class="row tight">
+        <div style="flex:1.4"><label>Empleado</label><select id="payslipEmployee"></select></div>
+        <div style="flex:0 0 220px"><label>Periodo</label>
+          <select id="payslipPeriod">
+            <option value="q1">1.ª quincena (1-15)</option>
+            <option value="q2">2.ª quincena (16-fin)</option>
+            <option value="all">Mensual</option>
+          </select>
+        </div>
+        <div class="fit"><button class="btn gold" id="btnPayslip">Ver desprendible</button></div>
+      </div>
+      <div class="hint">Se abre en una pestaña nueva. Para guardarlo en PDF usa Imprimir (Ctrl+P) y elige «Guardar como PDF».</div>
+    </div>
+    <div id="quincenaReports"></div>
+  </section>
+
+  <!-- ================= NOMINA PERIODO DE PRUEBA ================= -->
+  <section id="tab-payroll" class="tab-panel">
+    <div class="card">
+      <h2>Nómina - Periodo de prueba</h2>
+      <div class="hint">
+        Se paga de <b>lunes a sábado</b> según el cargo ($70.000 o $80.000/día), sin auxilio,
+        sin bono y sin aportes. El domingo no se paga salvo que se trabaje; en ese caso se añade
+        un día adicional del cargo. El pago se genera cada 7 días desde los lunes.
+      </div>
+      <div class="row tight" style="margin-top:10px">
+        <div style="flex:0 0 190px"><label>Mes</label><input type="month" id="probMonth"></div>
+        <div style="flex:0 0 360px">
+          <label>Quincena a trabajar</label>
+          <div class="segmented" id="probPeriod">
+            <button type="button" data-period="q1">1.ª quincena (1–15)</button>
+            <button type="button" data-period="q2">2.ª quincena (16–fin de mes)</button>
+          </div>
+        </div>
+        <div class="fit"><button class="btn secondary" id="btnLoadProbation">Recargar</button></div>
+      </div>
+      <div id="probationReports"></div>
+    </div>
+
+    <div class="card">
+      <h2>Pago semanal (lunes a domingo)</h2>
+      <div class="row tight">
+        <div style="flex:0 0 190px"><label>Lunes de la semana</label><input type="date" id="probWeekStart"></div>
+        <div class="fit"><button class="btn gold" id="btnPayProbationWeek">Generar pago 7 días</button></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadProbPayments">Ver pagos</button></div>
+      </div>
+      <div class="hint" id="probPayHint" style="margin-top:10px">—</div>
+      <div class="table-wrap" style="margin-top:10px">
+        <table>
+          <thead>
+            <tr><th>Empleado</th><th>Cargo</th><th class="num">Días</th><th class="num">Diario</th>
+              <th class="num">Dom. trabajado</th><th class="num">Total</th><th>Estado</th></tr>
+          </thead>
+          <tbody id="probPayTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Personal en periodo de prueba</h2>
+      <div class="hint">El botón <b>Pasar a nómina</b> los mueve a la nómina de planta con el mínimo legal, auxilio y bono.</div>
+      <div class="table-wrap" style="margin-top:10px">
+        <table>
+          <thead>
+            <tr><th>Empleado</th><th>Cargo</th><th class="num">Diario</th><th class="num">Días laborados</th><th>Acción</th></tr>
+          </thead>
+          <tbody id="probationEmployeesTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </section>
+
+  <!-- ================= BONOS Y CUMPLIMIENTO ================= -->
+  <section id="tab-bonuses" class="tab-panel">
+    <div class="card">
+      <h2>Bono por cumplimiento · top 5 del mes</h2>
+      <div class="hint">
+        Se calcula con los registros de <b>Asistencia y llegada</b> (días con hora de llegada).
+        Puntaje: <b>Cumple = 1</b> y <b>Medio = 0,5</b>. Se ordena por días Cumple, luego por
+        porcentaje de cumplimiento y luego por menor promedio de minutos tarde. Los montos son
+        fijos: <b>1.° $170.000</b> · <b>2.° $130.000</b> · <b>3.° $90.000</b> · <b>4.° $70.000</b> · <b>5.° $40.000</b>.
+        La postulación es solo un <b>registro</b>: no se suma automáticamente a la nómina.
+      </div>
+      <div class="row tight">
+        <div style="flex:0 0 190px"><label>Mes</label><input type="month" id="bonusMonth"></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadPunctuality">Calcular ranking</button></div>
+        <div class="fit"><button class="btn gold" id="btnAutoPostulate">Postular top 5</button></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadBonusPositions">Actualizar puestos</button></div>
+      </div>
+      <div class="table-wrap" style="max-height:50vh">
+        <table>
+          <thead>
+            <tr><th class="num">#</th><th>Empleado</th><th>Cargo</th><th class="num">Registros</th>
+              <th class="num">Cumple</th><th class="num">Medio</th><th class="num">No cumple</th>
+              <th class="num">% cumpl.</th><th class="num">Prom. min tarde</th><th>Puesto</th><th>Acción</th></tr>
+          </thead>
+          <tbody id="punctualityTable"></tbody>
+        </table>
+      </div>
+      <div class="hint" id="punctualityHint"></div>
+    </div>
+
+    <div class="card">
+      <h2>Ajuste manual de puestos</h2>
+      <div class="hint">Use esta sección solo para corregir el ranking. Un puesto solo puede tener un empleado por mes.</div>
+      <div class="row">
+        <div style="flex:1.6"><label>Empleado</label><select id="bpEmp"></select></div>
+        <div><label>Puesto</label>
+          <select id="bpPosition">
+            <option value="1">1.° — $170.000</option>
+            <option value="2">2.° — $130.000</option>
+            <option value="3">3.° — $90.000</option>
+            <option value="4">4.° — $70.000</option>
+            <option value="5">5.° — $40.000</option>
+          </select>
+        </div>
+        <div style="flex:1.4"><label>Nota (opcional)</label><input type="text" id="bpNotes"></div>
+        <div class="fit"><button class="btn" id="btnAssignPosition">Asignar puesto</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Puestos asignados del mes</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Mes</th><th>Empleado</th><th class="num">Puesto</th><th class="num">Monto</th><th>Nota</th><th>Acciones</th></tr>
+          </thead>
+          <tbody id="bpTable"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Registrar bono manual</h2>
+      <div class="row">
+        <div style="flex:1.5"><label>Empleado</label><select id="bonusEmployee"></select></div>
+        <div><label>Fecha</label><input type="date" id="bonusDate"></div>
+        <div><label>Monto</label><input type="number" id="bonusAmount" min="0" step="1000" value="0"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <div style="flex:1.5"><label>Concepto</label><input type="text" id="bonusConcept" placeholder="Ej: Bono de puntualidad"></div>
+        <div><label>Autorizado por</label><input type="text" id="bonusAuthorized"></div>
+        <div style="flex:1.5"><label>Observación</label><input type="text" id="bonusObservation"></div>
+        <div class="fit"><button class="btn" id="btnSaveBonus">Guardar bono</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Bonos manuales registrados</h2>
+      <div class="row tight">
+        <div class="fit"><button class="btn secondary" id="btnLoadBonuses">Actualizar</button></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Fecha</th><th>Empleado</th><th>Concepto</th><th class="num">Monto</th><th>Autorizó</th><th>Observación</th><th>Acciones</th></tr>
+          </thead>
+          <tbody id="bonusesTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= HISTORIAL ================= -->
+  <section id="tab-history" class="tab-panel">
+    <div class="card">
+      <h2>Historial de cambios</h2>
+      <div class="row tight">
+        <div style="flex:0 0 150px"><label>Últimos registros</label>
+          <select id="historyLimit">
+            <option value="100">100</option>
+            <option value="300">300</option>
+            <option value="1000">1000</option>
+          </select>
+        </div>
+        <div class="fit"><button class="btn secondary" id="btnLoadHistory">Actualizar</button></div>
+      </div>
+      <div class="table-wrap" style="max-height:70vh">
+        <table>
+          <thead>
+            <tr><th>Fecha y hora</th><th>Usuario</th><th>Tipo</th><th>Acción</th><th>Detalle</th></tr>
+          </thead>
+          <tbody id="historyTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <b>Huevos El Granjero</b> · Sistema interno de control de personal · Los datos se conservan de forma indefinida.
+</footer>
+
+<div class="modal-overlay hidden" id="noveltyConfirmModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Confirmar novedad">
+    <h3>Confirmar novedad</h3>
+    <p class="modal-intro">¿Deseas registrar la siguiente novedad?</p>
+    <table class="modal-info"><tbody id="noveltyConfirmBody"></tbody></table>
+    <div class="modal-warning hidden" id="noveltyConfirmWarning"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="noveltyConfirmCancel" type="button">Cancelar</button>
+      <button class="btn success" id="noveltyConfirmOk" type="button">Sí, registrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="attendanceEditModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Editar novedad">
+    <h3 id="attEditTitle">Editar novedad</h3>
+    <p class="modal-intro" id="attEditIntro">—</p>
+    <input type="hidden" id="attEditId">
+    <div class="row">
+      <div><label>Fecha</label><input type="date" id="attEditDate"></div>
+      <div id="attEditTypeWrap"><label>Tipo</label><select id="attEditType"></select></div>
+      <div id="attEditScheduledWrap"><label>Entrada programada</label><input type="time" id="attEditScheduled"></div>
+    </div>
+    <div class="row" id="attEditTimedRow" style="display:none">
+      <div><label>Horas de retardo</label><input type="number" id="attEditLateHours" min="0" max="12" step="0.25"></div>
+      <div><label>Horas a descontar</label><input type="number" id="attEditDiscountHours" min="0" max="12" step="0.25"></div>
+    </div>
+    <div class="row">
+      <div><label>Entrada</label><input type="time" id="attEditEntry"></div>
+      <div><label>Salida</label><input type="time" id="attEditExit"></div>
+      <div><label id="attEditMealLabel">Comida (h)</label><input type="number" id="attEditMeal" min="0" step="0.5"></div>
+    </div>
+    <div class="row">
+      <div id="attEditObservationWrap" style="flex:2"><label>Observación</label><input type="text" id="attEditObservation"></div>
+    </div>
+    <div class="row" id="attEditSupportRow">
+      <div id="attEditCurrentFileWrap" style="flex:2"><label>Soporte actual</label><div class="hint" id="attEditCurrentFile">—</div></div>
+      <div id="attEditFileWrap" style="flex:2"><label>Subir / reemplazar soporte</label><input type="file" id="attEditFile" accept="image/*,.pdf"></div>
+    </div>
+    <div class="modal-warning hidden" id="attEditWarning"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="attEditCancel" type="button">Cancelar</button>
+      <button class="btn success" id="attEditSave" type="button">Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="promotionModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Pase a planta">
+    <h3>Pasar a nómina de planta</h3>
+    <p class="modal-intro" id="promoIntro">—</p>
+    <input type="hidden" id="promoEmployeeId">
+    <table class="modal-info"><tbody id="promoInfoBody"></tbody></table>
+    <div class="row">
+      <div><label>Fecha efectiva del pase</label><input type="date" id="promoDate"></div>
+      <div style="flex:2"><label>Observación (opcional)</label><input type="text" id="promoNotes"></div>
+    </div>
+    <div class="modal-warning hidden" id="promoWarning"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="promoCancel" type="button">Cancelar</button>
+      <button class="btn success" id="promoConfirm" type="button">Confirmar pase</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="accessModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Acceso del empleado">
+    <h3>Acceso del empleado</h3>
+    <p class="modal-intro" id="accessIntro">—</p>
+    <table class="modal-info"><tbody id="accessInfo"></tbody></table>
+    <div class="modal-warning hidden" id="accessNotice"></div>
+    <div id="accessButtons" class="access-buttons"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="accessClose" type="button">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="changePassModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Cambiar contraseña">
+    <h3>Cambiar contraseña</h3>
+    <p class="modal-intro">Mínimo 8 caracteres. Al cambiarla se cierran las demás sesiones abiertas y se conserva esta.</p>
+    <div class="row"><div><label>Contraseña actual</label><input type="password" id="cpCurrent" autocomplete="current-password"></div></div>
+    <div class="row"><div><label>Nueva contraseña</label><input type="password" id="cpNew" autocomplete="new-password"></div></div>
+    <div class="row"><div><label>Repetir nueva contraseña</label><input type="password" id="cpRepeat" autocomplete="new-password"></div></div>
+    <div class="modal-warning hidden" id="cpNotice"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="cpCancel" type="button">Cancelar</button>
+      <button class="btn success" id="cpSave" type="button">Guardar contraseña</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

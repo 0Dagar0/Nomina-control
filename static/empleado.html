@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<title>Portal del empleado · Huevos El Granjero</title>
+<link rel="stylesheet" href="/static/portal.css">
+</head>
+<body class="portal">
+<main class="portal-wrap">
+  <header class="portal-head"><img src="/static/logo.png?v=1" alt="Huevos El Granjero" style="height:80px;display:block;margin:0 auto 4px"><img src="/static/Slogan.png?v=1" alt="Huevos El Granjero" style="height:50px;display:block;margin:0 auto 6px">
+    <img src="/static/logo.png" alt="" onerror="this.style.display='none'">
+    <div>
+      <h1>Portal del empleado</h1>
+      <p>Huevos El Granjero · marcación de asistencia</p>
+    </div>
+  </header>
+
+  <section id="screenLogin" class="p-card">
+    <h2>Ingresa con tu cédula</h2>
+    <p class="p-hint">Primer ingreso: escribe tu cédula y el PIN <b>0000</b>. Después debes crear tu PIN personal de 4 dígitos.</p>
+    <label for="empUser">Cédula</label>
+    <input id="empUser" type="text" inputmode="numeric" autocomplete="username" placeholder="Ej: 1023456789">
+    <label for="empPin">PIN de 4 dígitos</label>
+    <input id="empPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="••••">
+    <div id="loginMsg" class="p-msg hidden"></div>
+    <button id="btnLogin" class="p-btn" type="button">Entrar</button>
+  </section>
+
+  <section id="screenChangePin" class="p-card hidden">
+    <h2>Cambia tu PIN</h2>
+    <p class="p-hint">El PIN <b>0000</b> solo sirve para el primer ingreso. Elige 4 números que no sean 0000, repetidos, tu cédula ni tu año de ingreso.</p>
+    <label for="curPin">PIN actual</label>
+    <input id="curPin" type="password" inputmode="numeric" maxlength="4" autocomplete="current-password" placeholder="0000">
+    <label for="newPin">PIN nuevo</label>
+    <input id="newPin" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="••••">
+    <label for="newPin2">Repite el PIN nuevo</label>
+    <input id="newPin2" type="password" inputmode="numeric" maxlength="4" autocomplete="new-password" placeholder="••••">
+    <div id="pinMsg" class="p-msg hidden"></div>
+    <button id="btnChangePin" class="p-btn" type="button">Guardar PIN</button>
+  </section>
+
+  <section id="screenMain" class="hidden">
+    <div class="p-card">
+      <div class="p-row">
+        <div>
+          <h2 id="empName">—</h2>
+          <p class="p-hint" id="todayLabel">—</p>
+        </div>
+        <button id="btnEmpLogout" class="p-btn p-btn-light" type="button">Salir</button>
+      </div>
+      <div id="nextHint" class="p-next">—</div>
+      <div id="markButtons" class="p-marks"></div>
+      <div class="p-scan">
+        <label for="qrToken">Escanea el QR de la estación o escribe el código de 6 dígitos</label>
+        <input id="qrToken" type="text" autocomplete="off" autocapitalize="characters" placeholder="CHQR1… o código de 6 dígitos">
+        <button id="btnScan" class="p-btn p-btn-light" type="button">Abrir cámara para escanear</button>
+        <button id="btnMark" class="p-btn" type="button">Registrar marca</button>
+        <div id="geoInfo" class="p-hint">La ubicación GPS es opcional: la marca se guarda igual, con alerta si falta o está fuera de la sede.</div>
+        <div id="markMsg" class="p-msg hidden"></div>
+      </div>
+    </div>
+    <div class="p-card">
+      <h3>Marcas de hoy</h3>
+      <div id="marksList" class="p-list"></div>
+    </div>
+  </section>
+</main>
+
+<div id="scanModal" class="p-modal hidden">
+  <div class="p-modal-box">
+    <h3>Escanear QR de la estación</h3>
+    <video id="scanVideo" playsinline muted></video>
+    <div id="scanMsg" class="p-hint">Apunta la cámara al QR que aparece en la estación.</div>
+    <button id="scanClose" class="p-btn p-btn-light" type="button">Cerrar</button>
+  </div>
+</div>
+
+<script src="/static/empleado.js"></script>
+</body>
+</html>

@@ -1,0 +1,156 @@
+# Programa de Control de Personal y Horario
+
+Aplicación web local (Python estándar + SQLite) para Huevos El Granjero.
+
+## Requisitos
+- Python 3.10 o superior (probado con 3.14).
+- **Obligatorio:** `openpyxl`. El programa lo importa al iniciar y lo usa para exportar XLSX;
+  sin él la app no arranca. Instalación: `python -m pip install openpyxl`.
+  En este PC, donde `python` no está en el PATH: `py -3.14 -m pip install openpyxl`.
+- **Opcional:** `pillow` (solo para incrustar el logo en el Excel). Si no está instalado,
+  la exportación a Excel funciona igual, pero sin la imagen del logo.
+  Instalación opcional: `python -m pip install pillow`
+- **Obligatorio para la estación QR:** `qrcode` (genera el QR en SVG sin internet).
+  Instalación: `python -m pip install qrcode` (o `pip install -r requirements.txt`).
+
+## Ejecución
+1. Abrir la carpeta `programa`.
+2. Doble clic en `run.bat` (Windows) o ejecutar `python app.py`.
+3. Se abrirá el navegador en http://127.0.0.1:8000.
+
+Variables de entorno opcionales:
+- `PORT=8080` para cambiar el puerto.
+- `HOST=0.0.0.0` para permitir acceso desde la red local (intranet).
+- `NO_BROWSER=1` para no abrir el navegador automáticamente.
+- `ASISTENCIA_DB=<ruta>` para usar otra base de datos (útil en pruebas).
+- `ASISTENCIA_COOKIE_SECURE=1` para que la cookie de sesión viaje solo por HTTPS.
+
+## Acceso y seguridad
+- El programa pide **usuario y contraseña** para entrar. La pantalla inicial es el login.
+- Roles: **superadministrador** (crea y bloquea cuentas de administración), **administrador**
+  (gestiona empleados, asistencia, nómina y accesos de empleados) y **empleado** (entra por
+  el portal móvil `/empleado`; el login web de administración rechaza ese rol).
+- Las contraseñas y los PIN se guardan como huella **scrypt**; nunca en texto plano.
+- La sesión es una cookie `HttpOnly`, `SameSite=Lax`, con renovación de 30 días.
+- Cambio de contraseña de administradores: botón **Cambiar contraseña** en la cabecera
+  (exige la actual, mínimo 8 caracteres, distinta de la anterior; cierra las demás sesiones).
+- El **Historial** guarda el usuario que hizo cada cambio (`history.user_id`); las filas
+  antiguas aparecen sin usuario.
+- Los accesos de empleados se crean **uno por uno** desde **Empleados → Acceso**: usuario =
+  cédula, PIN genérico `0000` y cambio obligatorio en el primer ingreso. Con PIN `0000` no se
+  puede marcar. Tras 5 intentos fallidos la cuenta se bloquea; el administrador solo puede
+  desbloquear, restablecer el PIN a `0000` (cierra sesiones) o desactivar/reactivar el acceso.
+  El PIN personal no se muestra nunca.
+- La cuenta superadmin `BolivarH` se crea en la base real con un script de un solo uso cuya
+  contraseña llega por variable de entorno y no se escribe en archivos.
+- En producción, publicar detrás de HTTPS (Caddy) y activar `ASISTENCIA_COOKIE_SECURE=1`.
+
+## Portal móvil del empleado y estación QR
+- **Portal del empleado:** `http://<servidor>/empleado`. Primer ingreso con cédula + PIN
+  `0000`; el sistema obliga a crear un PIN personal (4 dígitos, no `0000`, no repetido, no la
+  cédula ni el año de ingreso). Luego el empleado registra **Entrada**, **Salida a almuerzo**,
+  **Regreso de almuerzo** y **Salida final** (puede omitir el almuerzo). Para marcar debe
+  escanear el QR de la estación o escribir el código manual de 6 dígitos.
+- **Estación fija:** `http://<servidor>/estacion` (requiere sesión de administración abierta
+  en ese navegador). Muestra un QR que cambia cada 15 s y su código manual. El servidor acepta
+  la ventana actual y la anterior (máximo 30 s).
+- **Respaldo en la estación:** si el celular no puede escanear, el empleado escribe cédula + PIN
+  en la estación; esa marca queda como «Sin ubicación».
+- **Ubicación:** la sede y el radio (150 m por omisión) se configuran en **Asistencia →
+  Alertas de marcación y estación QR**. Si el GPS está fuera del radio, la marca se guarda con
+  alerta «Fuera del perímetro (N m)»; si no hay GPS, «Sin ubicación»; si la sede no tiene
+  coordenadas, «Sede sin coordenadas configuradas».
+- **Cámara del celular:** el escaneo con cámara necesita HTTPS y un navegador con
+  `BarcodeDetector` (Chrome/Edge de Android). Sin eso se usa el código manual de 6 dígitos.
+- Al marcar se actualiza la asistencia del día (entrada, salida, almuerzo, horas y alerta)
+  sin sobrescribir el tipo de ausencia ni los descuentos manuales.
+- Si un empleado no marca, **no** se crea ninguna falta automáticamente; el administrador
+  debe registrar la novedad (por ejemplo «Falta injustificada») en Asistencia.
+
+## Datos
+- Base de datos: `programa/control_horario.db` (se crea automáticamente).
+- Soportes: `comprobantes de nomina/<fecha>/`.
+- Respaldo: copiar `control_horario.db` y la carpeta de comprobantes.
+
+## Manual de usuario
+El manual completo para una persona nueva está en `Manuales de usuario/MANUAL_DE_USUARIO.docx`
+(también disponible como `.pdf` y `.md`). Incluye índice, puesta en marcha, reglas de
+nómina, tabla de novedades, flujo quincenal, exportaciones, normas de uso y solución de
+problemas.
+
+## Módulos de la interfaz
+- **Inicio:** indicadores del mes, manual rápido y accesos directos a ambas nóminas.
+- **Empleados:** alta, edición, baja lógica (Inactivo), reactivación, filtro por cargo,
+  botón "Asignar salarios automáticos", columna **Acceso** (Sin acceso / Pendiente / Activo /
+  Bloqueado / Inactivo), tarjeta **Accesos y seguridad** con contadores y filtros rápidos, y
+  botón **Acceso** por empleado con el modal de gestión (crear acceso, restablecer PIN a
+  0000, desbloquear, cerrar sesiones, desactivar/reactivar). El superadmin ve además la
+  tarjeta **Cuentas de administración** para crear y bloquear cuentas de administración. El cargo define el grupo (planta o prueba) y en
+  planta se elige **Jornada 8 horas** o **Jornada 12 horas**. Cargos base: Auxiliar de
+  Bodega, Conductor y **Asistente Administrativo** (planta); las variantes en periodo
+  de prueba se registran con su tarifa diaria.
+- **Asistencia y llegada:** grilla única por fecha, entrada programada (07:00 por omisión),
+  horas de comida, tipos de ausencia, comprobante, minutos tarde y resultado de puntualidad.
+  Al guardar se registran la asistencia y la llegada del día. Retardo y salida anticipada se
+  descuentan por horas según la jornada. Cada fila tiene **Editar** y **Eliminar**.
+  Si se trabaja un domingo/festivo, elige `Descanso / Festivo` con entrada y salida.
+- **Novedades (quincena / mes):** resumen por empleado y detalle de cada novedad con estado
+  `Con anexo`, `Falta anexo`, `Registrado` o `Sin novedad`. Puedes filtrar solo las que faltan
+  anexo, incluir filas sin novedad, abrir el comprobante, editar/eliminar cada registro y
+  descargar el Excel. Las **renuncias y bajas** aparecen automáticamente en la quincena de
+  la fecha de retiro registrada en Empleados, como `Renuncia` o `Baja`, sin descuento.
+- **Permisos (rango de fechas):** permisos de varios días con soporte opcional, tabla de
+  reglas de descuento y campo **Entrada programada** para autorizar llegar tarde. Con el tipo
+  **Retardo** o **Salida anticipada** aparecen **Horas de retardo** y **Horas a descontar**;
+  puedes descontar menos de lo registrado o dejar 0 para que no haya descuento. El botón
+  **Registrar novedad** abre un cuadro de confirmación. La tabla **Novedades registradas**
+  permite filtrar por rango/empleado y editar el tipo, las horas, la observación o subir el
+  soporte que faltaba (por ejemplo, para que un Remunerado no quede como no remunerado).
+- **Bonos y cumplimiento:** pestaña única. Calcula el **ranking mensual de puntualidad**
+  con los registros de llegada y permite **postular el top 5** a los puestos 1.° a 5.°
+  ($170.000, $130.000, $90.000, $70.000 y $40.000). El bono es **solo postulación**: no se
+  suma a la nómina ni al total de bonos de Inicio. También permite el ajuste manual de
+  puestos y el registro de bonos individuales.
+- **Nómina - Planta:** una tarjeta por quincena (1–15 o 16–fin de mes), con totales,
+  exportaciones CSV/Excel/PDF/ZIP y cierre. Detalla día, auxilio, bono, salud, pensión,
+  dominical, descuento bruto y neto.
+- **Nómina - Periodo de prueba:** resumen quincenal, botón **Generar pago 7 días** desde
+  los lunes, consulta de pagos, botón **Pasar a nómina** (solo aquí) y registro manual de
+  domingo/festivo trabajado.
+- **Historial:** auditoría de cambios.
+
+## Reglas de nómina
+- Jornada configurable: **8 o 12 h** por empleado. El valor/hora es sueldo diario ÷ jornada.
+- **Planta:** $58.363,50/día de sueldo + $8.303,17/día de auxilio + $18.333,33/día de
+  bono no prestacional = **$85.000/día**. Salud 4% y pensión 4% solo sobre el mínimo
+  ($2.334,54/día por cada aporte). Bruto mensual $2.550.000 y neto $2.409.927,60.
+- **Periodo de prueba:** Auxiliar $70.000/día y Conductor $80.000/día, de lunes a sábado,
+  sin auxilio, sin bono y sin aportes. El pago semanal se genera desde los lunes y queda
+  marcado como pagado. El pase a planta es manual, con fecha efectiva editable y prorrateo
+  de la quincena entre prueba y planta.
+- **Remunerado (incluye Falta justificada):** paga solo el mínimo ($58.363,50/día);
+  descuento $26.636,50/día (auxilio + bono).
+- **Permiso no remunerado y sanciones:** descuentan $85.000 del bruto por día
+  (sueldo + auxilio + bono) y el neto baja exactamente $85.000 frente a un día normal,
+  porque salud y pensión se descuentan sobre los días facturados de la quincena.
+  Falta injustificada y Suspensión suman 1 día adicional por bloque/sanción.
+- **Vacaciones:** mínimo $58.363,50/día, sin auxilio ni bono; derecho anual de 15 días
+  hábiles (art. 186 CST). Decisión interna: se paga el mínimo aunque el art. 192 CST
+  exige salario ordinario.
+- **Incapacidad:** 2/3 del salario con piso de $58.363,50/día, sin auxilio ni bono
+  (art. 227 CST y CC C-543/2007).
+- **Bono por cumplimiento:** el ranking usa los días con llegada registrada; ordena por
+  días `Cumple`, luego por porcentaje y luego por menor promedio de minutos tarde. Es
+  solo postulación: no se suma a la nómina.
+- **Domingo/festivo trabajado:** $52.527 adicionales en planta; un día del cargo en prueba.
+  Se suma al bloque de pago correspondiente.
+- Retardo y salida anticipada: descuento por horas a la tarifa sueldo diario ÷ jornada
+  (12 h = $4.863,63/h; 8 h = $7.295,44/h en planta). Se registran desde Permisos indicando
+  las horas de retardo y las horas a descontar.
+- Requieren anexo: Remunerado, Vacaciones, Incapacidad, Falta injustificada y Suspensión.
+  La pestaña Novedades muestra cuáles no lo tienen.
+- Cierre de quincena: **Remunerado** sin soporte → Permiso no remunerado.
+
+## Colores corporativos
+Tomados del logo: vino `#3B0210`, verde `#2E8B46`, dorado `#F2C230`,
+naranja `#EE7F2D` y crema `#FDF8EE`.
