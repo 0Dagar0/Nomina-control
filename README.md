@@ -27,9 +27,21 @@ Variables de entorno opcionales:
 
 ## Acceso y seguridad
 - El programa pide **usuario y contraseña** para entrar. La pantalla inicial es el login.
-- Roles: **superadministrador** (crea y bloquea cuentas de administración), **administrador**
-  (gestiona empleados, asistencia, nómina y accesos de empleados) y **empleado** (entra por
-  el portal móvil `/empleado`; el login web de administración rechaza ese rol).
+- Roles internos y nombres visibles: `superadmin` → **Administrador** (todas las funciones:
+  crea, bloquea y desbloquea cuentas de administración y restablece la contraseña de
+  cualquier cuenta, incluidas las de otros Administradores), `administrador` → **Usuarios**
+  (gestiona empleados, asistencia, nómina y accesos de empleados) y `empleado` →
+  **Empleado** (entra por el portal móvil `/empleado`; el login web de administración rechaza
+  ese rol).
+- Contraseña por defecto de cuentas de administración: **12345678** (mínimo 8 caracteres).
+  El Administrador puede crear cuentas con la clave por defecto y usar **Restablecer clave**
+  en cualquier cuenta (incluida la propia): cierra todas las sesiones de esa cuenta,
+  desbloquea y limpia `must_change`. La clave nunca se guarda en el historial.
+- Baja de empleados: la opción **Dar de baja** del menú **⋮** en la columna **Acciones** de
+  Empleados abre un modal con motivo (Retiro voluntario, Terminación de contrato, Despido u
+  Otro con texto) y fecha de baja editable (por defecto hoy, sin fechas futuras; el servidor
+  también valida formato y no futura). **Reactivar** aparece en el mismo menú cuando el
+  empleado está inactivo.
 - Las contraseñas y los PIN se guardan como huella **scrypt**; nunca en texto plano.
 - La sesión es una cookie `HttpOnly`, `SameSite=Lax`, con renovación de 30 días.
 - Cambio de contraseña de administradores: botón **Cambiar contraseña** en la cabecera
@@ -74,18 +86,24 @@ Variables de entorno opcionales:
 
 ## Manual de usuario
 El manual completo para una persona nueva está en `Manuales de usuario/MANUAL_DE_USUARIO.docx`
-(también disponible como `.pdf` y `.md`). Incluye índice, puesta en marcha, reglas de
+(también disponible como `.pdf`, `.html` y `.md`), versión 1.7 (19/12/2026). Incluye índice, puesta en marcha, reglas de
 nómina, tabla de novedades, flujo quincenal, exportaciones, normas de uso y solución de
 problemas.
 
 ## Módulos de la interfaz
 - **Inicio:** indicadores del mes, manual rápido y accesos directos a ambas nóminas.
 - **Empleados:** alta, edición, baja lógica (Inactivo), reactivación, filtro por cargo,
-  botón "Asignar salarios automáticos", columna **Acceso** (Sin acceso / Pendiente / Activo /
-  Bloqueado / Inactivo), tarjeta **Accesos y seguridad** con contadores y filtros rápidos, y
-  botón **Acceso** por empleado con el modal de gestión (crear acceso, restablecer PIN a
-  0000, desbloquear, cerrar sesiones, desactivar/reactivar). El superadmin ve además la
-  tarjeta **Cuentas de administración** para crear y bloquear cuentas de administración. El cargo define el grupo (planta o prueba) y en
+  botón "Asignar salarios automáticos", datos **EPS** y **Fondo de pensiones** (texto libre
+  opcional, máximo 80 caracteres) en la ficha y en la tabla (columnas amplias para nombres
+  largos), columna **Acceso** (Sin acceso /
+  Pendiente / Activo / Bloqueado / Inactivo), tarjeta **Accesos y seguridad** con contadores
+  y filtros rápidos, y columna **Acciones** fija a la derecha con un botón **⋮** que despliega
+  el menú **Editar** (abre la ficha), **Acceso** (modal de gestión: crear acceso, restablecer
+  PIN a 0000, desbloquear, cerrar sesiones, desactivar/reactivar) y **Dar de baja** o
+  **Reactivar**. El rol
+  Administrador (superadmin) ve además la
+  tarjeta **Cuentas de administración** para crear, bloquear/desbloquear y restablecer la
+  contraseña de cualquier cuenta de administración. La baja usa un modal con motivo y fecha editable. El cargo define el grupo (planta o prueba) y en
   planta se elige **Jornada 8 horas** o **Jornada 12 horas**. Cargos base: Auxiliar de
   Bodega, Conductor y **Asistente Administrativo** (planta); las variantes en periodo
   de prueba se registran con su tarifa diaria.
@@ -111,9 +129,11 @@ problemas.
   ($170.000, $130.000, $90.000, $70.000 y $40.000). El bono es **solo postulación**: no se
   suma a la nómina ni al total de bonos de Inicio. También permite el ajuste manual de
   puestos y el registro de bonos individuales.
-- **Nómina - Planta:** una tarjeta por quincena (1–15 o 16–fin de mes), con totales,
+- **Nómina - Planta:** una tarjeta por quincena (1-15 o 16-fin de mes), con totales,
   exportaciones CSV/Excel/PDF/ZIP y cierre. Detalla día, auxilio, bono, salud, pensión,
-  dominical, descuento bruto y neto.
+  dominical, descuento bruto y neto. El **PDF resumen** (planta y periodo de prueba) se genera
+  en hoja horizontal e incluye **EPS** y **Fondo de pensiones** por empleado (guion si están
+  vacíos).
 - **Nómina - Periodo de prueba:** resumen quincenal, botón **Generar pago 7 días** desde
   los lunes, consulta de pagos, botón **Pasar a nómina** (solo aquí) y registro manual de
   domingo/festivo trabajado.

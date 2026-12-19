@@ -39,7 +39,7 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const message = res.status === 401
-          ? "Inicia sesión como administrador en el panel y vuelve a abrir esta estación."
+          ? "Inicia sesión en el panel y vuelve a abrir esta estación."
           : (data.error || "No se pudo cargar el QR.");
         showBox($("#qrMsg"), message, "error");
         clearTimeout(nextFetch);

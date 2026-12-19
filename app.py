@@ -313,6 +313,9 @@ def init_db():
         "ALTER TABLE employees ADD COLUMN work_days TEXT DEFAULT 'L-S'",
         "ALTER TABLE employees ADD COLUMN meal_minutes INTEGER DEFAULT 60",
         "ALTER TABLE employees ADD COLUMN bonus_monthly REAL DEFAULT 550000",
+        # Seguridad social: texto libre opcional para la ficha y el PDF de nomina.
+        "ALTER TABLE employees ADD COLUMN eps TEXT",
+        "ALTER TABLE employees ADD COLUMN pension_fund TEXT",
         "ALTER TABLE attendance ADD COLUMN origin TEXT",
     ):
         try:
@@ -684,9 +687,22 @@ def schedule_fields(body, existing=None):
 
 
 def require_time_rights(actor):
-    """Solo el superadministrador registra o corrige horas de entrada y salida."""
+    """Solo el Administrador (rol superadmin) registra o corrige horas de entrada y salida."""
     if not actor or actor["role"] != "superadmin":
-        raise ValueError("Solo el superadministrador puede registrar o corregir las horas de entrada y salida.")
+        raise ValueError("Solo el Administrador puede registrar o corregir las horas de entrada y salida.")
+
+
+def optional_text_field(body, key, label, default=None, max_len=80):
+    """Texto libre opcional de la ficha del empleado (limpia espacios y limita longitud)."""
+    value = body.get(key, default)
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    if len(text) > max_len:
+        raise ValueError(f"{label} no puede superar {max_len} caracteres")
+    return text
 
 
 def money_field(body, key, default):
@@ -1290,6 +1306,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.set_admin_blocked(int(path.split("/")[3]), True)
             elif path.startswith("/api/admin-users/") and path.endswith("/unblock"):
                 self.set_admin_blocked(int(path.split("/")[3]), False)
+            elif path.startswith("/api/admin-users/") and path.endswith("/reset-password"):
+                self.reset_admin_password(int(path.split("/")[3]), body)
             elif path.startswith("/api/employees/") and "/access" in path:
                 self.employee_access_action(path)
             elif path == "/api/employees":
@@ -1515,7 +1533,7 @@ class Handler(BaseHTTPRequestHandler):
         emp = conn.execute("SELECT status FROM employees WHERE id=?", (user["employee_id"],)).fetchone()
         conn.close()
         if not emp or emp["status"] != "Activo":
-            self.json_response({"error": "El empleado está inactivo. Contacta al administrador."}, 403)
+            self.json_response({"error": "El empleado está inactivo. Contacta a la administración."}, 403)
             return
         token = auth.create_session(user["id"])
         self._extra_headers = [("Set-Cookie", auth.build_cookie(token, self._cookie_secure()))]
@@ -1620,7 +1638,7 @@ class Handler(BaseHTTPRequestHandler):
         ).fetchone()
         conn.close()
         if not emp or emp["status"] != "Activo":
-            self.json_response({"error": "El empleado está inactivo. Contacta al administrador."}, 403)
+            self.json_response({"error": "El empleado está inactivo. Contacta a la administración."}, 403)
             return
         status = marcacion.marks_status(user["employee_id"])
         mark_type = body.get("mark_type") or status["next_type"]
@@ -1690,7 +1708,7 @@ class Handler(BaseHTTPRequestHandler):
                 log_history("access", eid, "unlock", "Cuenta desbloqueada")
             elif action == "close-sessions":
                 auth.close_employee_sessions(eid)
-                log_history("access", eid, "close_sessions", "Sesiones cerradas por el administrador")
+                log_history("access", eid, "close_sessions", "Sesiones cerradas por la administración")
             elif action == "deactivate":
                 auth.set_access_active(eid, False)
                 log_history("access", eid, "deactivate", "Acceso desactivado")
@@ -1742,6 +1760,19 @@ class Handler(BaseHTTPRequestHandler):
                     f"Cuenta {'bloqueada' if blocked else 'desbloqueada'}: {target['username']}")
         self.json_response({"ok": True, "user": target})
 
+    def reset_admin_password(self, user_id, body):
+        actor = self.require_auth(("superadmin",))
+        if not actor:
+            return
+        try:
+            target = auth.reset_admin_password(user_id, body.get("password"))
+        except ValueError as exc:
+            self.json_response({"error": str(exc)}, 400)
+            return
+        log_history("user", user_id, "reset_password",
+                    f"Contraseña restablecida: {target['username']}")
+        self.json_response({"ok": True, "user": target})
+
     # ---- employees ----
     def create_employee(self, body):
         name = (body.get("full_name") or "").strip()
@@ -1758,17 +1789,21 @@ class Handler(BaseHTTPRequestHandler):
         entry_time = time_field(body.get("entry_time"))
         exit_time, work_days, meal_minutes = schedule_fields(body)
         bonus_monthly = money_field(body, "bonus_monthly", BONUS_MONTHLY)
+        eps = optional_text_field(body, "eps", "La EPS")
+        pension_fund = optional_text_field(body, "pension_fund", "El fondo de pensiones")
         conn = get_conn()
         cur = conn.execute("""
             INSERT INTO employees (code, full_name, position, pay_group, hire_date, daily_salary,
             workday_hours, rest_day, status, id_number, phone, emergency_contact, emergency_phone,
-            notes, transport_allowance, entry_time, exit_time, work_days, meal_minutes, bonus_monthly, created_at, updated_at)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            notes, transport_allowance, entry_time, exit_time, work_days, meal_minutes, bonus_monthly,
+            eps, pension_fund, created_at, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """, (
             body.get("code"), name, position, group_for_position(position), body.get("hire_date"),
             daily, hours, "Domingo", "Activo", body.get("id_number"), body.get("phone"),
             body.get("emergency_contact"), body.get("emergency_phone"), body.get("notes"),
-            transport, entry_time, exit_time, work_days, meal_minutes, bonus_monthly, now_iso(), now_iso()
+            transport, entry_time, exit_time, work_days, meal_minutes, bonus_monthly,
+            eps, pension_fund, now_iso(), now_iso()
         ))
         conn.commit()
         eid = cur.lastrowid
@@ -1804,6 +1839,8 @@ class Handler(BaseHTTPRequestHandler):
         entry_time = time_field(body.get("entry_time", existing["entry_time"]), existing["entry_time"] or DEFAULT_ENTRY_TIME)
         exit_time, work_days, meal_minutes = schedule_fields(body, existing)
         bonus_monthly = money_field(body, "bonus_monthly", existing["bonus_monthly"] if existing["bonus_monthly"] is not None else BONUS_MONTHLY)
+        eps = optional_text_field(body, "eps", "La EPS", existing["eps"])
+        pension_fund = optional_text_field(body, "pension_fund", "El fondo de pensiones", existing["pension_fund"])
         salary_note = ""
         if (norm_text(position) != norm_text(existing["position"])
                 or float(existing["workday_hours"] or WORKDAY_HOURS) != hours):
@@ -1820,7 +1857,8 @@ class Handler(BaseHTTPRequestHandler):
             UPDATE employees SET code=?, full_name=?, position=?, pay_group=?, hire_date=?,
             daily_salary=?, workday_hours=?, rest_day=?, id_number=?, phone=?,
             emergency_contact=?, emergency_phone=?, notes=?, transport_allowance=?,
-            promotion_date=?, entry_time=?, exit_time=?, work_days=?, meal_minutes=?, bonus_monthly=?, updated_at=?
+            promotion_date=?, entry_time=?, exit_time=?, work_days=?, meal_minutes=?, bonus_monthly=?,
+            eps=?, pension_fund=?, updated_at=?
             WHERE id=?
         """, (
             body.get("code", existing["code"]),
@@ -1837,7 +1875,7 @@ class Handler(BaseHTTPRequestHandler):
             body.get("notes", existing["notes"]),
             transport,
             promo_date, entry_time, exit_time, work_days, meal_minutes, bonus_monthly,
-            now_iso(), eid
+            eps, pension_fund, now_iso(), eid
         ))
         conn.commit()
         conn.close()
@@ -2023,9 +2061,20 @@ class Handler(BaseHTTPRequestHandler):
         existing = conn.execute("SELECT * FROM employees WHERE id=?", (eid,)).fetchone()
         if not existing:
             conn.close()
-            raise ValueError("Empleado no encontrado")
-        term_date = body.get("termination_date") or datetime.now().strftime("%Y-%m-%d")
-        reason = body.get("reason") or "Baja"
+            self.json_response({"error": "Empleado no encontrado"}, 404)
+            return
+        term_date = str(body.get("termination_date") or datetime.now().strftime("%Y-%m-%d")).strip()
+        try:
+            datetime.strptime(term_date, "%Y-%m-%d")
+        except ValueError:
+            conn.close()
+            self.json_response({"error": "La fecha de baja no es válida (usa AAAA-MM-DD)."}, 400)
+            return
+        if term_date > datetime.now().strftime("%Y-%m-%d"):
+            conn.close()
+            self.json_response({"error": "La fecha de baja no puede ser futura."}, 400)
+            return
+        reason = str(body.get("reason") or "Baja").strip()[:200] or "Baja"
         conn.execute("UPDATE employees SET status='Inactivo', termination_date=?, termination_reason=?, updated_at=? WHERE id=?",
                      (term_date, reason, now_iso(), eid))
         conn.commit()
@@ -3358,6 +3407,7 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             "bonus_total": bonus_total, "transport_discount": transport_discount,
             "transport_total": transport_total, "base_salary": base_salary, "net": net,
             "daily_salary": daily, "manual_discount": manual_discount,
+            "eps": emp["eps"], "pension_fund": emp["pension_fund"],
         }
         rows.append(row)
         for k in numeric_keys:
@@ -3668,6 +3718,31 @@ def load_png_rgb(path):
     return w, h, bytes(rgb), bytes(alpha)
 
 
+def pdf_wrap_two_lines(value, max_chars=25, max_lines=2):
+    """Ajusta un texto a maximo dos lineas para las columnas angostas del PDF."""
+    text = " ".join(str(value or "").split())
+    if not text:
+        return ["-"]
+    words = text.split()
+    lines = []
+    i = 0
+    while i < len(words) and len(lines) < max_lines:
+        cur = words[i]
+        i += 1
+        while i < len(words) and len(cur) + 1 + len(words[i]) <= max_chars:
+            cur += " " + words[i]
+            i += 1
+        lines.append(cur)
+    if i < len(words):
+        last = lines[-1]
+        if len(last) > max_chars - 3:
+            last = last[:max_chars - 3].rstrip()
+        lines[-1] = last + "..."
+    else:
+        lines = [ln if len(ln) <= max_chars else ln[:max_chars - 3].rstrip() + "..." for ln in lines]
+    return lines
+
+
 def build_pdf_report(data):
     W, H = 842, 595
     margin = 40
@@ -3726,13 +3801,25 @@ def build_pdf_report(data):
          "Desglose: dia + auxilio + bono. Salud y pension 4% sobre el minimo; bono no prestacional.", 8)
     y[0] -= 20
 
-    cols = [("Empleado", 125), ("Dias", 30), ("Desc.dia$", 65), ("Auxilio$", 65),
-            ("Bono$", 65), ("Salud$", 55), ("Pension$", 55), ("Dom.$", 60),
-            ("Desc.bruto$", 70), ("Sueldo$", 70), ("Neto$", 70)]
-    total_w = sum(w for _, w in cols)
+    cols = [
+        ("Empleado", 120, "employee"),
+        ("Dias", 24, "payable_days"),
+        ("Desc.dia$", 48, "discount_day"),
+        ("Auxilio$", 48, "discount_transport"),
+        ("Bono$", 48, "discount_bonus"),
+        ("Salud$", 45, "health_discount"),
+        ("Pension$", 48, "pension_discount"),
+        ("Dom.$", 48, "festive_bonus"),
+        ("Desc.bruto$", 56, "discount_money"),
+        ("EPS", 90, "eps"),
+        ("Fondo de pensiones", 90, "pension_fund"),
+        ("Sueldo$", 48, "base_salary"),
+        ("Neto$", 48, "net"),
+    ]
+    total_w = sum(w for _, w, _ in cols)
 
     x = margin
-    for name, w in cols:
+    for name, w, _ in cols:
         text(x + 2, y[0], name, 7, True)
         x += w
     y[0] -= 4
@@ -3740,29 +3827,44 @@ def build_pdf_report(data):
     y[0] -= 12
 
     for r in data["rows"]:
-        need(14)
+        eps_lines = pdf_wrap_two_lines(r.get("eps"))
+        fund_lines = pdf_wrap_two_lines(r.get("pension_fund"))
+        multiline = len(eps_lines) > 1 or len(fund_lines) > 1
+        row_h = 18 if multiline else 12
+        need(row_h + 2)
+        y0 = y[0]
         x = margin
-        vals = [r["employee"], r["payable_days"], money(r["discount_day"]),
-                money(r["discount_transport"]), money(r["discount_bonus"]),
-                money(r["health_discount"]), money(r["pension_discount"]),
-                money(r["festive_bonus"]), money(r["discount_money"]),
-                money(r["base_salary"]), money(r["net"])]
-        for i, (name, w) in enumerate(cols):
-            text(x + 2, y[0], str(vals[i]), 7)
+        for name, w, key in cols:
+            if key == "employee":
+                text(x + 2, y0, r.get("employee") or "-", 7)
+            elif key == "payable_days":
+                text(x + 2, y0, str(r[key]), 7)
+            elif key == "eps":
+                text(x + 2, y0, eps_lines[0], 6.2)
+                if len(eps_lines) > 1:
+                    text(x + 2, y0 - 7.2, eps_lines[1], 6.2)
+            elif key == "pension_fund":
+                text(x + 2, y0, fund_lines[0], 6.2)
+                if len(fund_lines) > 1:
+                    text(x + 2, y0 - 7.2, fund_lines[1], 6.2)
+            else:
+                text(x + 2, y0, money(r[key]), 7)
             x += w
-        y[0] -= 12
+        y[0] -= row_h
 
     need(16)
     y[0] -= 4
     hline(margin, y[0] + 10, margin + total_w)
     x = margin
     t = data["totals"]
-    tvals = ["TOTALES", "", money(t["discount_day"]), money(t["discount_transport"]),
-             money(t["discount_bonus"]), money(t["health_discount"]), money(t["pension_discount"]),
-             money(t["festive_bonus"]), money(t["discount_money"]), money(t["base_salary"]),
-             money(t["net"])]
-    for i, (name, w) in enumerate(cols):
-        text(x + 2, y[0], str(tvals[i]), 7, True)
+    for name, w, key in cols:
+        if key == "employee":
+            val = "TOTALES"
+        elif key in ("payable_days", "eps", "pension_fund"):
+            val = ""
+        else:
+            val = money(t[key])
+        text(x + 2, y[0], val, 7, True)
         x += w
     y[0] -= 20
     text(margin, y[0], "Detalle completo en el archivo Excel adjunto (nomina_*.xlsx).", 8)

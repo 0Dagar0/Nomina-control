@@ -169,6 +169,103 @@ button.btn.small { padding: 5px 11px; font-size: 12px; border-radius: 7px; }
 button.btn[disabled] { opacity: .5; cursor: not-allowed; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; }
 
+/* ---------- Acciones de la tabla de empleados ---------- */
+.employees-table th.col-actions,
+.employees-table td.col-actions {
+  position: sticky;
+  right: 0;
+  min-width: 86px;
+  width: 86px;
+  text-align: center;
+  box-shadow: -6px 0 8px -8px rgba(59, 2, 16, .35);
+}
+.employees-table th, .employees-table td { padding-left: 8px; padding-right: 8px; }
+.employees-table th.col-actions { z-index: 4; background: #F4E8D4; }
+.employees-table td.col-actions { z-index: 1; background: #fff; }
+.employees-table tbody tr:nth-child(even) td.col-actions { background: #FCFAF5; }
+.employees-table tbody tr:hover td.col-actions { background: var(--gold-soft); }
+/* EPS y fondo de pensiones suelen tener nombres largos: espacio amplio y hasta dos lineas. */
+.employees-table th.col-eps, .employees-table td.col-eps,
+.employees-table th.col-pension, .employees-table td.col-pension {
+  min-width: 232px;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.employees-table td.col-eps, .employees-table td.col-pension { line-height: 1.35; }
+.employees-table th.col-employee, .employees-table td.col-employee { min-width: 152px; }
+.employees-table th.col-position, .employees-table td.col-position { min-width: 128px; }
+.employees-table th.col-entry, .employees-table td.col-entry { min-width: 176px; white-space: nowrap; }
+
+.btn.btn-soft {
+  height: 32px;
+  padding: 0 10px;
+  gap: 6px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.btn.btn-soft svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.btn.btn-soft.row-menu-btn {
+  width: 32px;
+  min-width: 32px;
+  padding: 0;
+  justify-content: center;
+  background: #fff;
+  color: var(--brand);
+  border-color: var(--border);
+}
+.btn.btn-soft.row-menu-btn:hover { background: var(--cream); }
+.btn.btn-soft.row-menu-btn[aria-expanded="true"] { background: var(--cream); border-color: var(--gold); }
+.btn.btn-soft:focus-visible,
+.emp-menu-item:focus-visible { outline: 2px solid rgba(242, 194, 48, .65); outline-offset: 1px; }
+
+.row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.emp-menu {
+  position: fixed;
+  z-index: 300;
+  min-width: 172px;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 5px;
+  box-shadow: 0 10px 28px rgba(59, 2, 16, .18);
+}
+.emp-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  white-space: nowrap;
+}
+.emp-menu-item svg { width: 16px; height: 16px; flex: 0 0 16px; }
+.emp-menu-item.neutral { color: var(--brand); }
+.emp-menu-item.neutral:hover { background: var(--cream); }
+.emp-menu-item.gold { color: #6B4E04; }
+.emp-menu-item.gold:hover { background: #FFF4D6; }
+.emp-menu-item.danger { color: #8A1F1B; }
+.emp-menu-item.danger:hover { background: #FBEAE8; }
+.emp-menu-item.success { color: var(--green-700); }
+.emp-menu-item.success:hover { background: #E7F4EA; }
+.emp-menu-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+
 /* ---------- Selector de quincena ---------- */
 .segmented { display: flex; gap: 0; border: 1px solid var(--border); border-radius: 9px; overflow: hidden; background: #fff; }
 .segmented button {

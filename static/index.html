@@ -191,6 +191,10 @@
         <div><label>Teléfono de emergencia</label><input type="text" id="empEmergencyPhone"></div>
       </div>
       <div class="row" style="margin-top:12px">
+        <div><label>EPS</label><input type="text" id="empEps" maxlength="80" placeholder="Ej: Nueva EPS"></div>
+        <div><label>Fondo de pensiones</label><input type="text" id="empPensionFund" maxlength="80" placeholder="Ej: Porvenir"></div>
+      </div>
+      <div class="row" style="margin-top:12px">
         <div style="flex:1 1 100%"><label>Observaciones</label><textarea id="empNotes" rows="2"></textarea></div>
       </div>
       <div class="actions">
@@ -201,11 +205,13 @@
 
     <div class="card">
       <div class="table-wrap">
-        <table>
+        <table class="employees-table">
           <thead>
             <tr>
-              <th>Código</th><th>Empleado</th><th>Cargo</th><th class="num">Jornada</th><th>Entrada</th>
-              <th class="num">Sueldo diario</th><th class="num">Aux. transporte</th><th>Estado</th><th>Acceso</th><th>Acciones</th>
+              <th>Código</th><th class="col-employee">Empleado</th><th class="col-position">Cargo</th><th class="col-eps">EPS</th><th class="col-pension">Fondo de pensiones</th>
+              <th class="num">Jornada</th><th class="col-entry">Entrada</th>
+              <th class="num">Sueldo diario</th><th class="num">Aux. transporte</th>
+              <th>Estado</th><th>Acceso</th><th class="col-actions">Acciones</th>
             </tr>
           </thead>
           <tbody id="employeesTable"></tbody>
@@ -223,24 +229,24 @@
       </div>
       <div class="hint" style="margin-top:10px">
         Cada empleado tiene su propio acceso con cédula y PIN de 4 dígitos. El PIN inicial es <b>0000</b> y debe cambiarse
-        en el primer ingreso desde el celular; mientras no lo cambie <b>no puede marcar asistencia</b>. El administrador solo
+        en el primer ingreso desde el celular; mientras no lo cambie <b>no puede marcar asistencia</b>. La administración solo
         puede restablecer el PIN a 0000, desbloquear la cuenta y cerrar sus sesiones; el PIN personal nunca se muestra.
       </div>
     </div>
 
     <div class="card hidden" id="adminAccountsCard">
       <h2>Cuentas de administración</h2>
-      <div class="hint">Solo el superadministrador puede crear o bloquear cuentas de administración.</div>
+      <div class="hint">Solo el Administrador puede crear, bloquear o restablecer contraseñas de estas cuentas. Contraseña por defecto: <b>12345678</b>.</div>
       <div class="row tight">
         <div><label>Usuario</label><input type="text" id="admNewUser" maxlength="30" placeholder="Ej: AdminNomina"></div>
         <div><label>Nombre</label><input type="text" id="admNewName" placeholder="Nombre visible"></div>
         <div><label>Rol</label>
           <select id="admNewRole">
-            <option value="administrador">Administrador</option>
-            <option value="superadmin">Superadministrador</option>
+            <option value="administrador">Usuarios</option>
+            <option value="superadmin">Administrador</option>
           </select>
         </div>
-        <div><label>Contraseña</label><input type="password" id="admNewPass" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div>
+        <div><label>Contraseña</label><input type="password" id="admNewPass" autocomplete="new-password" value="12345678" placeholder="Por defecto 12345678"></div>
         <div class="fit"><button class="btn small success" id="btnCreateAdmin" type="button">Crear cuenta</button></div>
       </div>
       <div class="table-wrap" style="margin-top:12px">
@@ -941,6 +947,45 @@
     </div>
   </div>
 </div>
+
+<div class="modal-overlay hidden" id="resetPassModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Restablecer contraseña">
+    <h3>Restablecer contraseña</h3>
+    <p class="modal-intro" id="resetPassIntro">—</p>
+    <div class="row"><div><label>Nueva contraseña</label><input type="password" id="resetPassInput" autocomplete="new-password" value="12345678"></div></div>
+    <div class="hint">Por defecto 12345678. Mínimo 8 caracteres. Se cerrarán todas las sesiones abiertas de esa cuenta.</div>
+    <div class="modal-warning hidden" id="resetPassNotice"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="resetPassCancel" type="button">Cancelar</button>
+      <button class="btn success" id="resetPassSave" type="button">Restablecer contraseña</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="deactivateModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Dar de baja al empleado">
+    <h3>Dar de baja al empleado</h3>
+    <p class="modal-intro" id="deactivateIntro">—</p>
+    <div class="row"><div><label>Motivo de la baja</label>
+      <select id="deactivateReason">
+        <option value="Retiro voluntario">Retiro voluntario</option>
+        <option value="Terminación de contrato">Terminación de contrato</option>
+        <option value="Despido">Despido</option>
+        <option value="Otro">Otro</option>
+      </select>
+    </div></div>
+    <div class="row hidden" id="deactivateOtherWrap"><div><label>¿Cuál motivo?</label><input type="text" id="deactivateOther" maxlength="120" placeholder="Escribe el motivo"></div></div>
+    <div class="row"><div><label>Fecha de baja</label><input type="date" id="deactivateDate"></div></div>
+    <div class="hint">Puedes registrar una fecha anterior (por ejemplo, si la persona renunció el viernes y la novedad se reporta el lunes). No se permiten fechas futuras.</div>
+    <div class="modal-warning hidden" id="deactivateNotice"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="deactivateCancel" type="button">Cancelar</button>
+      <button class="btn danger" id="deactivateConfirm" type="button">Confirmar baja</button>
+    </div>
+  </div>
+</div>
+
+<div id="empRowMenu" class="emp-menu hidden" role="menu" aria-label="Acciones del empleado"></div>
 
 <script src="/static/app.js"></script>
 </body>

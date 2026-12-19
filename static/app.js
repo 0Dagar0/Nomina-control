@@ -49,7 +49,11 @@ const state = {
   bonusPositions: [],
   currentUser: null,
   accessFilter: "",
-  accessEmployeeId: null
+  accessEmployeeId: null,
+  adminUsers: [],
+  resetAdminId: null,
+  deactivateEmployeeId: null,
+  employeeMenuId: null
 };
 
 /* ---------------- utilidades ---------------- */
@@ -114,7 +118,7 @@ async function api(path, opts = {}) {
 }
 
 /* ---------------- sesion ---------------- */
-const ROLE_LABELS = { superadmin: "Superadministrador", administrador: "Administrador", empleado: "Empleado" };
+const ROLE_LABELS = { superadmin: "Administrador", administrador: "Usuarios", empleado: "Empleado" };
 
 function showLogin() {
   document.body.classList.add("logged-out");
@@ -349,12 +353,21 @@ async function loadEmployees() {
 
 const ACCESS_BADGE = { sin: "neutral", pendiente: "gold", activo: "active", bloqueado: "inactive", inactivo: "neutral" };
 
+const EMP_ICONS = {
+  edit: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  key: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 8.8-8.8"/><path d="m17 6 3 3"/><path d="m14 9 3 3"/></svg>`,
+  more: `<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" stroke="none" aria-hidden="true"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>`,
+  userX: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5"/><path d="m22 8-5 5"/></svg>`,
+  userCheck: `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m16 11 2 2 4-4"/></svg>`
+};
+
 function renderEmployees(rows) {
+  closeEmployeeMenu();
   const tbody = $("#employeesTable");
   const filter = state.accessFilter;
   const visible = filter ? rows.filter(e => e.access && e.access.status === filter) : rows;
   if (!visible.length) {
-    tbody.innerHTML = `<tr><td colspan="10" class="empty">No hay empleados con esos filtros.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="12" class="empty">No hay empleados con esos filtros.</td></tr>`;
     return;
   }
   tbody.innerHTML = visible.map(e => {
@@ -363,20 +376,20 @@ function renderEmployees(rows) {
     const badgeCls = ACCESS_BADGE[acc.status] || "neutral";
     return `<tr>
       <td>${esc(formatThousands(e.code || ""))}</td>
-      <td><b>${esc(e.full_name)}</b></td>
-      <td>${esc(e.position || "")}</td>
+      <td class="col-employee"><b>${esc(e.full_name)}</b></td>
+      <td class="col-position">${esc(e.position || "")}</td>
+      <td class="col-eps">${esc(e.eps || "-")}</td>
+      <td class="col-pension">${esc(e.pension_fund || "-")}</td>
       <td class="num">${fmtNum(e.workday_hours)} h</td>
-      <td>${esc(e.entry_time || "07:00")} · ${esc(e.exit_time || "salida variable")}<div class="hint" style="margin:0">${esc(e.work_days || "L-S")} · comida ${esc(String(e.meal_minutes ?? 60))} min</div></td>
+      <td class="col-entry">${esc(e.entry_time || "07:00")} · ${esc(e.exit_time || "salida variable")}<div class="hint" style="margin:0">${esc(e.work_days || "L-S")} · comida ${esc(String(e.meal_minutes ?? 60))} min</div></td>
       <td class="num">${fmtMoney(e.daily_salary)}</td>
       <td class="num">${fmtMoney(e.transport_allowance)}</td>
       <td><span class="badge ${active ? "active" : "inactive"}">${esc(e.status)}</span></td>
       <td><span class="badge ${badgeCls}">${esc(acc.label)}</span></td>
-      <td>
-        <button class="btn small secondary" onclick="editEmployee(${e.id})">Editar</button>
-        <button class="btn small gold" onclick="openAccessModal(${e.id})">Acceso</button>
-        ${active
-          ? `<button class="btn small danger" onclick="deactivateEmployee(${e.id})">Baja</button>`
-          : `<button class="btn small success" onclick="activateEmployee(${e.id})">Reactivar</button>`}
+      <td class="col-actions">
+        <div class="row-actions">
+          <button type="button" class="btn btn-soft row-menu-btn" onclick="openEmployeeMenu(event, ${e.id})" aria-haspopup="menu" aria-expanded="false" aria-label="Acciones para ${esc(e.full_name)}" title="Acciones del empleado">${EMP_ICONS.more}</button>
+        </div>
       </td>
     </tr>`;
   }).join("");
@@ -503,6 +516,7 @@ async function loadAdminUsers() {
   if (!tbody) return;
   try {
     const rows = await api("/api/admin-users");
+    state.adminUsers = rows;
     if (!rows.length) {
       tbody.innerHTML = `<tr><td colspan="6" class="empty">No hay cuentas de administración.</td></tr>`;
       return;
@@ -512,11 +526,13 @@ async function loadAdminUsers() {
       const status = u.blocked
         ? `<span class="badge inactive">Bloqueado</span>`
         : `<span class="badge active">Activo</span>`;
-      const action = me
+      const resetBtn = `<button class="btn small secondary" onclick="openResetAdminModal(${u.id})">Restablecer clave</button>`;
+      const blockBtn = me
         ? `<span class="hint">Tu cuenta</span>`
         : (u.blocked
           ? `<button class="btn small success" onclick="setAdminBlocked(${u.id}, false)">Desbloquear</button>`
           : `<button class="btn small danger" onclick="setAdminBlocked(${u.id}, true)">Bloquear</button>`);
+      const action = `${resetBtn} ${blockBtn}`;
       return `<tr>
         <td><b>${esc(u.username)}</b></td>
         <td>${esc(u.display_name || "")}</td>
@@ -535,9 +551,9 @@ async function createAdminUser() {
   const username = $("#admNewUser").value.trim();
   const display = $("#admNewName").value.trim();
   const role = $("#admNewRole").value;
-  const password = $("#admNewPass").value;
-  if (!username || !password) {
-    showAlert("Escribe usuario y contraseña.", "error");
+  const password = $("#admNewPass").value || "12345678";
+  if (!username) {
+    showAlert("Escribe el usuario.", "error");
     return;
   }
   if (password.length < 8) {
@@ -552,10 +568,60 @@ async function createAdminUser() {
     showAlert("Cuenta de administración creada.", "success");
     $("#admNewUser").value = "";
     $("#admNewName").value = "";
-    $("#admNewPass").value = "";
+    $("#admNewPass").value = "12345678";
     await loadAdminUsers();
   } catch (err) {
     showAlert(err.message, "error");
+  }
+}
+
+function openResetAdminModal(id) {
+  const u = (state.adminUsers || []).find(x => x.id === id);
+  if (!u) return;
+  state.resetAdminId = id;
+  $("#resetPassIntro").textContent =
+    `Cuenta: ${u.display_name || u.username} (${u.username}) · Rol: ${u.role_label || u.role}`;
+  $("#resetPassInput").value = "12345678";
+  $("#resetPassNotice").classList.add("hidden");
+  $("#resetPassModal").classList.remove("hidden");
+  setTimeout(() => $("#resetPassInput").focus(), 40);
+}
+
+function closeResetAdminModal() {
+  $("#resetPassModal").classList.add("hidden");
+  state.resetAdminId = null;
+}
+
+async function saveResetAdminPassword() {
+  const id = state.resetAdminId;
+  const notice = $("#resetPassNotice");
+  const password = $("#resetPassInput").value;
+  notice.classList.add("hidden");
+  if (!id) return;
+  if (password.length < 8) {
+    notice.textContent = "La contraseña debe tener al menos 8 caracteres.";
+    notice.classList.remove("hidden");
+    return;
+  }
+  const btn = $("#resetPassSave");
+  btn.disabled = true;
+  try {
+    await api(`/api/admin-users/${id}/reset-password`, { method: "POST", body: { password } });
+    const isSelf = state.currentUser && state.currentUser.id === id;
+    closeResetAdminModal();
+    if (isSelf) {
+      showAlert("Contraseña restablecida. Inicia sesión de nuevo con la nueva contraseña.", "success");
+      setCurrentUser(null);
+      showLogin();
+      return;
+    }
+    showAlert("Contraseña restablecida y sesiones cerradas.", "success");
+    await loadAdminUsers();
+  } catch (err) {
+    notice.textContent = err.message;
+    notice.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
   }
 }
 
@@ -643,6 +709,8 @@ function openEmployeeForm(emp) {
   $("#empPhone").value = emp ? (emp.phone || "") : "";
   $("#empEmergency").value = emp ? (emp.emergency_contact || "") : "";
   $("#empEmergencyPhone").value = emp ? (emp.emergency_phone || "") : "";
+  $("#empEps").value = emp ? (emp.eps || "") : "";
+  $("#empPensionFund").value = emp ? (emp.pension_fund || "") : "";
   $("#empNotes").value = emp ? (emp.notes || "") : "";
   $("#empEntry").value = emp ? (emp.entry_time || "07:00") : "07:00";
   $("#empDaily").value = emp ? (emp.daily_salary ?? "") : "";
@@ -731,6 +799,8 @@ async function saveEmployee() {
     phone: $("#empPhone").value.trim() || null,
     emergency_contact: $("#empEmergency").value.trim() || null,
     emergency_phone: $("#empEmergencyPhone").value.trim() || null,
+    eps: $("#empEps").value.trim() || null,
+    pension_fund: $("#empPensionFund").value.trim() || null,
     notes: $("#empNotes").value.trim() || null
   };
   const promoWrap = $("#empPromotionWrap");
@@ -755,16 +825,73 @@ async function saveEmployee() {
   }
 }
 
-async function deactivateEmployee(id) {
-  const reason = prompt("Motivo de la baja:", "Retiro voluntario");
-  if (reason === null) return;
+function openDeactivateModal(id) {
+  const emp = (state.employees || []).find(x => x.id === id);
+  if (!emp) return;
+  state.deactivateEmployeeId = id;
+  $("#deactivateIntro").textContent =
+    `${emp.full_name} (${emp.position || "sin cargo"}) pasará a estado Inactivo. Se conservará todo su historial.`;
+  $("#deactivateReason").value = "Retiro voluntario";
+  $("#deactivateOther").value = "";
+  $("#deactivateOtherWrap").classList.add("hidden");
+  const today = new Date().toISOString().slice(0, 10);
+  const dateInput = $("#deactivateDate");
+  dateInput.max = today;
+  dateInput.value = state.today || today;
+  $("#deactivateNotice").classList.add("hidden");
+  $("#deactivateModal").classList.remove("hidden");
+}
+
+function closeDeactivateModal() {
+  $("#deactivateModal").classList.add("hidden");
+  state.deactivateEmployeeId = null;
+}
+
+function updateDeactivateOther() {
+  const isOther = $("#deactivateReason").value === "Otro";
+  $("#deactivateOtherWrap").classList.toggle("hidden", !isOther);
+}
+
+async function confirmDeactivateEmployee() {
+  const id = state.deactivateEmployeeId;
+  const notice = $("#deactivateNotice");
+  notice.classList.add("hidden");
+  if (!id) return;
+  const selected = $("#deactivateReason").value;
+  const other = $("#deactivateOther").value.trim();
+  const reason = selected === "Otro" ? other : selected;
+  const date = $("#deactivateDate").value;
+  const today = new Date().toISOString().slice(0, 10);
+  if (!reason) {
+    notice.textContent = "Escribe el motivo de la baja.";
+    notice.classList.remove("hidden");
+    return;
+  }
+  if (!date) {
+    notice.textContent = "Selecciona la fecha de baja.";
+    notice.classList.remove("hidden");
+    return;
+  }
+  if (date > today) {
+    notice.textContent = "La fecha de baja no puede ser futura.";
+    notice.classList.remove("hidden");
+    return;
+  }
+  const btn = $("#deactivateConfirm");
+  btn.disabled = true;
   try {
     await api("/api/employees/" + id + "/deactivate", {
-      method: "POST", body: { reason: reason || "Baja", termination_date: state.today }
+      method: "POST", body: { reason, termination_date: date }
     });
+    closeDeactivateModal();
     showAlert("Empleado marcado como Inactivo (se conserva el historial)", "success");
     await loadEmployees();
-  } catch (err) { showAlert(err.message, "error"); }
+  } catch (err) {
+    notice.textContent = err.message;
+    notice.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 async function activateEmployee(id) {
@@ -774,6 +901,64 @@ async function activateEmployee(id) {
     showAlert("Empleado reactivado", "success");
     await loadEmployees();
   } catch (err) { showAlert(err.message, "error"); }
+}
+
+/* ---------------- menú de acciones por empleado ---------------- */
+function closeEmployeeMenu() {
+  const menu = $("#empRowMenu");
+  if (!menu) return;
+  menu.classList.add("hidden");
+  menu.innerHTML = "";
+  menu.style.top = "";
+  menu.style.left = "";
+  state.employeeMenuId = null;
+  $$(".row-menu-btn[aria-expanded='true']").forEach(btn => btn.setAttribute("aria-expanded", "false"));
+}
+
+function openEmployeeMenu(ev, id) {
+  if (ev) { ev.preventDefault(); ev.stopPropagation(); }
+  const menu = $("#empRowMenu");
+  const emp = (state.employees || []).find(x => Number(x.id) === Number(id));
+  const btn = ev ? ev.currentTarget : null;
+  if (!menu || !emp || !btn) return;
+  const wasOpen = state.employeeMenuId === Number(id) && !menu.classList.contains("hidden");
+  closeEmployeeMenu();
+  if (wasOpen) return;
+  const active = emp.status === "Activo";
+  const label = active ? "Dar de baja" : "Reactivar";
+  const cls = active ? "danger" : "success";
+  const icon = active ? EMP_ICONS.userX : EMP_ICONS.userCheck;
+  menu.innerHTML = `
+    <button type="button" class="emp-menu-item neutral" role="menuitem" onclick="chooseEmployeeMenuAction(${emp.id}, 'edit')">${EMP_ICONS.edit}<span>Editar</span></button>
+    <button type="button" class="emp-menu-item gold" role="menuitem" onclick="chooseEmployeeMenuAction(${emp.id}, 'access')">${EMP_ICONS.key}<span>Acceso</span></button>
+    <div class="emp-menu-sep" role="separator"></div>
+    <button type="button" class="emp-menu-item ${cls}" role="menuitem" onclick="chooseEmployeeMenuAction(${emp.id}, 'status')">${icon}<span>${label}</span></button>`;
+  menu.classList.remove("hidden");
+  state.employeeMenuId = Number(emp.id);
+  btn.setAttribute("aria-expanded", "true");
+  const rect = btn.getBoundingClientRect();
+  const menuRect = menu.getBoundingClientRect();
+  const gap = 6;
+  let top = rect.bottom + gap;
+  if (top + menuRect.height > window.innerHeight - 8) {
+    top = Math.max(8, rect.top - menuRect.height - gap);
+  }
+  const maxLeft = Math.max(8, window.innerWidth - menuRect.width - 8);
+  const left = Math.min(Math.max(8, rect.right - menuRect.width), maxLeft);
+  menu.style.top = `${top}px`;
+  menu.style.left = `${left}px`;
+  const first = menu.querySelector(".emp-menu-item");
+  if (first) first.focus({ preventScroll: true });
+}
+
+function chooseEmployeeMenuAction(id, action) {
+  const emp = (state.employees || []).find(x => Number(x.id) === Number(id));
+  closeEmployeeMenu();
+  if (!emp) return;
+  if (action === "edit") editEmployee(emp.id);
+  else if (action === "access") openAccessModal(emp.id);
+  else if (emp.status === "Activo") openDeactivateModal(emp.id);
+  else activateEmployee(emp.id);
 }
 
 /* ---------------- asistencia ---------------- */
@@ -1131,8 +1316,8 @@ async function loadAttendanceDay() {
         <td><b>${esc(e.full_name)}</b><div class="hint" style="margin:0">${esc(e.position || "")}</div></td>
         <td class="num">${fmtNum(e.workday_hours)} h</td>
         <td class="num"><input class="cell in-meal" type="number" min="0" step="1" value="${rowMeal}" title="Comida (min) para todos los empleados"></td>
-        <td><input class="cell in-entry" type="time" value="${esc(actual)}" ${lockTime ? "disabled title=\"Solo el superadministrador registra o corrige las horas\"" : ""}></td>
-        <td><input class="cell in-exit" type="time" value="${esc(a.exit_time || "")}" ${lockTime ? "disabled title=\"Solo el superadministrador registra o corrige las horas\"" : ""}></td>
+        <td><input class="cell in-entry" type="time" value="${esc(actual)}" ${lockTime ? "disabled title=\"Solo el Administrador registra o corrige las horas\"" : ""}></td>
+        <td><input class="cell in-exit" type="time" value="${esc(a.exit_time || "")}" ${lockTime ? "disabled title=\"Solo el Administrador registra o corrige las horas\"" : ""}></td>
         <td class="num hours-cell">${hours}</td>
         <td class="num mins-cell">${mins}</td>
         <td class="st-cell ${st.cls}">${st.label}</td>
@@ -2476,6 +2661,14 @@ $("#empStatus").addEventListener("change", loadEmployees);
 $("#btnNewEmployee").addEventListener("click", () => openEmployeeForm(null));
 $("#btnCancelEmployee").addEventListener("click", () => $("#empFormCard").classList.add("hidden"));
 $("#btnSaveEmployee").addEventListener("click", saveEmployee);
+document.addEventListener("click", (e) => {
+  if (!(e.target instanceof Element) ||
+      (!e.target.closest("#empRowMenu") && !e.target.closest(".row-menu-btn"))) {
+    closeEmployeeMenu();
+  }
+});
+document.addEventListener("scroll", () => closeEmployeeMenu(), true);
+window.addEventListener("resize", closeEmployeeMenu);
 $("#empPosition").addEventListener("change", applyRoleSalary);
 $("#empPosition").addEventListener("input", applyRoleSalary);
 $("#empHours").addEventListener("change", applyRoleSalary);
@@ -2495,9 +2688,12 @@ $("#noveltyConfirmModal").addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (state.employeeMenuId != null) { closeEmployeeMenu(); return; }
   if (!$("#attendanceEditModal").classList.contains("hidden")) closeAttendanceEdit();
   if (!$("#promotionModal").classList.contains("hidden")) closePromotion();
   if (!$("#noveltyConfirmModal").classList.contains("hidden")) closePermissionConfirm();
+  if (!$("#resetPassModal").classList.contains("hidden")) closeResetAdminModal();
+  if (!$("#deactivateModal").classList.contains("hidden")) closeDeactivateModal();
 });
 $("#permType").addEventListener("change", updatePermTypeHint);
 $("#permEmployee").addEventListener("change", updatePermHoursHint);
@@ -2572,6 +2768,14 @@ $("#loginForm").addEventListener("submit", doLogin);
 $("#btnLogout").addEventListener("click", doLogout);
 $("#btnCreateAdmin").addEventListener("click", createAdminUser);
 $("#admNewPass").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); createAdminUser(); } });
+$("#resetPassCancel").addEventListener("click", closeResetAdminModal);
+$("#resetPassSave").addEventListener("click", saveResetAdminPassword);
+$("#resetPassModal").addEventListener("click", e => { if (e.target.id === "resetPassModal") closeResetAdminModal(); });
+$("#resetPassInput").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); saveResetAdminPassword(); } });
+$("#deactivateReason").addEventListener("change", updateDeactivateOther);
+$("#deactivateCancel").addEventListener("click", closeDeactivateModal);
+$("#deactivateConfirm").addEventListener("click", confirmDeactivateEmployee);
+$("#deactivateModal").addEventListener("click", e => { if (e.target.id === "deactivateModal") closeDeactivateModal(); });
 
 /* ---------------- cambiar contraseña ---------------- */
 function openChangePassword() {

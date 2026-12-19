@@ -23,12 +23,13 @@ from datetime import datetime, timedelta
 SESSION_COOKIE = "asistencia_session"
 SESSION_DAYS = 30
 PIN_GENERICO = "0000"
+DEFAULT_PASSWORD = "12345678"
 MAX_INTENTOS = 5
 ROLES = ("superadmin", "administrador", "empleado")
 ROLES_ADMIN = ("superadmin", "administrador")
 ROLE_LABELS = {
-    "superadmin": "Superadministrador",
-    "administrador": "Administrador",
+    "superadmin": "Administrador",
+    "administrador": "Usuarios",
     "empleado": "Empleado",
 }
 
@@ -147,11 +148,13 @@ def create_admin(username, display_name, password, role):
     display_name = (display_name or "").strip() or username
     role = (role or "administrador").strip()
     password = str(password or "")
+    if not password:
+        password = DEFAULT_PASSWORD
 
     if not re.fullmatch(r"[A-Za-z0-9._-]{3,30}", username):
         raise ValueError("El usuario debe tener entre 3 y 30 caracteres (letras, números, punto o guion).")
     if role not in ROLES_ADMIN:
-        raise ValueError("El rol debe ser superadministrador o administrador.")
+        raise ValueError("El rol debe ser Administrador o Usuarios.")
     if len(password) < 8:
         raise ValueError("La contraseña debe tener al menos 8 caracteres.")
     key = username_key(username)
@@ -178,6 +181,33 @@ def list_admin_users():
     ).fetchall()
     conn.close()
     return [public_user(r) for r in rows]
+
+
+def reset_admin_password(user_id, new_password=None):
+    """Restablece la contrasena de cualquier cuenta de administracion.
+
+    Si no se indica una nueva, usa la clave por defecto 12345678. Desbloquea
+    la cuenta y cierra todas sus sesiones abiertas. Lo usa el superadmin.
+    """
+    new_password = str(new_password or "")
+    if not new_password.strip():
+        new_password = DEFAULT_PASSWORD
+    if len(new_password) < 8:
+        raise ValueError("La contraseña debe tener al menos 8 caracteres.")
+    conn = _conn()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if not row or row["role"] not in ROLES_ADMIN:
+        conn.close()
+        raise ValueError("Cuenta de administración no encontrada.")
+    conn.execute(
+        "UPDATE users SET password_hash=?, must_change=0, failed_attempts=0, blocked=0, updated_at=? WHERE id=?",
+        (hash_secret(new_password), _now(), user_id),
+    )
+    conn.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+    conn.commit()
+    row = conn.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    conn.close()
+    return public_user(row)
 
 
 def set_admin_blocked(user_id, blocked):
@@ -494,13 +524,13 @@ def authenticate(username, password):
     if not row:
         return None, ("Usuario o contraseña incorrectos.", 401)
     if not row["is_active"]:
-        return None, ("El acceso está desactivado. Contacta al administrador.", 403)
+        return None, ("El acceso está desactivado. Contacta a la administración.", 403)
     if row["blocked"]:
-        return None, ("La cuenta está bloqueada. Pide al administrador que la desbloquee.", 403)
+        return None, ("La cuenta está bloqueada. Pide a la administración que la desbloquee.", 403)
     if not verify_secret(password, row["password_hash"]):
         attempts, blocked = _register_failed_attempt(row["id"], row["failed_attempts"])
         if blocked:
-            return None, ("Cuenta bloqueada por 5 intentos fallidos. Pide al administrador que la desbloquee.", 403)
+            return None, ("Cuenta bloqueada por 5 intentos fallidos. Pide a la administración que la desbloquee.", 403)
         return None, (f"Usuario o contraseña incorrectos. Intentos restantes: {MAX_INTENTOS - attempts}.", 401)
     conn = _conn()
     now = _now()
@@ -544,7 +574,7 @@ def change_employee_pin(user_row, current_pin, new_pin):
     if not verify_secret(current_pin, user_row["password_hash"]):
         attempts, blocked = _register_failed_attempt(user_row["id"], user_row["failed_attempts"])
         if blocked:
-            raise ValueError("Cuenta bloqueada por 5 intentos fallidos. Pide al administrador que la desbloquee.")
+            raise ValueError("Cuenta bloqueada por 5 intentos fallidos. Pide a la administración que la desbloquee.")
         raise ValueError(f"El PIN actual no es correcto. Intentos restantes: {MAX_INTENTOS - attempts}.")
     conn = _conn()
     emp = conn.execute("SELECT * FROM employees WHERE id=?", (user_row["employee_id"],)).fetchone()

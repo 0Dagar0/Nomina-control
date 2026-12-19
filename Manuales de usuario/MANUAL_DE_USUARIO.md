@@ -1,10 +1,10 @@
 # MANUAL DE USUARIO
 ## Sistema de Control Horario y Nómina — Huevos El Granjero
 
-**Versión del manual:** 1.5  
-**Versión del sistema:** 0.17.0  
-**Fecha:** 3 de diciembre de 2026  
-**Dirigido a:** Personal nuevo y administradores
+**Versión del manual:** 1.7  
+**Versión del sistema:** 0.18.0  
+**Fecha:** 19 de diciembre de 2026  
+**Dirigido a:** Personal nuevo, cuentas de Usuarios y Administrador
 
 > Documento de uso interno. Léalo completo antes de operar el sistema.
 
@@ -28,6 +28,7 @@
 | 14 | Glosario | Términos usados en el sistema. |
 | 15 | Anexo A: valores vigentes | Tabla completa de valores y fórmulas. |
 | 16 | Anexo B: flujo rápido | Listas de chequeo diaria, semanal y quincenal. |
+| 17 | Anexo C: primer ingreso y cuentas | Roles, contraseñas y recuperación de acceso. |
 
 ## 1. Introducción y alcance
 
@@ -49,9 +50,9 @@ Alcance: el manual describe la operación del programa. Las decisiones laborales
 
 ### 2.1 Iniciar la aplicación
 
-Dentro de la carpeta `programa`, ejecute `run.bat`. Se abrirá una ventana de servidor y el navegador con la aplicación. No cierre la ventana negra mientras esté trabajando.
+**En producción:** abra en el navegador `https://nomina-granjero.duckdns.org/`. Debe aparecer la pantalla de inicio de sesión. Escriba su usuario y contraseña y pulse **Entrar**. Los empleados no entran por esta pantalla: usan el portal móvil `/empleado` con cédula y PIN.
 
-Si la aplicación no abre sola, escriba en el navegador la dirección que muestre la ventana del servidor, normalmente `http://127.0.0.1:8000`.
+**En local (para pruebas):** dentro de la carpeta `programa`, ejecute `run.bat`. Se abrirá una ventana de servidor y el navegador con la aplicación. No cierre la ventana negra mientras esté trabajando. Si la aplicación no abre sola, escriba en el navegador la dirección que muestre la ventana del servidor, normalmente `http://127.0.0.1:8000`.
 
 Después de una actualización, pulse Ctrl+F5 para recargar sin caché. Si una pestaña no muestra los últimos cambios, use el botón Actualizar de esa pestaña y luego Ctrl+F5.
 
@@ -69,16 +70,46 @@ La barra superior contiene las pestañas de trabajo. Cada pestaña tiene una fun
 | Pestaña | Uso principal |
 |---|---|
 | Inicio | Resumen general, indicadores y accesos rápidos. |
-| Empleados | Crear, editar, activar o desactivar empleados. |
+| Empleados | Crear, editar, activar o desactivar empleados y gestionar sus accesos. |
 | Asistencia y llegada | Registrar entrada, salida, comida, novedad y puntualidad del día. |
+| Marcación QR y alertas | Configurar sedes, radio permitido, ver marcas del día y alertas de ubicación. |
 | Novedades | Revisar novedades, soportes y descuentos por quincena o mes. |
 | Permisos | Registrar permisos por rango de fechas, editar novedades y subir soportes. |
 | Bonos y cumplimiento | Ranking de puntualidad, postulación del top 5 y bonos individuales. |
+| Descuentos | Registrar descuentos manuales por motivo (préstamos, rotura, compras, vales u otro). |
 | Nómina - Planta | Resumen quincenal, exportaciones y cierre. |
 | Nómina - Periodo de prueba | Resumen, pago semanal, pagos y pase a planta. |
-| Historial | Auditoría de cambios y eventos. |
+| Domingos y festivos | Registrar domingos o festivos trabajados con pago adicional. |
+| Historial | Auditoría de cambios y eventos, con el usuario que los realizó. |
+
+En la cabecera están los botones **Cambiar contraseña** y **Cerrar sesión**. El nombre y el rol visible aparecen junto al reloj.
 
 También puede abrir una pestaña directamente con el hash de la dirección, por ejemplo `/#reports` o `/#payroll`.
+
+### 3.1 Roles y nombres visibles
+
+| Rol visible en pantalla | Rol interno | Qué puede hacer |
+|---|---|---|
+| Administrador | superadmin | Todas las funciones: crear, bloquear y desbloquear cuentas de administración; restablecer la contraseña de cualquier cuenta (incluidas las de otros Administradores); registrar o corregir horas de entrada y salida; y el resto de la operación. |
+| Usuarios | administrador | Gestionar empleados, asistencia, permisos, novedades, bonos, descuentos, nómina, exportaciones, accesos de empleados y sedes de marcación. No puede crear ni bloquear cuentas de administración ni restablecer contraseñas ajenas. |
+| Empleado | empleado | Entrar al portal móvil `/empleado` con su cédula y PIN, cambiar su PIN y marcar asistencia con el QR de la estación. |
+
+Solo el **Administrador** puede restablecer contraseñas y administrar las cuentas de administración. En pantalla no se muestra la palabra «superadministrador»: ese rango se llama **Administrador**.
+
+### 3.2 Cuentas de administración (solo Administrador)
+
+En la pestaña **Empleados** aparece la tarjeta **Cuentas de administración**. Allí el Administrador puede:
+
+- **Crear cuenta:** usuario, nombre visible, rol (Administrador o Usuarios) y contraseña. Si deja la contraseña vacía o con el valor por defecto, se asigna **12345678**.
+- **Bloquear / desbloquear:** una cuenta bloqueada no puede iniciar sesión. No puede bloquear su propia cuenta.
+- **Restablecer clave:** botón **Restablecer clave** en cualquier cuenta, incluida la de otro Administrador. Se abre un modal con la contraseña por defecto **12345678** (editable, mínimo 8 caracteres). Al restablecer se cierran todas las sesiones abiertas de esa cuenta, se desbloquea y el usuario entra con la nueva clave. Si restablece su propia cuenta, deberá iniciar sesión de nuevo.
+
+Todas las acciones sobre cuentas quedan registradas en **Historial**.
+
+### 3.3 Contraseña y PIN
+
+- **Contraseña de administración:** por defecto **12345678**, mínimo 8 caracteres. Cada persona puede cambiarla con **Cambiar contraseña** (pide la actual, la nueva y su repetición; cierra las demás sesiones).
+- **PIN de empleado:** es de 4 dígitos. El inicial es **0000** y debe cambiarse en el primer ingreso desde el celular; con `0000` no se puede marcar. El PIN personal nunca se muestra. Tras 5 intentos fallidos la cuenta se bloquea y la administración debe desbloquearla o restablecer el PIN a `0000`.
 
 ## 4. Empleados y grupos de nómina
 
@@ -95,14 +126,21 @@ Vaya a Empleados, complete el formulario y guarde. El cargo seleccionado define 
 
 Importante: el nombre del cargo debe seleccionarse exactamente del desplegable. Un texto libre distinto se tratará como planta.
 
+En el formulario también puede registrar los datos de seguridad social del empleado: **EPS** y **Fondo de pensiones**. Son textos libres opcionales de máximo 80 caracteres; si los deja vacíos aparecen como guion (`-`) en la tabla y en el PDF resumen. La tabla de Empleados tiene columnas amplias para EPS y Fondo de pensiones, y al desplazarse hacia la derecha la columna **Acciones** permanece fija.
+
 ### 4.2 Editar, desactivar y reactivar
 
-- Editar: cambia datos del empleado. Si cambia el cargo, se actualiza el grupo y el pago según el nuevo cargo. En planta también puede cambiar la jornada entre 8 y 12 horas.
-- Desactivar (Baja): no elimina al empleado; lo marca como Inactivo, guarda la fecha de retiro y el motivo, y conserva su historial.
-- La baja o renuncia aparece automáticamente en Novedades como Renuncia o Baja, en la quincena de la fecha de retiro.
-- Reactivar: vuelve a ponerlo Activo para que aparezca en los procesos.
-- Eliminar: solo está disponible para empleados sin asistencias, pagos ni bonos. Si tiene historial, el sistema lo rechaza y recomienda usar la baja.
-- Los cambios quedan registrados en Historial.
+En la columna **Acciones** de la tabla de Empleados (fija a la derecha al desplazar la tabla) cada fila tiene un botón **⋮** (tres puntos). Al pulsarlo se abre un menú con:
+
+- **Editar:** abre el formulario del empleado. Si cambia el cargo, se actualiza el grupo y el pago según el nuevo cargo. En planta también puede cambiar la jornada entre 8 y 12 horas, la EPS y el fondo de pensiones.
+- **Acceso:** abre el modal de gestión del acceso del empleado al portal móvil (ver sección 5.5).
+- **Dar de baja:** aparece cuando el empleado está Activo. No elimina al empleado; lo marca como Inactivo, conserva su historial y cierra su acceso. Abre un modal con:
+  - **Motivo de la baja:** Retiro voluntario, Terminación de contrato, Despido u Otro (si elige Otro, escriba el motivo).
+  - **Fecha de baja:** editable; por defecto es el día actual y no permite fechas futuras. Puede registrar una fecha anterior si la novedad se reporta después (por ejemplo, la persona renunció el viernes y se registra el lunes con fecha del viernes).
+  - Al confirmar, el empleado queda **Inactivo** y la fecha y el motivo se usan para la novedad de Renuncia o Baja en Novedades.
+- **Reactivar:** aparece cuando el empleado está Inactivo; vuelve a ponerlo Activo para que aparezca en los procesos.
+
+El menú se cierra al elegir una opción, al hacer clic fuera o con la tecla **Escape**. La baja o renuncia aparece automáticamente en Novedades como Renuncia o Baja, en la quincena de la fecha de retiro. Los cambios quedan registrados en Historial.
 
 ## 5. Asistencia, permisos y novedades
 
@@ -142,7 +180,7 @@ En Novedades seleccione el mes y la quincena (1–15 o 16–fin de mes). Pulse A
 - Filtro para incluir filas sin novedad.
 - Renuncias y bajas: aparecen como Renuncia o Baja en la fecha de retiro registrada en Empleados, con estado Registrado y sin descuento.
 
-Renuncias y bajas: se registran en Empleados con el botón Baja, indicando el motivo. La fecha de retiro queda guardada y la novedad aparece automáticamente en la quincena correspondiente como Renuncia o Baja, con estado Registrado y sin descuento. No es necesario registrarla otra vez en Permisos.
+Renuncias y bajas: se registran en Empleados con el botón **⋮** de la columna **Acciones** (opción **Dar de baja**); el modal pide el motivo y la fecha de baja (editable, sin fechas futuras). La fecha y el motivo quedan guardados y la novedad aparece automáticamente en la quincena de la fecha de baja como Renuncia o Baja, con estado Registrado y sin descuento. No es necesario registrarla otra vez en Permisos.
 
 Si un valor no coincide, primero pulse Actualizar y luego Ctrl+F5. Las novedades se recalculan con las reglas vigentes.
 
@@ -155,6 +193,36 @@ Los botones Editar y Eliminar están disponibles en Asistencia y llegada, en el 
 - Si cambia la fecha, el sistema mueve también el registro de llegada de ese día.
 - Eliminar pide confirmación y borra la asistencia y su llegada; no se puede deshacer.
 - En Permisos, la tabla Novedades registradas permite filtrar por rango de fechas y empleado antes de editar.
+
+### 5.5 Accesos de empleados
+
+En **Empleados**, la columna **Acceso** muestra el estado de cada empleado (Sin acceso, Pendiente, Activo, Bloqueado o Inactivo). La opción **Acceso** del menú **⋮** (columna **Acciones**) abre el modal de gestión:
+
+- **Crear acceso:** usuario = cédula del empleado y PIN genérico `0000`; en el primer ingreso el empleado debe crear su PIN personal.
+- **Restablecer PIN a 0000:** vuelve el PIN al genérico y cierra las sesiones abiertas.
+- **Desbloquear:** quita el bloqueo después de 5 intentos fallidos.
+- **Cerrar sesiones:** cierra las sesiones abiertas del empleado.
+- **Desactivar / activar acceso:** habilita o inhabilita el ingreso al portal sin cambiar el estado del empleado.
+
+Si el empleado se da de baja, su acceso se desactiva automáticamente; al reactivarlo se vuelve a activar.
+
+### 5.6 Portal móvil del empleado y estación QR
+
+- **Portal del empleado:** `https://nomina-granjero.duckdns.org/empleado`. Ingresa con su cédula como usuario y su PIN. En el primer ingreso con PIN `0000` debe crear un PIN personal de 4 dígitos (no `0000`, no repetido, distinto a la cédula y al año de ingreso).
+- **Marcas disponibles:** Entrada, Salida a almuerzo, Regreso de almuerzo y Salida final (puede omitir el almuerzo).
+- **Estación QR:** `https://nomina-granjero.duckdns.org/estacion`. Debe abrirse en un PC o tableta de la entrada y tener una sesión de administración iniciada en ese navegador. Muestra un QR que cambia cada 15 segundos y un código manual de 6 dígitos por si la cámara del celular no puede escanear.
+- **Escaneo con cámara:** requiere HTTPS y un navegador con lector de códigos (Chrome o Edge en Android). Si no está disponible, use el código manual o el respaldo de la estación.
+- **Respaldo en la estación:** si el celular no puede escanear, el empleado escribe su cédula y PIN en la estación; la marca queda como «Sin ubicación».
+- **Ubicación (GPS):** al marcar desde el celular, el sistema valida la distancia contra la sede activa más cercana. Si está fuera del radio se guarda con alerta «Fuera del perímetro (N m)»; si no hay GPS, «Sin ubicación».
+
+### 5.7 Marcación QR y alertas
+
+La pestaña **Marcación QR y alertas** permite configurar las sedes y revisar las marcas:
+
+- **Sedes:** nombre, latitud, longitud, radio en metros y estado activo/inactivo. El botón **Usar mi ubicación** toma las coordenadas del navegador. Debe quedar al menos una sede activa. El botón **Nueva sede** agrega otra sede; **Editar**, **Activar** y **Desactivar** se usan en la tabla de sedes.
+- **Sede más cercana:** si hay varias sedes activas, cada marcación se valida contra la más cercana al punto reportado.
+- **Marcas del día:** lista de marcas con empleado, hora, tipo y alerta; se actualiza al elegir la fecha.
+- **Alertas recientes:** marcas con ubicación dudosa o sin GPS para revisarlas oportunamente.
 
 ## 6. Reglas de nómina
 
@@ -282,6 +350,8 @@ Vaya a Nómina - Planta, seleccione el mes y la quincena. La pestaña muestra un
 - Use Exportar para CSV, Excel, PDF o ZIP.
 - Use Cerrar quincena solo después de revisar novedades y soportes.
 
+El **PDF resumen** de la nómina (también el de Periodo de prueba) se genera en hoja horizontal para aprovechar el ancho e incluye las columnas **EPS** y **Fondo de pensiones** por empleado; si un dato está vacío se muestra un guion (`-`) y los nombres largos se ajustan hasta en dos líneas.
+
 ## 8. Nómina de periodo de prueba
 
 Vaya a Nómina - Periodo de prueba para ver el resumen quincenal, los empleados activos en prueba y los pagos semanales.
@@ -328,7 +398,7 @@ Cada nómina permite exportar CSV, Excel, PDF y ZIP. Los nombres incluyen el gru
 
 - CSV: datos para revisión o integración.
 - Excel: reporte con hojas de Resumen, Novedades y Bonos.
-- PDF: reporte formal para archivo o impresión.
+- PDF: reporte formal para archivo o impresión. El resumen de nómina se genera en hoja horizontal e incluye **EPS** y **Fondo de pensiones** por empleado.
 - ZIP: reportes + comprobantes del periodo.
 - El ZIP incluye `comprobantes/INDICE_comprobantes.csv` con empleado, código, fechas, novedad, observación, ruta original y estado.
 
@@ -345,6 +415,9 @@ Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobant
 - Revise los reportes antes de pagar; el sistema calcula, pero la administración valida.
 - Las reglas laborales, contables y fiscales deben ser confirmadas por el asesor correspondiente.
 - Conserve los soportes y reportes según la política de retención de la empresa.
+- La contraseña por defecto **12345678** es solo para el primer ingreso; cámbiela por una personal en **Cambiar contraseña**.
+- No comparta su usuario ni su contraseña. Cada persona debe entrar con su propia cuenta.
+- Solo el **Administrador** puede restablecer contraseñas de otras cuentas; si olvida la suya, pida el restablecimiento a la Administración.
 
 ## 13. Solución de problemas
 
@@ -357,6 +430,9 @@ Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobant
 | No genera el pago semanal | El bloque ya fue pagado o la fecha no es lunes. | Consulte pagos y seleccione el lunes correcto. |
 | El PDF/Excel no descarga | Bloqueo de ventana emergente o error del navegador. | Permita descargas/ventanas y reintente. |
 | La app no abre | El servidor no está corriendo o el puerto está ocupado. | Ejecute de nuevo `run.bat` y revise la ventana del servidor. |
+| Olvidé la contraseña de administración | La cuenta no tiene recuperación por correo. | Pida al Administrador que use **Restablecer clave** en **Cuentas de administración**; la clave por defecto es `12345678`. |
+| La cuenta quedó bloqueada | 5 intentos fallidos. | El Administrador debe desbloquearla o restablecer la clave. |
+| El empleado no puede marcar | No ha cambiado el PIN `0000`, está bloqueado o no tiene acceso. | Revise **Empleados → ⋮ → Acceso**; restablezca el PIN a `0000` o desbloquee la cuenta. |
 
 ## 14. Glosario
 
@@ -427,6 +503,15 @@ Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobant
 - Cerrar la quincena.
 - Archivar reportes y soportes.
 
+## 17. Anexo C: primer ingreso y cuentas
+
+1. Abra `https://nomina-granjero.duckdns.org/` en el navegador.
+2. Escriba el usuario asignado por el Administrador y la contraseña inicial **12345678** (o la que le hayan restablecido).
+3. Al entrar, pulse **Cambiar contraseña** y elija una contraseña personal de mínimo 8 caracteres.
+4. Según su rol visible (**Administrador** o **Usuarios**) verá las pestañas y botones permitidos.
+5. Los **empleados** no usan esta pantalla: entran por `/empleado` con su cédula y PIN inicial `0000`, y crean su PIN personal.
+6. Si olvida la contraseña, pida al Administrador que la restablezca desde **Cuentas de administración → Restablecer clave**.
+
 ## Control de cambios del manual
 
 | Versión | Fecha | Cambio |
@@ -437,6 +522,8 @@ Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobant
 | 1.3 | 2026-12-01 | Renuncias y bajas visibles en Novedades en la quincena de la fecha de retiro. |
 | 1.4 | 2026-12-03 | Edición/eliminación de registros, jornada de 8 h, pestaña unificada Asistencia y llegada y pase a planta con fecha editable y prorrateo. |
 | 1.5 | 2026-12-03 | Bonos y cumplimiento unificados, ranking de puntualidad y postulación automática del top 5; el bono es solo un registro y no se suma a la nómina. |
+| 1.6 | 2026-12-19 | Roles visibles Administrador y Usuarios; restablecimiento de contraseña por el Administrador (clave por defecto 12345678); modal de baja con motivo y fecha editable; accesos de empleados, portal móvil, estación QR, marcación y alertas. |
+| 1.7 | 2026-12-19 | Datos de EPS y fondo de pensiones por empleado en la ficha, la tabla y el PDF resumen horizontal; columna Acciones con botón ⋮ (Editar, Acceso, Dar de baja o Reactivar) fija a la derecha. |
 
 Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.
 
