@@ -94,8 +94,9 @@ problemas.
 - **Inicio:** indicadores del mes, manual rápido y accesos directos a ambas nóminas.
 - **Empleados:** alta, edición, baja lógica (Inactivo), reactivación, filtro por cargo,
   botón "Asignar salarios automáticos", datos **EPS** y **Fondo de pensiones** (texto libre
-  opcional, máximo 80 caracteres) en la ficha y en la tabla (columnas amplias para nombres
-  largos), columna **Acceso** (Sin acceso /
+  opcional, máximo 80 caracteres) en la ficha y en la tabla (EPS 200 px y Fondo 150 px; los
+  nombres oficiales muy largos se ajustan en varias líneas y la página aprovecha pantallas
+  anchas), columna **Acceso** (Sin acceso /
   Pendiente / Activo / Bloqueado / Inactivo), tarjeta **Accesos y seguridad** con contadores
   y filtros rápidos, y columna **Acciones** fija a la derecha con un botón **⋮** que despliega
   el menú **Editar** (abre la ficha), **Acceso** (modal de gestión: crear acceso, restablecer

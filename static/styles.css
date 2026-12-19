@@ -82,7 +82,7 @@ nav button:hover:not(.active) { background: var(--cream); border-color: var(--bo
 nav button.active { background: var(--brand); color: var(--cream); }
 
 /* ---------- Contenido ---------- */
-main { padding: 20px; max-width: 1440px; margin: 0 auto; }
+main { padding: 20px; max-width: 1840px; margin: 0 auto; }
 .tab-panel { display: none; }
 .tab-panel.active { display: block; animation: fade .18s ease-out; }
 @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
@@ -174,27 +174,29 @@ button.btn[disabled] { opacity: .5; cursor: not-allowed; }
 .employees-table td.col-actions {
   position: sticky;
   right: 0;
-  min-width: 86px;
-  width: 86px;
+  min-width: 76px;
+  width: 76px;
   text-align: center;
   box-shadow: -6px 0 8px -8px rgba(59, 2, 16, .35);
 }
-.employees-table th, .employees-table td { padding-left: 8px; padding-right: 8px; }
+.employees-table th, .employees-table td { padding-left: 6px; padding-right: 6px; }
 .employees-table th.col-actions { z-index: 4; background: #F4E8D4; }
 .employees-table td.col-actions { z-index: 1; background: #fff; }
 .employees-table tbody tr:nth-child(even) td.col-actions { background: #FCFAF5; }
 .employees-table tbody tr:hover td.col-actions { background: var(--gold-soft); }
-/* EPS y fondo de pensiones suelen tener nombres largos: espacio amplio y hasta dos lineas. */
+/* EPS y fondo: anchos practicos (nombre comun mas largo + 5 caracteres); los nombres
+   oficiales muy largos se parten en varias lineas dentro de la misma columna. */
 .employees-table th.col-eps, .employees-table td.col-eps,
 .employees-table th.col-pension, .employees-table td.col-pension {
-  min-width: 232px;
   white-space: normal;
   overflow-wrap: break-word;
 }
+.employees-table th.col-eps, .employees-table td.col-eps { min-width: 200px; width: 200px; }
+.employees-table th.col-pension, .employees-table td.col-pension { min-width: 150px; width: 150px; }
 .employees-table td.col-eps, .employees-table td.col-pension { line-height: 1.35; }
-.employees-table th.col-employee, .employees-table td.col-employee { min-width: 152px; }
-.employees-table th.col-position, .employees-table td.col-position { min-width: 128px; }
-.employees-table th.col-entry, .employees-table td.col-entry { min-width: 176px; white-space: nowrap; }
+.employees-table th.col-employee, .employees-table td.col-employee { min-width: 140px; }
+.employees-table th.col-position, .employees-table td.col-position { min-width: 112px; }
+.employees-table th.col-entry, .employees-table td.col-entry { min-width: 158px; white-space: nowrap; }
 
 .btn.btn-soft {
   height: 32px;
