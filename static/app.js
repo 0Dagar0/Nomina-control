@@ -697,7 +697,7 @@ function applyRoleSalary() {
   const transport = Number(info.transport_monthly || 0) > 0
     ? ` + auxilio ${fmtMoney2(info.transport_monthly)}/mes`
     : " (sin auxilio de transporte)";
-  hint.textContent = `Sueldo asignado automáticamente: ${fmtMoney2(info.daily)}/día${transport}. ` +
+  hint.textContent = `Sueldo sugerido para este cargo: ${fmtMoney2(info.daily)}/día${transport} (puedes cambiarlo arriba). ` +
     `Jornada ${info.hours} (valor hora ${fmtMoney2(info.hourly)}).` +
     (role ? ` Periodo de prueba: el pase a ${PROBATION_ROLES[role].normal} se hace manualmente en la nómina de prueba.` : "");
   if (!$("#empId").value) {
