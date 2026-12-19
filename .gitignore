@@ -27,5 +27,6 @@ MEMORY.md
 **/MEMORY.md
 MEMORIA.md
 
-# Manuales: pendientes de quitar rutas personales antes de publicar
-Manuales de usuario/
+# Manuales: Word y PDF llevan el logo incrustado; se publican solo MD y HTML
+Manuales de usuario/*.docx
+Manuales de usuario/*.pdf

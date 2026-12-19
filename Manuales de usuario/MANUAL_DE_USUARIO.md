@@ -1,0 +1,445 @@
+# MANUAL DE USUARIO
+## Sistema de Control Horario y Nómina — Huevos El Granjero
+
+**Versión del manual:** 1.5  
+**Versión del sistema:** 0.17.0  
+**Fecha:** 3 de diciembre de 2026  
+**Dirigido a:** Personal nuevo y administradores
+
+> Documento de uso interno. Léalo completo antes de operar el sistema.
+
+## Índice
+
+| N.° | Sección | Contenido |
+|---|---|---|
+| 1 | Introducción y alcance | Para qué sirve el sistema y a quién está dirigido. |
+| 2 | Puesta en marcha | Cómo iniciar la aplicación y requisitos básicos. |
+| 3 | Navegación general | Descripción de las pestañas y su uso. |
+| 4 | Empleados y grupos de nómina | Creación, edición, bajas y grupo planta/prueba. |
+| 5 | Asistencia, permisos y novedades | Registro diario, soportes y revisión de novedades. |
+| 6 | Reglas de nómina | Sueldos, aportes, descuentos y tipos de novedad. |
+| 7 | Nómina de planta | Resumen quincenal, revisión y exportaciones. |
+| 8 | Nómina de periodo de prueba | Pago semanal de 7 días y control de pagos. |
+| 9 | Pase a planta | Promoción manual y efectos del cambio. |
+| 10 | Cierre de quincena | Requisitos y reclasificación de Remunerado sin soporte. |
+| 11 | Exportaciones y comprobantes | CSV, Excel, PDF, ZIP e índice de soportes. |
+| 12 | Normas de uso y seguridad | Responsabilidades, respaldos y protección de datos. |
+| 13 | Solución de problemas | Casos frecuentes y cómo resolverlos. |
+| 14 | Glosario | Términos usados en el sistema. |
+| 15 | Anexo A: valores vigentes | Tabla completa de valores y fórmulas. |
+| 16 | Anexo B: flujo rápido | Listas de chequeo diaria, semanal y quincenal. |
+
+## 1. Introducción y alcance
+
+Este manual explica el uso diario del Sistema de Control Horario y Nómina de Huevos El Granjero. Está dirigido al personal nuevo que registrará asistencia, novedades, pagos y reportes.
+
+El sistema controla dos grupos de nómina: Planta y Periodo de prueba. Permite registrar empleados, asistencia, permisos, vacaciones, incapacidades, sanciones, bonos y pagos semanales de prueba; también genera reportes en CSV, Excel, PDF y ZIP.
+
+Alcance: el manual describe la operación del programa. Las decisiones laborales, contables, fiscales y legales deben ser validadas por la administración y el asesor correspondiente.
+
+### 1.1 Antes de empezar
+
+- Use siempre la carpeta oficial del programa.
+- No abra ni modifique directamente la base de datos `control_horario.db`.
+- Haga una copia de seguridad antes de actualizar el programa o la base.
+- Registre las novedades el mismo día o antes del cierre de la quincena.
+- Adjunte los soportes antes de cerrar la quincena.
+
+## 2. Puesta en marcha
+
+### 2.1 Iniciar la aplicación
+
+Dentro de la carpeta `programa`, ejecute `run.bat`. Se abrirá una ventana de servidor y el navegador con la aplicación. No cierre la ventana negra mientras esté trabajando.
+
+Si la aplicación no abre sola, escriba en el navegador la dirección que muestre la ventana del servidor, normalmente `http://127.0.0.1:8000`.
+
+Después de una actualización, pulse Ctrl+F5 para recargar sin caché. Si una pestaña no muestra los últimos cambios, use el botón Actualizar de esa pestaña y luego Ctrl+F5.
+
+### 2.2 Requisitos
+
+- Windows y un navegador actualizado (Edge, Chrome o similar).
+- Permisos de lectura y escritura en la carpeta del programa.
+- La carpeta de comprobantes debe estar disponible si se van a adjuntar soportes.
+- No se requiere internet para usar la aplicación local.
+
+## 3. Navegación general
+
+La barra superior contiene las pestañas de trabajo. Cada pestaña tiene una función específica:
+
+| Pestaña | Uso principal |
+|---|---|
+| Inicio | Resumen general, indicadores y accesos rápidos. |
+| Empleados | Crear, editar, activar o desactivar empleados. |
+| Asistencia y llegada | Registrar entrada, salida, comida, novedad y puntualidad del día. |
+| Novedades | Revisar novedades, soportes y descuentos por quincena o mes. |
+| Permisos | Registrar permisos por rango de fechas, editar novedades y subir soportes. |
+| Bonos y cumplimiento | Ranking de puntualidad, postulación del top 5 y bonos individuales. |
+| Nómina - Planta | Resumen quincenal, exportaciones y cierre. |
+| Nómina - Periodo de prueba | Resumen, pago semanal, pagos y pase a planta. |
+| Historial | Auditoría de cambios y eventos. |
+
+También puede abrir una pestaña directamente con el hash de la dirección, por ejemplo `/#reports` o `/#payroll`.
+
+## 4. Empleados y grupos de nómina
+
+### 4.1 Crear un empleado
+
+Vaya a Empleados, complete el formulario y guarde. El cargo seleccionado define automáticamente el grupo, el sueldo diario y el auxilio. En planta puede elegir la jornada de 8 o 12 horas; en periodo de prueba la jornada es de 12 horas. No es necesario elegir el grupo por separado.
+
+| Cargo seleccionado | Grupo | Pago diario | Auxilio |
+|---|---|---|---|
+| Auxiliar de Bodega | Planta | $58.363,50 | $249.095/mes |
+| Conductor | Planta | $58.363,50 | $249.095/mes |
+| Auxiliar de bodega en periodo de prueba | Prueba | $70.000,00 | No |
+| Conductor en periodo de prueba | Prueba | $80.000,00 | No |
+
+Importante: el nombre del cargo debe seleccionarse exactamente del desplegable. Un texto libre distinto se tratará como planta.
+
+### 4.2 Editar, desactivar y reactivar
+
+- Editar: cambia datos del empleado. Si cambia el cargo, se actualiza el grupo y el pago según el nuevo cargo. En planta también puede cambiar la jornada entre 8 y 12 horas.
+- Desactivar (Baja): no elimina al empleado; lo marca como Inactivo, guarda la fecha de retiro y el motivo, y conserva su historial.
+- La baja o renuncia aparece automáticamente en Novedades como Renuncia o Baja, en la quincena de la fecha de retiro.
+- Reactivar: vuelve a ponerlo Activo para que aparezca en los procesos.
+- Eliminar: solo está disponible para empleados sin asistencias, pagos ni bonos. Si tiene historial, el sistema lo rechaza y recomienda usar la baja.
+- Los cambios quedan registrados en Historial.
+
+## 5. Asistencia, permisos y novedades
+
+### 5.1 Registrar asistencia y llegada
+
+- Seleccione la fecha en Asistencia y llegada.
+- Registre entrada, salida, horas de comida y la entrada programada (07:00 por omisión).
+- Elija el tipo de novedad: Ninguna, Remunerado, Permiso no remunerado, Falta injustificada, Vacaciones, Incapacidad, Retardo, Salida anticipada, Descanso/Festivo o Suspensión.
+- Adjunte el soporte cuando la novedad lo requiera.
+- Guarde. La misma tabla registra la llegada del día y calcula minutos tarde y resultado: ✅ Cumple, ⚠️ Medio o ❌ No cumple.
+- Cada fila con registro guardado muestra los botones Editar y Eliminar.
+
+La tolerancia de llegada se define en la parte superior (10 minutos por omisión). Si un permiso autoriza otra hora, registre la entrada programada en Permisos; la fila mostrará la hora autorizada.
+
+### 5.2 Permisos por rango
+
+Use Permisos para registrar varios días con un mismo soporte. Puede indicar la entrada programada y una observación. El permiso descuenta los días solicitados según el tipo de novedad.
+
+Para guardar, pulse Registrar novedad. Antes de registrar aparece un cuadro de confirmación con el empleado, el tipo de novedad, las fechas, los días, las horas (si aplica), el soporte y la observación. Revise los datos y pulse Sí, registrar; si algo está mal, pulse Cancelar.
+
+Cuando el tipo sea Retardo o Salida anticipada aparecen dos campos: Horas de retardo (documenta el hecho) y Horas a descontar (lo que realmente se resta del neto). Las horas a descontar se llenan solas al escribir el retardo, pero pueden ajustarse a menos por tolerancia o autorización. La tarifa es el sueldo diario ÷ jornada: $4.863,63/h con 12 h y $7.295,44/h con 8 h en planta.
+
+| Campo | Uso |
+|---|---|
+| Horas de retardo | Tiempo que llegó tarde. Queda documentado en la observación. |
+| Horas a descontar | Horas que se restan del neto. Si se deja en 0, el retardo queda registrado sin descuento. |
+| Entrada programada | Hora autorizada de llegada; se usa en el control de llegada. |
+
+### 5.3 Revisar Novedades
+
+En Novedades seleccione el mes y la quincena (1–15 o 16–fin de mes). Pulse Actualizar después de cualquier cambio. La pestaña muestra:
+
+- Total de novedades y empleados con novedad.
+- Estado del soporte: Con anexo, Falta anexo, Registrado o Sin novedad.
+- Descuento por novedad y detalle por fecha.
+- Enlace para abrir el comprobante cuando existe.
+- Filtro para incluir filas sin novedad.
+- Renuncias y bajas: aparecen como Renuncia o Baja en la fecha de retiro registrada en Empleados, con estado Registrado y sin descuento.
+
+Renuncias y bajas: se registran en Empleados con el botón Baja, indicando el motivo. La fecha de retiro queda guardada y la novedad aparece automáticamente en la quincena correspondiente como Renuncia o Baja, con estado Registrado y sin descuento. No es necesario registrarla otra vez en Permisos.
+
+Si un valor no coincide, primero pulse Actualizar y luego Ctrl+F5. Las novedades se recalculan con las reglas vigentes.
+
+### 5.4 Editar o eliminar registros
+
+Los botones Editar y Eliminar están disponibles en Asistencia y llegada, en el detalle de Novedades y en la tabla Novedades registradas de Permisos. Al editar se abre un formulario con la fecha, el tipo, la entrada programada, la entrada, la salida, la comida, la observación y el soporte.
+
+- Para subir el soporte que faltaba, pulse Editar, seleccione el archivo y guarde. Si el registro era Permiso no remunerado, cámbielo a Remunerado para que la nómina vuelva a pagar el mínimo ($58.363,50/día) en lugar de descontar $85.000.
+- Puede corregir las horas a descontar de un Retardo o Salida anticipada sin cambiar la hora de entrada.
+- Si cambia la fecha, el sistema mueve también el registro de llegada de ese día.
+- Eliminar pide confirmación y borra la asistencia y su llegada; no se puede deshacer.
+- En Permisos, la tabla Novedades registradas permite filtrar por rango de fechas y empleado antes de editar.
+
+## 6. Reglas de nómina
+
+### 6.1 Personal de planta
+
+El personal de planta se paga por 30 días al mes, incluidos los domingos. La quincena se factura con 15 días.
+
+| Concepto | Mensual | Diario |
+|---|---|---|
+| Sueldo mínimo legal | $1.750.905,00 | $58.363,50 |
+| Auxilio de transporte | $249.095,00 | $8.303,17 |
+| Bono no prestacional | $550.000,00 | $18.333,33 |
+| Total bruto del día | — | $85.000,00 |
+| Salud 4% (sobre mínimo) | $70.036,20 | $2.334,54 |
+| Pensión 4% (sobre mínimo) | $70.036,20 | $2.334,54 |
+| Aportes totales | $140.072,40 | $4.669,08 |
+| Neto del día normal | — | $80.330,92 |
+
+Fórmula del neto: sueldo facturado − descuentos + auxilio + bono + pagos adicionales − salud − pensión. El bono y el auxilio no suman para el IBC; salud y pensión se calculan solo sobre el mínimo.
+
+Jornada: en planta puede ser de 8 o 12 horas. El sueldo diario no cambia; el valor/hora se obtiene dividiendo el sueldo diario entre la jornada (8 h = $7.295,44/h; 12 h = $4.863,63/h). Use la jornada real del empleado para que los retardos y salidas anticipadas se descuenten correctamente.
+
+### 6.2 Personal en periodo de prueba
+
+| Cargo | Pago diario | Auxilio | Bono | Aportes |
+|---|---|---|---|---|
+| Auxiliar de bodega en periodo de prueba | $70.000,00 | No | No | No |
+| Conductor en periodo de prueba | $80.000,00 | No | No | No |
+
+Se paga de lunes a sábado. El pago se genera por bloques de 7 días desde el lunes y queda marcado como pagado para evitar duplicados. Al trabajar un domingo o festivo se paga un día adicional del cargo.
+
+### 6.3 Remunerado (incluye Falta justificada)
+
+Remunerado y Falta justificada quedaron unificados en un solo tipo llamado Remunerado. Se paga únicamente el mínimo legal, sin auxilio de transporte y sin bono.
+
+| Concepto | Valor |
+|---|---|
+| Pago del día | $58.363,50 |
+| Auxilio de transporte | $0,00 |
+| Bono no prestacional | $0,00 |
+| Descuento frente al día normal | $26.636,50 |
+| Salud + pensión del día | $4.669,08 |
+| Neto del día | $53.694,42 |
+
+El descuento de $26.636,50 corresponde a auxilio $8.303,17 + bono $18.333,33. No es un descuento de $14.000. Requiere soporte; si al cerrar la quincena no tiene anexo, se reclasifica a Permiso no remunerado.
+
+### 6.4 Permiso no remunerado y sanciones
+
+El día no pagado se descuenta por el valor completo del día: $85.000 (sueldo + auxilio + bono). Además, el neto baja exactamente $85.000 frente a un día normal porque salud y pensión se descuentan sobre los días facturados de la quincena.
+
+| Novedad | Descuento bruto | Día adicional | Soporte |
+|---|---|---|---|
+| Permiso no remunerado | $85.000 por día | No | No exige |
+| Falta injustificada | $85.000 por día | 1 día por bloque | Sí |
+| Suspensión | $85.000 por día | 1 día por bloque | Sí |
+
+Ejemplo: tres días consecutivos de suspensión forman un bloque. Se cobran 3 días registrados + 1 día adicional = 4 × $85.000 = $340.000.
+
+### 6.5 Vacaciones e incapacidad
+
+- Vacaciones: se pagan al mínimo $58.363,50/día, sin auxilio ni bono. Derecho anual de 15 días hábiles (art. 186 CST). La app aplica el mínimo por decisión interna; el art. 192 CST exige salario ordinario, tema a validar con la administración.
+- Incapacidad: se paga 2/3 del salario con piso de $58.363,50/día, sin auxilio ni bono (art. 227 CST y CC C-543/2007).
+- Ambas requieren soporte.
+
+### 6.6 Domingos y festivos
+
+El personal de planta ya tiene incluido el domingo en los 30 días. Solo se genera un pago adicional si el domingo o festivo se marca expresamente como trabajado.
+
+| Grupo | Pago adicional |
+|---|---|
+| Planta | $52.527,00 |
+| Periodo de prueba | Un día del cargo: $70.000 o $80.000 |
+
+Registro: en Asistencia diaria use Descanso / Festivo con entrada y salida. En periodo de prueba también puede usar el botón Registrar domingo/festivo trabajado.
+
+### 6.7 Retardo y salida anticipada
+
+Se descuentan por horas. La tarifa horaria de planta es $4.863,63 (mínimo ÷ 12) o $7.295,44 (mínimo ÷ 8), según la jornada del empleado. Ejemplo: 2 horas de retardo en jornada de 12 h = $9.727,25; en jornada de 8 h = $14.590,88.
+
+Para registrarlos use Permisos (rango de fechas), seleccione Retardo o Salida anticipada y complete Horas de retardo y Horas a descontar. El sistema guarda las horas y las resta del neto en el resumen y en Novedades. Si el retardo se tolera o se autoriza sin descuento, deje Horas a descontar en 0.
+
+Ejemplo: 2,5 horas de retardo con descuento completo = $12.159,06 (el sistema usa la tarifa exacta $4.863,625/h). Si solo se descuenta 1 hora, el neto baja $4.863,63.
+
+### 6.8 Tabla resumen de novedades
+
+| Novedad | Pago del día | Auxilio | Bono | Descuento bruto | Baja neta vs normal |
+|---|---|---|---|---|---|
+| Asistencia normal | $58.363,50 | Sí | Sí | $0 | $0 |
+| Remunerado / Falta justificada | $58.363,50 | No | No | $26.636,50 | $26.636,50 |
+| Permiso no remunerado | $0 | No | No | $85.000,00 | $85.000,00 |
+| Falta injustificada / Suspensión | $0 | No | No | $85.000 + extra | $85.000 por día |
+| Vacaciones | $58.363,50 | No | No | $26.636,50 | $26.636,50 |
+| Incapacidad | $58.363,50 (piso) | No | No | $26.636,50 | $26.636,50 |
+| Descanso/Festivo trabajado | Normal + adicional | Según día | Según día | $0 | +$52.527 |
+| Retardo / Salida anticipada | Según horas | Según día | Según día | Por horas | Por horas |
+| Renuncia / Baja | No genera pago ni descuento | — | — | $0 | $0 |
+
+### 6.9 Bono por cumplimiento (top 5)
+
+El bono por cumplimiento se calcula con los registros de Asistencia y llegada. Solo cuentan los días con hora de llegada registrada y se postula a los cinco primeros del ranking mensual.
+
+| Puesto | Monto |
+|---|---|
+| 1.° | $170.000,00 |
+| 2.° | $130.000,00 |
+| 3.° | $90.000,00 |
+| 4.° | $70.000,00 |
+| 5.° | $40.000,00 |
+
+- Cumple = 1 punto; Medio = 0,5 puntos; No cumple = 0.
+- El ranking ordena por días Cumple, luego por porcentaje de cumplimiento y luego por menor promedio de minutos tarde.
+- En Bonos y cumplimiento seleccione el mes y pulse Calcular ranking.
+- Pulse Postular top 5 para asignar automáticamente los cinco puestos, o Postular 1.° a 5.° en cada fila.
+- La postulación es solo un registro: no se suma automáticamente a la nómina ni al total de bonos de Inicio.
+- Un puesto solo puede tener un empleado por mes. Para corregir use Ajuste manual de puestos.
+- La postulación no genera un pago automático en la nómina.
+
+## 7. Nómina de planta
+
+Vaya a Nómina - Planta, seleccione el mes y la quincena. La pestaña muestra una tarjeta con totales y la tabla de empleados. Revise siempre antes de exportar o cerrar.
+
+- Quincena 1: días 1 al 15.
+- Quincena 2: días 16 al último día del mes.
+- La tabla detalla día, auxilio, bono, salud, pensión, dominical/festivo, descuento bruto y neto.
+- Use Exportar para CSV, Excel, PDF o ZIP.
+- Use Cerrar quincena solo después de revisar novedades y soportes.
+
+## 8. Nómina de periodo de prueba
+
+Vaya a Nómina - Periodo de prueba para ver el resumen quincenal, los empleados activos en prueba y los pagos semanales.
+
+### 8.1 Generar pago de 7 días
+
+- Seleccione la fecha del lunes de inicio del bloque.
+- Pulse Generar pago 7 días.
+- El sistema calcula los días trabajados y los domingos/festivos del bloque.
+- El pago queda marcado y no se vuelve a generar para el mismo empleado y semana.
+- Consulte los pagos realizados en la tabla de pagos.
+
+### 8.2 Registrar domingo o festivo trabajado
+
+Use el botón Registrar domingo/festivo trabajado, seleccione empleado, fecha, entrada y salida. Se agrega un día del cargo al bloque correspondiente.
+
+## 9. Pase a planta
+
+El pase a planta es manual y solo se realiza desde Nómina - Periodo de prueba.
+
+- Ubique al empleado en la tabla de personal en prueba.
+- Pulse Pasar a nómina.
+- Se abre un cuadro de confirmación con el cargo actual, el nuevo cargo y el sueldo actual y nuevo.
+- Ajuste la Fecha efectiva del pase. No tiene que ser el día en que registra la novedad: puede ser una fecha anterior o posterior.
+- Si la fecha no es inicio de quincena, el sistema avisa y prorratea los días: los anteriores al pase se pagan como prueba y los posteriores como planta.
+- Agregue una observación si lo necesita y pulse Confirmar pase.
+- El evento queda registrado en Historial y el empleado deja de aparecer en el grupo de prueba.
+
+## 10. Cierre de quincena
+
+El cierre revisa las novedades de la quincena. Si un Remunerado no tiene soporte, se reclasifica a Permiso no remunerado. Por eso debe adjuntar los anexos antes de cerrar.
+
+Lista de chequeo antes de cerrar:
+
+- Todas las novedades del periodo están registradas.
+- Los Remunerado, Vacaciones, Incapacidad, Falta injustificada y Suspensión tienen soporte.
+- Se revisaron los descuentos en Novedades.
+- Se revisaron los totales de la nómina.
+- Se exportó una copia para archivo.
+
+## 11. Exportaciones y comprobantes
+
+Cada nómina permite exportar CSV, Excel, PDF y ZIP. Los nombres incluyen el grupo, el mes y la quincena, por ejemplo `nomina_planta_2026-11_q1.xlsx` o `nomina_prueba_2026-11_q2.pdf`.
+
+- CSV: datos para revisión o integración.
+- Excel: reporte con hojas de Resumen, Novedades y Bonos.
+- PDF: reporte formal para archivo o impresión.
+- ZIP: reportes + comprobantes del periodo.
+- El ZIP incluye `comprobantes/INDICE_comprobantes.csv` con empleado, código, fechas, novedad, observación, ruta original y estado.
+
+Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobantes se filtran por el grupo de la nómina.
+
+## 12. Normas de uso y seguridad
+
+- Acceso solo para personal autorizado por la administración.
+- No comparta usuarios, archivos ni copias de la base con personas externas.
+- No modifique `control_horario.db` ni los archivos de la carpeta `static` sin autorización.
+- Registre la información real; no use datos de prueba en la base oficial.
+- Adjunte soportes legibles y completos antes del cierre.
+- Haga copia de seguridad de la base y de la carpeta de comprobantes antes de actualizar.
+- Revise los reportes antes de pagar; el sistema calcula, pero la administración valida.
+- Las reglas laborales, contables y fiscales deben ser confirmadas por el asesor correspondiente.
+- Conserve los soportes y reportes según la política de retención de la empresa.
+
+## 13. Solución de problemas
+
+| Problema | Causa probable | Solución |
+|---|---|---|
+| No se ven los últimos cambios | Caché del navegador o pestaña sin actualizar. | Pulse Actualizar en la pestaña y luego Ctrl+F5. |
+| Un empleado no aparece en la nómina correcta | Cargo mal seleccionado. | Revise el cargo en Empleados; el grupo se deriva del cargo. |
+| Falta anexo | No se adjuntó soporte. | Adjunte el archivo en Asistencia o Permisos y vuelva a revisar Novedades. |
+| No deja cerrar la quincena | Hay Remunerado sin soporte o datos pendientes. | Complete los anexos y revise Novedades antes de cerrar. |
+| No genera el pago semanal | El bloque ya fue pagado o la fecha no es lunes. | Consulte pagos y seleccione el lunes correcto. |
+| El PDF/Excel no descarga | Bloqueo de ventana emergente o error del navegador. | Permita descargas/ventanas y reintente. |
+| La app no abre | El servidor no está corriendo o el puerto está ocupado. | Ejecute de nuevo `run.bat` y revise la ventana del servidor. |
+
+## 14. Glosario
+
+| Término | Significado |
+|---|---|
+| Planta | Grupo de nómina con mínimo + auxilio + bono y aportes. |
+| Periodo de prueba | Grupo con pago diario sin auxilio, bono ni aportes. |
+| Quincena | Periodo de pago: días 1–15 o 16–fin de mes. |
+| Novedad | Ausencia, retardo, sanción, vacación, incapacidad o festivo. |
+| Anexo/Soporte | Documento que respalda una novedad. |
+| IBC | Base sobre la que se calculan salud y pensión; en la app, el mínimo. |
+| SMMLV | Salario mínimo mensual legal vigente. |
+| Auxilio de transporte | Pago no prestacional para desplazamiento. |
+| Bono no prestacional | Pago interno que no suma para IBC. |
+| Neto | Valor a pagar después de descuentos y aportes. |
+| Sanción | Falta injustificada o Suspensión con día adicional por bloque. |
+| Bloque | Días consecutivos de sanción; genera un día adicional. |
+
+## 15. Anexo A: valores vigentes
+
+| Concepto | Valor |
+|---|---|
+| SMMLV 2026 mensual | $1.750.905,00 |
+| Día mínimo legal | $58.363,50 |
+| Auxilio de transporte mensual | $249.095,00 |
+| Auxilio de transporte diario | $8.303,17 |
+| Bono no prestacional mensual | $550.000,00 |
+| Bono no prestacional diario | $18.333,33 |
+| Día bruto planta | $85.000,00 |
+| Quincena bruta planta | $1.275.000,00 |
+| Mes bruto planta | $2.550.000,00 |
+| Salud 4% mensual | $70.036,20 |
+| Pensión 4% mensual | $70.036,20 |
+| Aportes mensuales | $140.072,40 |
+| Neto mensual planta | $2.409.927,60 |
+| Neto quincenal planta | $1.204.963,80 |
+| Neto diario normal planta | $80.330,92 |
+| Remunerado: pago del día | $58.363,50 |
+| Remunerado: descuento | $26.636,50 |
+| Remunerado: neto del día | $53.694,42 |
+| Permiso no remunerado / sanción: descuento bruto | $85.000,00 |
+| Domingo/festivo trabajado planta | $52.527,00 |
+| Prueba Auxiliar | $70.000,00/día |
+| Prueba Conductor | $80.000,00/día |
+
+## 16. Anexo B: flujo rápido
+
+### 16.1 Diario
+
+- Abrir la app y verificar la fecha.
+- Registrar asistencia y novedades del día.
+- Adjuntar soportes.
+- Revisar que no queden novedades sin tipo.
+
+### 16.2 Semanal (periodo de prueba)
+
+- Seleccionar el lunes del bloque.
+- Generar pago 7 días.
+- Revisar empleados, días y valores.
+- Confirmar que el bloque quedó pagado.
+
+### 16.3 Quincenal
+
+- Revisar Novedades de la quincena.
+- Completar anexos faltantes.
+- Revisar nómina de planta o prueba.
+- Exportar copia CSV/Excel/PDF/ZIP.
+- Cerrar la quincena.
+- Archivar reportes y soportes.
+
+## Control de cambios del manual
+
+| Versión | Fecha | Cambio |
+|---|---|---|
+| 1.0 | 2026-12-01 | Manual inicial para usuario nuevo, con índice, reglas y flujos. |
+| 1.1 | 2026-12-01 | Permisos: horas de retardo y horas a descontar; ejemplos y campos nuevos. |
+| 1.2 | 2026-12-01 | Botón Registrar novedad y modal de confirmación con el detalle de la novedad. |
+| 1.3 | 2026-12-01 | Renuncias y bajas visibles en Novedades en la quincena de la fecha de retiro. |
+| 1.4 | 2026-12-03 | Edición/eliminación de registros, jornada de 8 h, pestaña unificada Asistencia y llegada y pase a planta con fecha editable y prorrateo. |
+| 1.5 | 2026-12-03 | Bonos y cumplimiento unificados, ranking de puntualidad y postulación automática del top 5; el bono es solo un registro y no se suma a la nómina. |
+
+Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.
+
+---
+
+**Soporte:** consulte con el administrador del sistema o el área contable de Huevos El Granjero.
