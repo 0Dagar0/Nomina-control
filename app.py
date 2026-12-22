@@ -37,9 +37,9 @@ ABSENCE_TYPES = [
     (NEW_ABSENCE_NAME, "No",
      "SE PAGA SOLO EL MINIMO ($58.363,50/dia), sin auxilio ni bono: descuento $26.636,50/dia. Incluye Falta justificada.", 1),
     ("Permiso no remunerado", "No",
-     "SE DESCUENTA: $85.000 por dia = sueldo $58.363,50 + auxilio $8.303,17 + bono $18.333,33.", 0),
+     "SE DESCUENTA EL DIA COMPLETO segun el grupo: planta $85.000 (sueldo minimo + auxilio + bono); en periodo de prueba el valor del dia del cargo ($70.000 auxiliar / $80.000 conductor).", 0),
     ("Falta injustificada", "No",
-     "SANCION: $85.000 por dia sancionado MAS 1 dia adicional por bloque/sancion.", 1),
+     "SANCION: se descuenta el dia completo segun el grupo MAS 1 dia adicional por bloque/sancion.", 1),
     ("Vacaciones", "Si",
      "SE PAGA AL MINIMO ($58.363,50/dia), sin auxilio ni bono. Derecho legal: 15 dias habiles al ano (art. 186 CST).", 1),
     ("Incapacidad", "Si",
@@ -51,7 +51,7 @@ ABSENCE_TYPES = [
     ("Descanso autorizado", "No",
      "Dia pagado como normal: el personal descansa. No descuenta ni genera falta.", 0),
     ("Suspension", "No",
-     "SANCION: $85.000 por dia registrado MAS 1 dia adicional por bloque continuo.", 1),
+     "SANCION: se descuenta el dia completo segun el grupo MAS 1 dia adicional por bloque continuo.", 1),
 ]
 
 # Sanciones: cada dia registrado cuesta un dia completo y se suma 1 dia por bloque.
@@ -60,6 +60,9 @@ SANCTION_TYPES = {"Falta injustificada", "Suspension"}
 MINIMUM_ONLY_TYPES = {NEW_ABSENCE_NAME, "Vacaciones", "Incapacidad"}
 # Tipos que no generan sueldo, auxilio ni bono.
 UNPAID_TYPES = {"Permiso no remunerado"} | SANCTION_TYPES
+# Novedades de dia completo que reemplazan el inicio de jornada de un conductor
+# (Descanso / Festivo queda fuera: un conductor puede trabajar un festivo).
+FULL_DAY_ABSENCE_TYPES = MINIMUM_ONLY_TYPES | UNPAID_TYPES
 
 # Novedades que deben tener soporte para poder validarse en nomina.
 DOCUMENT_REQUIRED_TYPES = {t[0] for t in ABSENCE_TYPES if t[3]}
@@ -399,6 +402,13 @@ def init_db():
     conn.close()
     auth.init_schema()
     marcacion.init_schema()
+    # Si la cédula de un empleado se editó después de crear su acceso, el
+    # usuario de login quedó con el número viejo. Se corrige al iniciar.
+    for change in auth.sync_employee_usernames():
+        log_history(
+            "user", change["user_id"], "sync_username",
+            f"Usuario de acceso corregido: {change['old_username']} -> {change['new_username']}",
+        )
 
 
 # Usuario de la petición en curso, para guardar quién hizo cada cambio en history.
@@ -447,7 +457,10 @@ def apply_mark_to_attendance(employee_id, work_date):
     existing = conn.execute(
         "SELECT * FROM attendance WHERE employee_id=? AND work_date=?", (employee_id, work_date)
     ).fetchone()
-    default_meal = float(existing["meal_hours"]) if existing and existing["meal_hours"] is not None else 1.0
+    default_meal = (
+        float(existing["meal_hours"]) if existing and existing["meal_hours"] is not None
+        else employee_meal_hours(emp)
+    )
     meal = default_meal
     if lunch_out and lunch_in:
         start = to_minutes(lunch_out)
@@ -455,29 +468,74 @@ def apply_mark_to_attendance(employee_id, work_date):
         if start is not None and end is not None and end >= start:
             meal = round((end - start) / 60.0, 4)
     wh = employee_workday(emp)
-    worked = calc_worked(entry, exit_t, meal)
-    non_worked = round(max(0.0, wh - worked), 4) if (entry or exit_t) else 0.0
+    driver = is_driver_employee(emp)
+    driver_started = bool(entry) if driver else False
+    driver_auto_clear = bool(
+        driver and driver_started and existing
+        and existing["absence_type"] == "Falta injustificada"
+        and existing["origin"] == "Automática"
+    )
+    if driver:
+        # Los conductores solo registran el inicio de la jornada: no se
+        # guardan horas de entrada, salida ni almuerzo.
+        entry = None
+        exit_t = None
+        worked = 0.0
+        non_worked = 0.0
+        origin = "Inicio de jornada" if driver_started else (existing["origin"] if existing else None)
+    else:
+        worked = calc_worked(entry, exit_t, meal)
+        non_worked = round(max(0.0, wh - worked), 4) if (entry or exit_t) else 0.0
+        origin = existing["origin"] if existing else None
     alerts = []
     for mark in marks:
         if mark["alert"] and mark["alert"] not in alerts:
             alerts.append(mark["alert"])
     alert_text = ("Marcación: " + " | ".join(alerts)) if alerts else ""
     now = now_iso()
+    clear_auto = bool(
+        not driver and entry is not None and existing
+        and existing["absence_type"] == "Falta injustificada"
+        and existing["origin"] == "Automática"
+    )
     if existing:
-        conn.execute(
-            """UPDATE attendance SET entry_time=?, exit_time=?, meal_hours=?, workday_hours=?,
-               worked_hours=?, non_worked_hours=?, alert=?, updated_at=? WHERE id=?""",
-            (entry, exit_t, meal, wh, worked, non_worked, alert_text, now, existing["id"]),
-        )
+        if driver_auto_clear:
+            conn.execute(
+                """UPDATE attendance SET entry_time=?, exit_time=?, meal_hours=?, workday_hours=?,
+                   worked_hours=?, non_worked_hours=?, absence_type='Ninguna', discounts='No',
+                   discounted_hours=0, discounted_days=0, discounted_amount=0,
+                   alert=?, origin=?, updated_at=? WHERE id=?""",
+                (entry, exit_t, meal, wh, worked, non_worked, alert_text, origin, now, existing["id"]),
+            )
+        elif driver:
+            conn.execute(
+                """UPDATE attendance SET entry_time=?, exit_time=?, meal_hours=?, workday_hours=?,
+                   worked_hours=?, non_worked_hours=?, alert=?, origin=?, updated_at=? WHERE id=?""",
+                (entry, exit_t, meal, wh, worked, non_worked, alert_text, origin, now, existing["id"]),
+            )
+        elif clear_auto:
+            conn.execute(
+                """UPDATE attendance SET entry_time=?, exit_time=?, meal_hours=?, workday_hours=?,
+                   worked_hours=?, non_worked_hours=?, absence_type='Ninguna', discounts='No',
+                   discounted_hours=0, discounted_days=0, discounted_amount=0,
+                   alert=?, updated_at=? WHERE id=?""",
+                (entry, exit_t, meal, wh, worked, non_worked, alert_text, now, existing["id"]),
+            )
+        else:
+            conn.execute(
+                """UPDATE attendance SET entry_time=?, exit_time=?, meal_hours=?, workday_hours=?,
+                   worked_hours=?, non_worked_hours=?, alert=?, updated_at=? WHERE id=?""",
+                (entry, exit_t, meal, wh, worked, non_worked, alert_text, now, existing["id"]),
+            )
     else:
         conn.execute(
             """INSERT INTO attendance (employee_id, work_date, entry_time, exit_time, meal_hours,
                workday_hours, worked_hours, non_worked_hours, absence_type, discounts, discounted_hours,
                discounted_days, discounted_amount, festive_bonus, attachment_path, observation,
-               scheduled_entry, alert, created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,'Ninguna','No',0,0,0,0,NULL,?,NULL,?,?,?)""",
+               scheduled_entry, alert, origin, created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,'Ninguna','No',0,0,0,0,NULL,?,NULL,?,?,?,?)""",
             (employee_id, work_date, entry, exit_t, meal, wh, worked, non_worked,
-             "Marcación desde estación o portal", alert_text, now, now),
+             "Marcación desde estación o portal", alert_text, origin, now, now),
         )
     conn.commit()
     conn.close()
@@ -533,11 +591,74 @@ def calc_worked(entry, exit_t, meal):
     return round(mins / 60.0, 4)
 
 
-def attendance_fixed_discount(absence):
-    """Descuento fijo guardado por dia. El extra por bloque se calcula al resumir."""
-    if absence in UNPAID_TYPES:
+DRIVER_POSITION_KEY = "conductor"
+
+
+def is_driver_position(position):
+    """True para los cargos de conductor (planta o periodo de prueba)."""
+    return DRIVER_POSITION_KEY in norm_text(position)
+
+
+def is_driver_employee(emp):
+    """True si la ficha corresponde a un conductor."""
+    try:
+        return is_driver_position(emp["position"])
+    except (KeyError, IndexError, TypeError):
+        return False
+
+
+def employee_daily_package(emp, work_date=None):
+    """Valor diario que se deja de pagar por permiso no remunerado o sancion.
+
+    Planta: sueldo minimo + auxilio + bono del empleado ($85.000 por defecto).
+    Periodo de prueba: la tarifa diaria del cargo ($70.000 u $80.000), nunca
+    los $85.000 de planta.
+    """
+    if emp is None:
         return PLANT_DAILY_TOTAL
+    grp = group_for_employee_on_date(emp, work_date)
+    if grp == GROUP_PROBATION:
+        try:
+            daily = float(emp["promotion_from_daily"] or 0)
+        except (KeyError, IndexError):
+            daily = 0.0
+        if not daily:
+            try:
+                daily = float(emp["daily_salary"] or 0)
+            except (KeyError, IndexError):
+                daily = 0.0
+        return round(daily, 2)
+    bonus = round(emp_bonus_monthly(emp) / 30.0, 2)
+    return round(MIN_DAILY_SALARY + TRANSPORT_DAILY + bonus, 2)
+
+
+def attendance_fixed_discount(absence, emp=None, work_date=None):
+    """Descuento fijo guardado por dia, segun el grupo/cargo del empleado."""
+    if absence in UNPAID_TYPES:
+        return employee_daily_package(emp, work_date)
     return 0.0
+
+
+def employee_hourly_daily(emp, work_date=None):
+    """Salario diario base para descuentos por hora segun grupo y fecha.
+
+    Un empleado promovido conserva en promotion_from_daily la tarifa de su
+    periodo de prueba: las fechas anteriores al pase se descuentan con esa
+    tarifa y las posteriores con el sueldo minimo de planta.
+    """
+    if emp is None:
+        return MIN_DAILY_SALARY
+    if group_for_employee_on_date(emp, work_date) == GROUP_PROBATION:
+        try:
+            alt = float(emp["promotion_from_daily"] or 0)
+        except (KeyError, IndexError, TypeError):
+            alt = 0.0
+        if alt:
+            return alt
+    try:
+        return float(emp["daily_salary"] or 0)
+    except (KeyError, IndexError, TypeError):
+        return 0.0
 
 
 def festive_bonus_for_row(conn, eid, absence, entry, exit_t):
@@ -559,12 +680,37 @@ def employee_entry(emp):
     return t if to_minutes(t) is not None else DEFAULT_ENTRY_TIME
 
 
+def employee_meal_minutes(emp):
+    """Tiempo de comida individual configurado en la ficha (0 a 240 min)."""
+    try:
+        value = emp["meal_minutes"]
+    except (KeyError, IndexError, TypeError):
+        value = None
+    if value in (None, ""):
+        return 60
+    try:
+        value = int(round(float(value)))
+    except (TypeError, ValueError):
+        return 60
+    return max(0, min(240, value))
+
+
+def employee_meal_hours(emp):
+    """Tiempo de comida individual en horas, como se guarda en attendance."""
+    return round(employee_meal_minutes(emp) / 60.0, 4)
+
+
 def auto_absence(absence, entry, scheduled, origin=None):
     """Retardo automatico: entra despues de los 15 min de gracia y no hay novedad.
 
     Un Retardo generado automaticamente se vuelve a evaluar al cambiar la entrada.
+    Una Falta injustificada automatica se quita cuando el administrador o el
+    superadministrador registra la hora de llegada: pasa a normal o a Retardo
+    segun corresponda y se recalculan los descuentos.
     """
     if origin == "Automática" and absence == "Retardo":
+        absence = "Ninguna"
+    if origin == "Automática" and absence == "Falta injustificada" and entry:
         absence = "Ninguna"
     if absence != "Ninguna" or not entry:
         return absence
@@ -601,10 +747,11 @@ def generate_unjustified_absences(conn, work_date, now):
             continue
         row = conn.execute("SELECT * FROM attendance WHERE employee_id=? AND work_date=?",
                            (emp["id"], work_date)).fetchone()
-        if row and (row["entry_time"] or row["exit_time"] or (row["absence_type"] or "Ninguna") != "Ninguna"):
+        if row and (row["entry_time"] or row["exit_time"] or row["origin"] == "Inicio de jornada"
+                    or (row["absence_type"] or "Ninguna") != "Ninguna"):
             continue
         obs = "Generada automáticamente: sin marcación ni novedad 3 h después de la entrada."
-        amount = attendance_fixed_discount("Falta injustificada")
+        amount = attendance_fixed_discount("Falta injustificada", emp, work_date)
         wh = employee_workday(emp)
         if row:
             conn.execute("""UPDATE attendance SET absence_type='Falta injustificada', discounts='No',
@@ -729,7 +876,7 @@ def time_field(value, default=DEFAULT_ENTRY_TIME):
 
 
 def attendance_money_effect(absence, entry, exit_t, meal, scheduled, daily_salary,
-                            workday_hours=None):
+                            workday_hours=None, fixed_amount=None):
     """Horas, dias y pesos que se descuentan segun el tipo de novedad."""
     wh = float(workday_hours or WORKDAY_HOURS)
     hourly = (float(daily_salary or 0) / wh) if wh else 0.0
@@ -744,7 +891,8 @@ def attendance_money_effect(absence, entry, exit_t, meal, scheduled, daily_salar
         hours = round(max(0.0, wh - worked), 4)
         return hours, round(hours / wh, 4), round(hours * hourly, 2)
     if absence == "Suspension":
-        return wh, 1.0, 85000.0
+        amount = fixed_amount if fixed_amount is not None else 85000.0
+        return wh, 1.0, round(float(amount), 2)
     return 0.0, 0.0, 0.0
 
 
@@ -1309,7 +1457,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/api/admin-users/") and path.endswith("/reset-password"):
                 self.reset_admin_password(int(path.split("/")[3]), body)
             elif path.startswith("/api/employees/") and "/access" in path:
-                self.employee_access_action(path)
+                self.employee_access_action(path, body)
             elif path == "/api/employees":
                 self.create_employee(body)
             elif path == "/api/employees/probation-promote":
@@ -1349,6 +1497,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.create_discount(body)
             else:
                 self.json_response({"error": "Not found"}, 404)
+        except ValueError as e:
+            self.json_response({"error": str(e)}, 400)
         except Exception as e:
             self.json_response({"error": str(e)}, 500)
 
@@ -1370,6 +1520,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.update_attendance(aid, body)
             else:
                 self.json_response({"error": "Not found"}, 404)
+        except ValueError as e:
+            self.json_response({"error": str(e)}, 400)
         except Exception as e:
             self.json_response({"error": str(e)}, 500)
 
@@ -1642,8 +1794,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         status = marcacion.marks_status(user["employee_id"])
         mark_type = body.get("mark_type") or status["next_type"]
+        if status.get("driver") and mark_type not in ("entrada", None):
+            self.json_response(
+                {"error": "Los conductores solo registran el inicio de la jornada."}, 400
+            )
+            return
         if not mark_type:
-            self.json_response({"error": "El empleado ya completó sus marcas de hoy."}, 400)
+            msg = ("El conductor ya registró su inicio de jornada de hoy."
+                   if status.get("driver") else "El empleado ya completó sus marcas de hoy.")
+            self.json_response({"error": msg}, 400)
             return
         try:
             mark = marcacion.register_mark(user["employee_id"], mark_type, "estacion")
@@ -1682,7 +1841,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         self.json_response(auth.employee_access_detail(eid))
 
-    def employee_access_action(self, path):
+    def employee_access_action(self, path, body=None):
+        body = body or {}
         parts = path.strip("/").split("/")
         try:
             eid = int(parts[2])
@@ -1703,6 +1863,10 @@ class Handler(BaseHTTPRequestHandler):
             elif action == "reset":
                 auth.reset_employee_pin(eid)
                 log_history("access", eid, "reset_pin", "PIN restablecido a 0000; sesiones cerradas")
+            elif action == "set-pin":
+                auth.set_employee_pin(eid, body.get("pin"))
+                log_history("access", eid, "set_pin",
+                            f"PIN personal asignado por administración para {emp['full_name']} (sin cambio obligatorio)")
             elif action == "unlock":
                 auth.unlock_employee(eid)
                 log_history("access", eid, "unlock", "Cuenta desbloqueada")
@@ -1853,6 +2017,12 @@ class Handler(BaseHTTPRequestHandler):
             date.fromisoformat(str(promo_date))
         if probation_info(position):
             promo_date = None
+        new_id_number = body.get("id_number", existing["id_number"])
+        try:
+            username_change = auth.validate_employee_username(conn, eid, new_id_number)
+        except ValueError:
+            conn.close()
+            raise
         conn.execute("""
             UPDATE employees SET code=?, full_name=?, position=?, pay_group=?, hire_date=?,
             daily_salary=?, workday_hours=?, rest_day=?, id_number=?, phone=?,
@@ -1868,7 +2038,7 @@ class Handler(BaseHTTPRequestHandler):
             body.get("hire_date", existing["hire_date"]),
             daily, hours,
             "Domingo",
-            body.get("id_number", existing["id_number"]),
+            new_id_number,
             body.get("phone", existing["phone"]),
             body.get("emergency_contact", existing["emergency_contact"]),
             body.get("emergency_phone", existing["emergency_phone"]),
@@ -1877,9 +2047,16 @@ class Handler(BaseHTTPRequestHandler):
             promo_date, entry_time, exit_time, work_days, meal_minutes, bonus_monthly,
             eps, pension_fund, now_iso(), eid
         ))
+        auth.apply_employee_username(conn, username_change)
         conn.commit()
         conn.close()
         log_history("employee", eid, "update", f"Datos de empleado actualizados{salary_note}")
+        if username_change:
+            log_history(
+                "employee", eid, "sync_username",
+                "Usuario de acceso actualizado: "
+                f"{username_change['old_username']} -> {username_change['username']}",
+            )
         self.json_response({"ok": True, "daily_salary": daily,
                             "transport_allowance": transport, "workday_hours": hours})
 
@@ -2208,54 +2385,98 @@ class Handler(BaseHTTPRequestHandler):
         records = body.get("records", [])
         conn = get_conn()
         actor = self.current_session()[1]
+        times_changed = False
         for rec in records:
+            eid_check = int(rec.get("employee_id"))
+            emp_check = conn.execute("SELECT position FROM employees WHERE id=?", (eid_check,)).fetchone()
+            if is_driver_employee(emp_check):
+                # El inicio de jornada del conductor no es una hora editable.
+                continue
             old = conn.execute("SELECT entry_time, exit_time FROM attendance WHERE employee_id=? AND work_date=?",
-                               (int(rec.get("employee_id")), work_date)).fetchone()
+                               (eid_check, work_date)).fetchone()
             old_entry = old["entry_time"] if old else None
             old_exit = old["exit_time"] if old else None
             if norm_time(rec.get("entry_time")) != norm_time(old_entry) or norm_time(rec.get("exit_time")) != norm_time(old_exit):
-                conn.close()
-                require_time_rights(actor)
+                times_changed = True
+        conn.close()
+        if times_changed:
+            require_time_rights(actor)
         conn = get_conn()
         saved = 0
         for rec in records:
             eid = int(rec.get("employee_id"))
             entry = rec.get("entry_time") or None
             exit_t = rec.get("exit_time") or None
-            meal = float(rec.get("meal_hours") or 0)
             absence = rec.get("absence_type") or "Ninguna"
             obs = rec.get("observation") or ""
             attachment_path = rec.get("attachment_path") or None
             emp_row = conn.execute(
                 "SELECT * FROM employees WHERE id=?", (eid,)
             ).fetchone()
+            # Si la fila no trae tiempo de comida, se usa el individual de la ficha.
+            if rec.get("meal_hours") in (None, ""):
+                meal = employee_meal_hours(emp_row)
+            else:
+                meal = float(rec.get("meal_hours") or 0)
             wh = employee_workday(emp_row) if emp_row else WORKDAY_HOURS
-            worked = calc_worked(entry, exit_t, meal)
-            non_worked = round(max(0.0, wh - worked), 4) if (entry or exit_t or absence != "Ninguna") else 0.0
             scheduled = rec.get("scheduled_entry") or (employee_entry(emp_row) if emp_row else DEFAULT_ENTRY_TIME)
-            existing = conn.execute("SELECT id, origin FROM attendance WHERE employee_id=? AND work_date=?",
+            existing = conn.execute("SELECT id, origin, absence_type FROM attendance WHERE employee_id=? AND work_date=?",
                                     (eid, work_date)).fetchone()
-            origin = existing["origin"] if existing else None
-            sent_absence = absence
-            absence = auto_absence(absence, entry, scheduled, origin)
-            origin = "Automática" if absence == "Retardo" and (sent_absence == "Ninguna" or origin == "Automática") else None
-            has_data = bool(entry or exit_t or obs or absence != "Ninguna" or attachment_path or scheduled)
-            if not has_data:
-                continue
-            daily = float(emp_row["daily_salary"] or 0) if emp_row else 0.0
+            driver = is_driver_employee(emp_row)
+            if driver:
+                # Conductores: solo interesa si iniciaron la jornada; sin horas.
+                if "start_only" in rec:
+                    start_only = bool(rec.get("start_only"))
+                else:
+                    start_only = bool(entry or exit_t or (existing and existing["origin"] == "Inicio de jornada"))
+                # Una falta injustificada automatica se reemplaza cuando el
+                # conductor marca el inicio; otras novedades de dia completo
+                # (permiso, sancion, vacaciones...) tienen prioridad sobre el inicio.
+                auto_clear = bool(
+                    start_only and existing
+                    and existing["absence_type"] == "Falta injustificada"
+                    and existing["origin"] == "Automática"
+                    and absence == "Falta injustificada"
+                )
+                if absence in FULL_DAY_ABSENCE_TYPES and not auto_clear:
+                    start_only = False
+                if auto_clear:
+                    absence = "Ninguna"
+                entry = None
+                exit_t = None
+                worked = 0.0
+                non_worked = 0.0
+                origin = "Inicio de jornada" if start_only else None
+                has_data = bool(start_only or obs or absence != "Ninguna" or attachment_path)
+                if not has_data and not existing:
+                    continue
+            else:
+                origin = existing["origin"] if existing else None
+                worked = calc_worked(entry, exit_t, meal)
+                non_worked = round(max(0.0, wh - worked), 4) if (entry or exit_t or absence != "Ninguna") else 0.0
+                sent_absence = absence
+                absence = auto_absence(absence, entry, scheduled, origin)
+                origin = "Automática" if absence == "Retardo" and (sent_absence == "Ninguna" or origin == "Automática") else None
+                has_data = bool(entry or exit_t or obs or absence != "Ninguna" or attachment_path or scheduled)
+                if not has_data:
+                    continue
+            daily = float(employee_hourly_daily(emp_row, work_date) or 0) if emp_row else 0.0
+            fixed_amount = employee_daily_package(emp_row, work_date) if emp_row else PLANT_DAILY_TOTAL
             disc = absence_discounts(absence)
             if disc == "Si":
                 discounted_hours, discounted_days, discounted_amount = attendance_money_effect(
-                    absence, entry, exit_t, meal, scheduled, daily, wh
+                    absence, entry, exit_t, meal, scheduled, daily, wh, fixed_amount=fixed_amount
                 )
             else:
                 discounted_hours = 0.0
                 discounted_days = 0.0
                 discounted_amount = 0.0
-            # Sanciones/no remunerados: $85.000 por dia guardado; el dia extra por bloque
-            # se suma al generar el resumen.
-            discounted_amount = attendance_fixed_discount(absence) or discounted_amount
-            festive_bonus = festive_bonus_for_row(conn, eid, absence, entry, exit_t)
+            # Sanciones/no remunerados: valor del dia segun el grupo del empleado;
+            # el dia extra por bloque se suma al generar el resumen.
+            discounted_amount = attendance_fixed_discount(absence, emp_row, work_date) or discounted_amount
+            festive_bonus = festive_bonus_for_row(
+                conn, eid, absence, entry or (origin == "Inicio de jornada"), exit_t
+            )
             existing = conn.execute("SELECT id FROM attendance WHERE employee_id=? AND work_date=?", (eid, work_date)).fetchone()
             if existing:
                 conn.execute("""
@@ -2285,9 +2506,14 @@ class Handler(BaseHTTPRequestHandler):
         if not existing:
             conn.close()
             raise ValueError("Registro no encontrado")
+        eid = existing["employee_id"]
+        emp_row = conn.execute("SELECT * FROM employees WHERE id=?", (eid,)).fetchone()
+        driver = is_driver_employee(emp_row)
         entry = body.get("entry_time", existing["entry_time"])
         exit_t = body.get("exit_time", existing["exit_time"])
-        if norm_time(entry) != norm_time(existing["entry_time"]) or norm_time(exit_t) != norm_time(existing["exit_time"]):
+        if (not driver and
+                (norm_time(entry) != norm_time(existing["entry_time"])
+                 or norm_time(exit_t) != norm_time(existing["exit_time"]))):
             conn.close()
             require_time_rights(self.current_session()[1])
             conn = get_conn()
@@ -2300,21 +2526,42 @@ class Handler(BaseHTTPRequestHandler):
         if not work_date:
             raise ValueError("Fecha requerida")
         date.fromisoformat(str(work_date))
-        eid = existing["employee_id"]
-        emp_row = conn.execute("SELECT * FROM employees WHERE id=?", (eid,)).fetchone()
         wh = employee_workday(emp_row) if emp_row else WORKDAY_HOURS
-        daily = float(emp_row["daily_salary"] or 0) if emp_row else 0.0
+        daily = float(employee_hourly_daily(emp_row, work_date) or 0) if emp_row else 0.0
         if not scheduled:
             scheduled = employee_entry(emp_row) if emp_row else DEFAULT_ENTRY_TIME
-        sent_absence = absence
-        absence = auto_absence(absence, entry, scheduled, existing["origin"])
-        origin = "Automática" if absence == "Retardo" and (sent_absence == "Ninguna" or existing["origin"] == "Automática") else None
-        worked = calc_worked(entry, exit_t, meal)
-        non_worked = round(max(0.0, wh - worked), 4)
+        if driver:
+            # Los conductores solo tienen inicio de jornada: sin horas.
+            if "start_only" in body:
+                started = bool(body.get("start_only"))
+            else:
+                started = bool(existing["origin"] == "Inicio de jornada"
+                               or existing["entry_time"] or existing["exit_time"])
+            auto_clear = bool(
+                started and existing["absence_type"] == "Falta injustificada"
+                and existing["origin"] == "Automática"
+                and absence == "Falta injustificada"
+            )
+            if absence in FULL_DAY_ABSENCE_TYPES and not auto_clear:
+                started = False
+            if auto_clear:
+                absence = "Ninguna"
+            entry = None
+            exit_t = None
+            worked = 0.0
+            non_worked = 0.0
+            origin = "Inicio de jornada" if started else None
+        else:
+            sent_absence = absence
+            absence = auto_absence(absence, entry, scheduled, existing["origin"])
+            origin = "Automática" if absence == "Retardo" and (sent_absence == "Ninguna" or existing["origin"] == "Automática") else None
+            worked = calc_worked(entry, exit_t, meal)
+            non_worked = round(max(0.0, wh - worked), 4)
         disc = absence_discounts(absence)
+        fixed_amount = employee_daily_package(emp_row, work_date) if emp_row else PLANT_DAILY_TOTAL
         if disc == "Si":
             discounted_hours, discounted_days, discounted_amount = attendance_money_effect(
-                absence, entry, exit_t, meal, scheduled, daily, wh
+                absence, entry, exit_t, meal, scheduled, daily, wh, fixed_amount=fixed_amount
             )
         else:
             discounted_hours = 0.0
@@ -2323,7 +2570,8 @@ class Handler(BaseHTTPRequestHandler):
         # En retardos/salidas anticipadas el usuario puede escribir manualmente
         # las horas a descontar (por tolerancia o autorización).
         manual_hours = body.get("discount_hours")
-        if absence in ("Retardo", "Salida anticipada") and manual_hours not in (None, ""):
+        if (not driver and absence in ("Retardo", "Salida anticipada")
+                and manual_hours not in (None, "")):
             try:
                 dh = float(manual_hours)
             except (TypeError, ValueError):
@@ -2332,8 +2580,10 @@ class Handler(BaseHTTPRequestHandler):
             discounted_hours = round(dh, 4)
             discounted_days = round(dh / wh, 4) if wh else 0.0
             discounted_amount = round(dh * (daily / wh), 2) if wh else 0.0
-        discounted_amount = attendance_fixed_discount(absence) or discounted_amount
-        festive_bonus = festive_bonus_for_row(conn, eid, absence, entry, exit_t)
+        discounted_amount = attendance_fixed_discount(absence, emp_row, work_date) or discounted_amount
+        festive_bonus = festive_bonus_for_row(
+            conn, eid, absence, entry or (origin == "Inicio de jornada"), exit_t
+        )
         old_date = existing["work_date"]
         conn.execute("""
             UPDATE attendance SET work_date=?, entry_time=?, exit_time=?, meal_hours=?, workday_hours=?, worked_hours=?,
@@ -2407,8 +2657,6 @@ class Handler(BaseHTTPRequestHandler):
     # ---- permissions range ----
     def save_permission_range(self, body):
         eid = int(body.get("employee_id"))
-        start = body.get("start_date")
-        end = body.get("end_date")
         absence = body.get("absence_type") or "Permiso no remunerado"
         attachment = body.get("attachment_path")
         notes = body.get("notes") or ""
@@ -2423,44 +2671,90 @@ class Handler(BaseHTTPRequestHandler):
         timed = absence in ("Retardo", "Salida anticipada")
         if not timed:
             discount_hours = 0.0
-        if not start or not end:
-            raise ValueError("Fechas requeridas")
-        d0 = date.fromisoformat(start)
-        d1 = date.fromisoformat(end)
-        if d1 < d0:
-            raise ValueError("Fecha fin anterior a inicio")
+        # Dias elegidos en el calendario (pueden ser no consecutivos) o rango.
+        raw_dates = body.get("dates")
+        if raw_dates:
+            if not isinstance(raw_dates, (list, tuple)):
+                raise ValueError("Los dias seleccionados no son validos")
+            requested = []
+            for value in raw_dates:
+                ds = str(value or "").strip()
+                if not ds:
+                    continue
+                date.fromisoformat(ds)
+                requested.append(ds)
+            requested = sorted(set(requested))
+            if not requested:
+                raise ValueError("Selecciona al menos un dia")
+        else:
+            start = body.get("start_date")
+            end = body.get("end_date")
+            if not start or not end:
+                raise ValueError("Fechas requeridas")
+            d0 = date.fromisoformat(start)
+            d1 = date.fromisoformat(end)
+            if d1 < d0:
+                raise ValueError("Fecha fin anterior a inicio")
+            requested = []
+            cur = d0
+            while cur <= d1:
+                requested.append(cur.isoformat())
+                cur = cur + timedelta(days=1)
         conn = get_conn()
-        emp = conn.execute(
-            "SELECT daily_salary, workday_hours FROM employees WHERE id=?", (eid,)
-        ).fetchone()
-        daily = float(emp["daily_salary"] or 0) if emp else 0.0
-        wh = employee_workday(emp) if emp else WORKDAY_HOURS
+        emp = conn.execute("SELECT * FROM employees WHERE id=?", (eid,)).fetchone()
+        if not emp:
+            conn.close()
+            raise ValueError("Empleado no encontrado")
+        wh = employee_workday(emp)
         discount_hours = min(discount_hours, wh)
-        hourly = (daily / wh) if wh else 0.0
         disc_hours = round(discount_hours, 4)
         disc_days = round(discount_hours / wh, 4) if wh else 0.0
-        disc_amount = round(discount_hours * hourly, 2)
+        day_disc_hours = disc_hours if timed else 0.0
+        day_disc_days = disc_days if timed else 0.0
         saved = 0
-        cur = d0
-        while cur <= d1:
-            ds = cur.isoformat()
-            amt = attendance_fixed_discount(absence)
-            has_effect = "Si" if (amt > 0 or disc_amount > 0 or absence_discounts(absence) == "Si") else "No"
-            existing = conn.execute("SELECT id FROM attendance WHERE employee_id=? AND work_date=?", (eid, ds)).fetchone()
+        saved_dates = []
+        saved_amounts = {}
+        skipped = []
+        for ds in requested:
+            if emp["hire_date"] and ds < str(emp["hire_date"]):
+                skipped.append(ds)
+                continue
+            # Un permiso o sancion no se descuenta en dia de descanso.
+            if not is_working_day(emp, ds):
+                skipped.append(ds)
+                continue
+            if timed and wh:
+                day_daily = employee_hourly_daily(emp, ds)
+                day_disc_amount = round(disc_hours * (day_daily / wh), 2)
+            else:
+                day_disc_amount = 0.0
+            amt = attendance_fixed_discount(absence, emp, ds)
+            has_effect = "Si" if (amt > 0 or day_disc_amount > 0 or absence_discounts(absence) == "Si") else "No"
+            saved_amount = amt or day_disc_amount
+            existing = conn.execute("SELECT id, origin FROM attendance WHERE employee_id=? AND work_date=?", (eid, ds)).fetchone()
             if existing:
-                conn.execute("""UPDATE attendance SET absence_type=?, discounts=?, discounted_hours=?,
+                # Si la novedad reemplaza una falta/retardo automatico, se quita
+                # la marca de automatico. En conductores, una novedad de dia
+                # completo reemplaza el inicio de jornada.
+                extra_sql = ""
+                if is_driver_employee(emp) and absence in FULL_DAY_ABSENCE_TYPES:
+                    extra_sql = (", entry_time=NULL, exit_time=NULL, worked_hours=0,"
+                                 " non_worked_hours=0, origin=NULL")
+                elif existing["origin"] == "Automática":
+                    extra_sql = ", origin=NULL"
+                conn.execute(f"""UPDATE attendance SET absence_type=?, discounts=?, discounted_hours=?,
                     discounted_days=?, discounted_amount=?,
                     festive_bonus=0, attachment_path=?, observation=?,
-                    scheduled_entry=COALESCE(?, scheduled_entry), updated_at=? WHERE id=?""",
-                             (absence, has_effect, disc_hours, disc_days, amt or disc_amount,
+                    scheduled_entry=COALESCE(?, scheduled_entry){extra_sql}, updated_at=? WHERE id=?""",
+                             (absence, has_effect, day_disc_hours, day_disc_days, saved_amount,
                               attachment, notes, expected, now_iso(), existing["id"]))
             else:
                 conn.execute("""INSERT INTO attendance (employee_id, work_date, absence_type, discounts,
                     discounted_hours, discounted_days, discounted_amount, festive_bonus, attachment_path,
                     observation, scheduled_entry, created_at, updated_at)
                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                             (eid, ds, absence, has_effect, disc_hours, disc_days,
-                              amt or disc_amount, 0.0, attachment, notes,
+                             (eid, ds, absence, has_effect, day_disc_hours, day_disc_days,
+                              saved_amount, 0.0, attachment, notes,
                               expected, now_iso(), now_iso()))
             # Si ya se registró la llegada, se recalcula con la entrada programada.
             if expected:
@@ -2477,14 +2771,25 @@ class Handler(BaseHTTPRequestHandler):
                                  (expected, mins, st, 1 if st == "cumple" else 0,
                                   notes, now_iso(), arr["id"]))
             saved += 1
-            cur = cur + timedelta(days=1)
+            saved_dates.append(ds)
+            saved_amounts[ds] = saved_amount
         conn.commit()
         conn.close()
         extra = f" con entrada programada {expected}" if expected else ""
         if timed and disc_hours > 0:
-            extra += f"; {disc_hours:g} h descontadas (${disc_amount:,.2f})"
-        log_history("permission", eid, "range", f"Permiso {absence} del {start} al {end} ({saved} dias){extra}")
-        self.json_response({"ok": True, "saved": saved})
+            extra += f"; {disc_hours:g} h descontadas"
+        # Una entrada de historial por cada dia guardado: si son 30 dias o 30
+        # permisos del mismo dia, el historial muestra todos.
+        for ds in saved_dates:
+            day_extra = extra
+            if saved_amounts.get(ds):
+                label = "descuento por horas" if timed else "descuento del dia"
+                day_extra += f"; {label} (${saved_amounts[ds]:,.2f})"
+            log_history("permission", eid, "day", f"Permiso {absence} {ds}{day_extra}")
+        if skipped:
+            log_history("permission", eid, "skipped",
+                        f"Permiso {absence}: {len(skipped)} dia(s) no laboral(es) omitido(s): {', '.join(skipped)}")
+        self.json_response({"ok": True, "saved": saved, "skipped": skipped, "dates": saved_dates})
 
     # ---- upload ----
     def upload_file(self, body):
@@ -2524,16 +2829,35 @@ class Handler(BaseHTTPRequestHandler):
             last = calendar.monthrange(int(y), int(m))[1]
             start = f"{month}-01"; end = f"{month}-{last:02d}"
         conn = get_conn()
-        rows = conn.execute("""SELECT id FROM attendance WHERE work_date BETWEEN ? AND ?
-            AND absence_type=? AND (attachment_path IS NULL OR attachment_path='')""",
+        rows = conn.execute("""SELECT e.*, a.id AS attendance_id, a.work_date
+            FROM attendance a JOIN employees e ON e.id = a.employee_id
+            WHERE a.work_date BETWEEN ? AND ?
+            AND a.absence_type=? AND (a.attachment_path IS NULL OR a.attachment_path='')""",
             (start, end, NEW_ABSENCE_NAME)).fetchall()
         count = 0
+        reclassified_dates = []
         for r in rows:
-            conn.execute("""UPDATE attendance SET absence_type='Permiso no remunerado', discounts='Si',
-                discounted_amount=85000, updated_at=? WHERE id=?""", (now_iso(), r["id"]))
+            if not is_working_day(r, r["work_date"]):
+                continue
+            amount = employee_daily_package(r, r["work_date"])
+            if is_driver_employee(r):
+                # En conductores el permiso no remunerado reemplaza el inicio.
+                conn.execute("""UPDATE attendance SET absence_type='Permiso no remunerado', discounts='Si',
+                    discounted_amount=?, entry_time=NULL, exit_time=NULL, worked_hours=0,
+                    non_worked_hours=0, origin=NULL, updated_at=? WHERE id=?""",
+                    (amount, now_iso(), r["attendance_id"]))
+            else:
+                conn.execute("""UPDATE attendance SET absence_type='Permiso no remunerado', discounts='Si',
+                    discounted_amount=?, origin=CASE WHEN origin='Automática' THEN NULL ELSE origin END,
+                    updated_at=? WHERE id=?""",
+                    (amount, now_iso(), r["attendance_id"]))
             count += 1
+            reclassified_dates.append((r["attendance_id"], r["work_date"], r["full_name"], amount))
         conn.commit()
         conn.close()
+        for _aid, wd, name, amount in reclassified_dates:
+            log_history("permission", None, "close",
+                        f"{wd} | {name}: Remunerado sin soporte -> Permiso no remunerado (${amount:,.2f})")
         log_history("period", None, "close", f"Cierre {period} {month}: {count} novedades {NEW_ABSENCE_NAME} sin soporte reclasificadas")
         self.json_response({"ok": True, "reclassified": count})
 
@@ -3263,11 +3587,16 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
 
         for a in atts:
             worked = float(a["worked_hours"] or 0)
-            has_times = bool(a["entry_time"] or a["exit_time"])
+            # Los conductores no tienen horas: su inicio de jornada cuenta como dia trabajado,
+            # salvo que la fila tenga una novedad de dia completo (permiso, sancion, etc.).
+            has_clock_times = bool(a["entry_time"] or a["exit_time"])
+            driver_started = a["origin"] == "Inicio de jornada"
+            has_times = bool(has_clock_times or driver_started)
             atype = a["absence_type"] or "Ninguna"
             disc_hours = float(a["discounted_hours"] or 0)
             disc_days = float(a["discounted_days"] or 0)
-            if worked > 0 or has_times:
+            if (worked > 0 or has_clock_times
+                    or (driver_started and atype not in FULL_DAY_ABSENCE_TYPES)):
                 days_worked += 1
             worked_hours += worked
             discounted_hours += disc_hours
@@ -3298,12 +3627,14 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             elif atype == "Incapacidad":
                 incapacity_days += 1
             elif atype == "Permiso no remunerado":
-                if worked == 0 and not has_times:
+                # Sin horas de reloj es dia completo, aunque el conductor haya
+                # marcado inicio de jornada (la novedad tiene prioridad).
+                if worked == 0 and not has_clock_times:
                     unpaid_leave_days += 1
                 else:
                     unpaid_leave_hours += disc_hours
             elif atype in SANCTION_TYPES:
-                if worked == 0 and not has_times:
+                if worked == 0 and not has_clock_times:
                     if atype == "Falta injustificada":
                         unjustified_days += 1
                 else:
@@ -3437,7 +3768,7 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             "remunerado": "Se paga solo el minimo; descuento $26.636,50/dia (auxilio + bono).",
             "vacaciones": "Minimo $58.363,50/dia, sin auxilio ni bono.",
             "incapacidad": "2/3 del salario con piso minimo, sin auxilio ni bono.",
-            "sancion": "$85.000 por dia mas 1 dia adicional por bloque/sancion.",
+            "sancion": "Se descuenta el dia completo segun el grupo del empleado mas 1 dia adicional por bloque/sancion.",
             "bono": "No prestacional: no suma para IBC, salud ni pension.",
         },
         "rows": rows, "totals": totals,
@@ -3455,11 +3786,12 @@ def build_novelties(month, period, include_none=False, employee_id=None):
     if not requires:
         requires = {name: True for name in DOCUMENT_REQUIRED_TYPES}
     att_sql = """SELECT a.*, e.full_name, e.code, e.position, e.status, e.pay_group,
-        e.daily_salary, e.workday_hours, e.promotion_date
+        e.daily_salary, e.workday_hours, e.promotion_date, e.promotion_from_daily, e.bonus_monthly
         FROM attendance a JOIN employees e ON e.id=a.employee_id
         WHERE a.work_date BETWEEN ? AND ?"""
     att_params = [start, end]
     emp_sql = ("SELECT id, code, full_name, position, status, pay_group, daily_salary, "
+               "workday_hours, promotion_date, promotion_from_daily, bonus_monthly, "
                "termination_date, termination_reason FROM employees")
     emp_params = []
     if employee_id:
@@ -3493,22 +3825,28 @@ def build_novelties(month, period, include_none=False, employee_id=None):
         atype = a["absence_type"] or "Ninguna"
         disc_hours = float(a["discounted_hours"] or 0)
         disc_days = float(a["discounted_days"] or 0)
-        daily = round(float(a["daily_salary"] or 0), 2)
+        daily = round(employee_hourly_daily(a, a["work_date"]), 2)
         wh = employee_workday(a)
-        if grp == GROUP_PROBATION:
-            return 0.0
-        no_time = float(a["worked_hours"] or 0) == 0 and not (a["entry_time"] or a["exit_time"])
+        # Los conductores no tienen horas: su inicio de jornada cuenta como asistencia
+        # solo si no hay una novedad de dia completo; estas se descuentan completas.
+        no_time = (float(a["worked_hours"] or 0) == 0
+                   and not (a["entry_time"] or a["exit_time"]))
+        pkg = employee_daily_package(a, a["work_date"])
+        hourly = daily / wh if wh else 0.0
         if atype in SANCTION_TYPES:
             if not no_time:
-                return round(disc_hours * (daily / wh if wh else 0) + disc_days * PLANT_DAILY_TOTAL, 2)
-            return PLANT_DAILY_TOTAL
+                return round(disc_hours * hourly + disc_days * pkg, 2)
+            return round(pkg, 2)
         if atype == "Permiso no remunerado":
-            return PLANT_DAILY_TOTAL if no_time else round(disc_hours * (daily / wh if wh else 0), 2)
+            return round(pkg, 2) if no_time else round(disc_hours * hourly, 2)
         if atype == NEW_ABSENCE_NAME or atype in MINIMUM_ONLY_TYPES:
+            if grp == GROUP_PROBATION:
+                return 0.0
             day_disc = max(disc_days, 1.0 if no_time else 0.0)
-            return round(day_disc * (TRANSPORT_DAILY + BONUS_DAILY), 2)
+            bonus_daily = round(emp_bonus_monthly(a) / 30.0, 2)
+            return round(day_disc * (TRANSPORT_DAILY + bonus_daily), 2)
         if atype in ("Retardo", "Salida anticipada"):
-            return round(disc_hours * (daily / wh if wh else 0), 2)
+            return round(disc_hours * hourly, 2)
         return round(float(a["discounted_amount"] or 0), 2)
 
     for a in att_rows:
@@ -3608,6 +3946,7 @@ def build_novelties(month, period, include_none=False, employee_id=None):
     details.sort(key=lambda r: (r.get("date") or "", r.get("full_name") or "", r.get("type") or ""))
 
     by_employee = []
+    emp_by_id = {e["id"]: e for e in emp_rows}
     for e in emp_rows:
         s = emp_stats.get(e["id"])
         if not s or (s["novelties"] == 0 and e["status"] != "Activo"):
@@ -3624,7 +3963,13 @@ def build_novelties(month, period, include_none=False, employee_id=None):
         s["suspension_days_registered"] = len(dates)
         s["sanction_extra_days"] = blocks
         s["suspension_extra_days"] = blocks
-        s["sanction_money"] = round(len(dates) * PLANT_DAILY_TOTAL + blocks * PLANT_DAILY_TOTAL, 2)
+        emp_full = emp_by_id.get(e["id"]) or e
+        sanction_money = sum(employee_daily_package(emp_full, ds) for ds in dates)
+        if blocks:
+            sanction_money += blocks * employee_daily_package(
+                emp_full, dates[-1] if dates else None
+            )
+        s["sanction_money"] = round(sanction_money, 2)
         s["suspension_days_total"] = len(dates) + blocks
         s["validation"] = ("Falta anexo" if s["missing_document"] else
                            "Con novedades" if s["novelties"] else "Sin novedad")

@@ -94,22 +94,28 @@
     $("#empName").textContent = state.user ? state.user.display_name : "Empleado";
     $("#todayLabel").textContent = "Hoy: " + (status.work_date || "");
     const allowed = status.allowed_next || [];
+    const allowedLabels = status.allowed_labels || [];
     const labels = {
       entrada: "Entrada", salida_almuerzo: "Salida a almuerzo",
       regreso_almuerzo: "Regreso de almuerzo", salida_final: "Salida final"
     };
+    const labelFor = (t, i) => allowedLabels[i] || (status.driver && t === "entrada" ? "Inicio de jornada" : labels[t] || t);
     const buttons = $("#markButtons");
     const hint = $("#nextHint");
     const markBtn = $("#btnMark");
     if (!allowed.length) {
       state.selectedMark = null;
       buttons.innerHTML = "";
-      hint.textContent = "Ya registraste todas tus marcas de hoy.";
+      hint.textContent = status.driver
+        ? "Ya registraste tu inicio de jornada de hoy."
+        : "Ya registraste todas tus marcas de hoy.";
       markBtn.disabled = true;
     } else {
       if (!state.selectedMark || !allowed.includes(state.selectedMark)) state.selectedMark = allowed[0];
-      hint.textContent = "Siguiente marca: " + allowed.map(t => labels[t] || t).join(" o ");
-      buttons.innerHTML = allowed.map(t => `<button type="button" class="p-mark${t === state.selectedMark ? " selected" : ""}" data-mark="${esc(t)}">${esc(labels[t] || t)}</button>`).join("");
+      hint.textContent = (status.driver ? "Marca de hoy: " : "Siguiente marca: ")
+        + allowed.map((t, i) => labelFor(t, i)).join(" o ");
+      buttons.innerHTML = allowed.map((t, i) =>
+        `<button type="button" class="p-mark${t === state.selectedMark ? " selected" : ""}" data-mark="${esc(t)}">${esc(labelFor(t, i))}</button>`).join("");
       markBtn.disabled = !state.selectedMark;
     }
     renderMarksList();

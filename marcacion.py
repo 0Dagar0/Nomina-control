@@ -421,9 +421,33 @@ def marks_for_day(employee_id, work_date):
     return [_mark_dict(r) for r in rows]
 
 
-def allowed_next_types(marks):
-    """Tipos de marca permitidos según las marcas que ya existen hoy."""
+def _position_is_driver(position):
+    """True para cargos de conductor (sin importar mayusculas ni tildes)."""
+    text = (position or "").lower()
+    for a, b in (("á", "a"), ("é", "e"), ("í", "i"), ("ó", "o"), ("ú", "u")):
+        text = text.replace(a, b)
+    return "conductor" in text
+
+
+def _employee_is_driver(employee_id):
+    """True si la ficha del empleado tiene cargo de conductor (planta o prueba)."""
+    conn = _conn()
+    row = conn.execute("SELECT position FROM employees WHERE id=?", (employee_id,)).fetchone()
+    conn.close()
+    if not row:
+        return False
+    return _position_is_driver(row["position"])
+
+
+def allowed_next_types(marks, driver=False):
+    """Tipos de marca permitidos según las marcas que ya existen hoy.
+
+    Los conductores solo registran una vez el inicio de la jornada; no tienen
+    salida ni almuerzo.
+    """
     done = {m["mark_type"] for m in marks}
+    if driver:
+        return [] if "entrada" in done else ["entrada"]
     if "salida_final" in done:
         return []
     if "entrada" not in done:
@@ -436,21 +460,29 @@ def allowed_next_types(marks):
     return ["salida_final"]
 
 
+def _mark_label(mark_type, driver=False):
+    if driver and mark_type == "entrada":
+        return "Inicio de jornada"
+    return MARK_LABELS.get(mark_type, mark_type)
+
+
 def marks_status(employee_id, work_date=None):
     """Estado de las marcas del día para el portal y la estación."""
     work_date = work_date or datetime.now().strftime("%Y-%m-%d")
     marks = marks_for_day(employee_id, work_date)
-    allowed = allowed_next_types(marks)
+    driver = _employee_is_driver(employee_id)
+    allowed = allowed_next_types(marks, driver=driver)
     for mark in marks:
-        mark["label"] = MARK_LABELS.get(mark["mark_type"], mark["mark_type"])
+        mark["label"] = _mark_label(mark["mark_type"], driver)
         mark["source_label"] = SOURCE_LABELS.get(mark["source"], mark["source"])
     return {
         "work_date": work_date,
         "marks": marks,
         "allowed_next": allowed,
-        "allowed_labels": [MARK_LABELS[t] for t in allowed],
+        "allowed_labels": [_mark_label(t, driver) for t in allowed],
         "next_type": allowed[0] if allowed else None,
         "finished": not allowed,
+        "driver": driver,
     }
 
 
@@ -474,11 +506,16 @@ def register_mark(employee_id, mark_type, source, latitude=None, longitude=None,
         (employee_id, work_date),
     ).fetchall()
     marks = [_mark_dict(r) for r in rows]
-    allowed = allowed_next_types(marks)
+    driver = _employee_is_driver(employee_id)
+    allowed = allowed_next_types(marks, driver=driver)
     if mark_type not in allowed:
         conn.rollback()
         conn.close()
         done = {m["mark_type"] for m in marks}
+        if driver:
+            if "entrada" in done:
+                raise ValueError("Ya registraste tu inicio de jornada de hoy.")
+            raise ValueError("Los conductores solo registran el inicio de la jornada.")
         if "salida_final" in done:
             raise ValueError("Ya registraste tu salida final de hoy.")
         if not marks:
@@ -503,7 +540,7 @@ def register_mark(employee_id, mark_type, source, latitude=None, longitude=None,
     row = conn.execute("SELECT * FROM attendance_marks WHERE id=?", (cur.lastrowid,)).fetchone()
     conn.close()
     result = _mark_dict(row)
-    result["label"] = MARK_LABELS.get(mark_type, mark_type)
+    result["label"] = _mark_label(mark_type, driver)
     result["source_label"] = SOURCE_LABELS.get(source, source)
     return result
 
@@ -512,7 +549,7 @@ def list_marks_for_date(work_date):
     """Todas las marcas de un día con el nombre del empleado (para el admin)."""
     conn = _conn()
     rows = conn.execute(
-        """SELECT m.*, e.full_name, e.code
+        """SELECT m.*, e.full_name, e.code, e.position
            FROM attendance_marks m JOIN employees e ON e.id=m.employee_id
            WHERE m.work_date=?
            ORDER BY m.marked_at, e.full_name""",
@@ -522,7 +559,9 @@ def list_marks_for_date(work_date):
     result = []
     for r in rows:
         d = dict(r)
-        d["label"] = MARK_LABELS.get(d["mark_type"], d["mark_type"])
+        position = d.pop("position", "")
+        driver = _position_is_driver(position)
+        d["label"] = _mark_label(d["mark_type"], driver)
         d["source_label"] = SOURCE_LABELS.get(d["source"], d["source"])
         result.append(d)
     return result
@@ -536,7 +575,7 @@ def list_alerts(limit=50):
         limit = 50
     conn = _conn()
     rows = conn.execute(
-        """SELECT m.*, e.full_name, e.code
+        """SELECT m.*, e.full_name, e.code, e.position
            FROM attendance_marks m JOIN employees e ON e.id=m.employee_id
            WHERE m.alert IS NOT NULL AND TRIM(m.alert) <> ''
            ORDER BY m.marked_at DESC, m.id DESC
@@ -547,7 +586,8 @@ def list_alerts(limit=50):
     result = []
     for r in rows:
         d = dict(r)
-        d["label"] = MARK_LABELS.get(d["mark_type"], d["mark_type"])
+        position = d.pop("position", "")
+        d["label"] = _mark_label(d["mark_type"], _position_is_driver(position))
         d["source_label"] = SOURCE_LABELS.get(d["source"], d["source"])
         result.append(d)
     return result

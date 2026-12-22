@@ -106,20 +106,22 @@
       <h2>Manual rápido</h2>
       <ol>
         <li><b>Empleados:</b> elige el cargo y la jornada (8 o 12 horas); el sueldo y el auxilio se asignan solos. Hay dos grupos: <b>planta</b> y <b>periodo de prueba</b>. El pase a planta es manual, desde la pestaña <b>Nómina - Periodo de prueba</b>, con fecha efectiva editable.</li>
-        <li><b>Asistencia y llegada:</b> elige la fecha, escribe entrada/salida y el tipo de ausencia. El sistema calcula horas, descuentos y puntualidad en la misma tabla. Si se trabaja un domingo/festivo, marca <b>Descanso / Festivo</b> con entrada y salida: planta recibe $52.527 adicionales y prueba recibe un día más según su cargo.</li>
-        <li><b>Descuentos de nómina:</b> el día de planta vale <b>$85.000</b> = sueldo $58.363,50 + auxilio $8.303,17 + bono $18.333,33. Remunerado y falta justificada se unifican: se paga solo el mínimo ($58.363,50), sin auxilio ni bono. Días no pagados/sanciones descuentan $85.000 del bruto y el neto también baja los aportes de la quincena.</li>
-        <li><b>Permisos (rango de fechas):</b> registra permisos de varios días, adjunta foto o PDF y consulta la tabla de reglas de descuento. En <b>Novedades registradas</b> puedes editar el tipo, las horas, la observación o subir el soporte que faltaba.</li>
+        <li><b>Asistencia y llegada:</b> elige la fecha, escribe entrada/salida y el tipo de ausencia. El sistema calcula horas, descuentos y puntualidad en la misma tabla. Los <b>conductores</b> solo registran <b>Inicio de jornada</b> (una vez al día, sin horas ni almuerzo). Si se trabaja un domingo/festivo, marca <b>Descanso / Festivo</b> con entrada y salida: planta recibe $52.527 adicionales y prueba recibe un día más según su cargo.</li>
+        <li><b>Descuentos de nómina:</b> el día de planta vale <b>$85.000</b> con bono ($58.363,50 + $8.303,17 + bono/30) o <b>$66.666,67</b> sin bono; en prueba se descuenta la tarifa diaria del cargo ($70.000 / $80.000). Remunerado y falta justificada se unifican: se paga solo el mínimo ($58.363,50), sin auxilio ni bono. El descuento se aplica por día laboral y según la jornada del empleado (8 h o 12 h).</li>
+        <li><b>Permisos (calendario o rango):</b> haz clic en los días del calendario para elegir varios, incluso no seguidos; los días de descanso se omiten y se informan. También puedes usar Desde–Hasta, adjuntar foto o PDF y consultar la tabla de reglas. En <b>Novedades registradas</b> se listan todas las novedades del rango (con contador) y puedes editar tipo, horas, observación o soporte.</li>
+        <li><b>Empleados sin celular o sin datos:</b> crea su acceso y asígnale un <b>PIN personal</b> desde Empleados → Acceso («Asignar PIN»); con cédula + PIN puede marcar en la <b>estación fija</b>. Si tampoco hay dispositivo o red, el administrador registra la asistencia manualmente en la pestaña <b>Asistencia</b> (o el inicio de jornada del conductor).</li>
         <li><b>Novedades:</b> consulta por quincena o mes las novedades registradas, cuáles tienen anexo y cuáles lo necesitan. Puedes editar o eliminar cada registro desde la tabla.</li>
         <li><b>Puntualidad:</b> el resultado (cumple / medio / no cumple) se calcula en la misma pestaña de asistencia y alimenta el resumen mensual y el bono por cumplimiento.</li>
         <li><b>Bono por cumplimiento:</b> es <b>manual</b>. Tú eliges quién ocupa el 1.° a 5.° puesto cada mes.</li>
         <li><b>Nóminas:</b> hay dos pestañas separadas. Cada una genera su quincena 1–15 o 16–fin de mes en Excel, PDF o ZIP con el desglose de día, auxilio, bono, salud, pensión y dominical.</li>
       </ol>
       <div class="chips">
-        <span class="chip">Planta $85.000/día</span>
-        <span class="chip red">Sanción $85.000 + 1 día</span>
+        <span class="chip">Planta $85.000/día c/ bono · $66.666,67 sin bono</span>
+        <span class="chip red">Sanción: día completo + 1 día por bloque</span>
         <span class="chip gold">Remunerado: solo mínimo</span>
         <span class="chip green">Dominical $52.527</span>
         <span class="chip">Prueba $70.000 / $80.000</span>
+        <span class="chip">Conductores: solo inicio de jornada</span>
       </div>
       <div class="tip">
         <b>Conservación:</b> la información no se borra automáticamente. Los empleados retirados quedan como <b>Inactivo</b> con fecha y motivo.
@@ -169,7 +171,7 @@
             <option value="L-V">L-V (lunes a viernes)</option>
           </select>
         </div>
-        <div><label>Comida por defecto (min)</label><input type="number" id="empMeal" min="0" max="240" step="1" value="60"></div>
+        <div><label>Tiempo de comida (min)</label><input type="number" id="empMeal" min="0" max="240" step="1" value="60" title="Tiempo de almuerzo individual del empleado"></div>
         <div><label>Bono no prestacional (mes)</label><input type="number" id="empBonus" min="0" step="0.01" title="Bono mensual de este empleado; 0 si no aplica"></div>
         <div style="flex:2"><div class="hint" style="margin:18px 0 0">El bono de $550.000/mes es para el personal de 12 h y para William (8 h). Los demás de 8 h ganan solo el sueldo mínimo y el auxilio: ponles 0 en el bono.</div></div>
       </div>
@@ -289,7 +291,6 @@
       <h2>Registro diario de asistencia</h2>
       <div class="row tight">
         <div style="flex:0 0 190px"><label>Fecha</label><input type="date" id="attDate"></div>
-        <div style="flex:0 0 130px"><label>Comida (min)</label><input type="number" id="attMealMinutes" min="0" step="1" value="60" title="Tiempo de comida para todos los empleados"></div>
         <div style="flex:0 0 150px"><label>Tolerancia (min)</label><input type="number" id="attTolerance" min="0" step="1" value="10"></div>
         <div class="fit"><button class="btn secondary" id="btnLoadAttendance">Cargar día</button></div>
         <div class="fit"><button class="btn secondary" id="btnRestDayAll">Marcar día de descanso para todos</button></div>
@@ -297,14 +298,18 @@
         <div class="fit"><button class="btn gold" id="btnExportAttendance">Exportar asistencia del mes (CSV)</button></div>
       </div>
       <div class="hint" style="margin-top:10px">
-        Solo se guardan las filas con entrada o salida. El tiempo de <b>comida se define una sola vez para todos</b>
-        en minutos: puedes cambiarlo en el campo <b>Comida (min)</b> o en cualquier celda de esa columna y se aplica
-        a todas las filas; se descuenta de las horas trabajadas y se guarda con la asistencia.
+        Solo se guardan las filas con entrada o salida. Los <b>conductores</b> solo marcan <b>Inició jornada</b>
+        (una casilla por día; no se piden horas de entrada, salida ni comida). El tiempo de <b>comida es individual por empleado</b>:
+        se toma de la ficha de cada uno (<b>Tiempo de comida (min)</b>) y puedes ajustarlo para ese día en la
+        celda <b>Comida (min)</b> de su fila; se descuenta solo de sus horas trabajadas y se guarda con la asistencia.
+        Si el empleado marca salida y regreso de almuerzo con el QR, se usa el tiempo real entre esas dos marcas.
         La puntualidad usa la entrada programada ya registrada
         (07:00 por omisión). Al guardar se registran la asistencia y la llegada del día; esta información es la base
         para enlazar más adelante los registros del código QR.
         Para un domingo/festivo trabajado, registra entrada y salida en ese día: genera el pago adicional
         ($52.527 en planta; un día del cargo en prueba).
+        Los empleados <b>sin celular o sin datos</b> pueden marcar en la <b>estación fija</b> con cédula + PIN
+        asignado por administración, o el administrador registra su asistencia manualmente en esta tabla.
       </div>
       <div class="table-wrap" style="max-height:65vh">
         <table>
@@ -475,7 +480,7 @@
   <!-- ================= PERMISOS ================= -->
   <section id="tab-permits" class="tab-panel">
     <div class="card">
-      <h2>Permiso por rango de fechas</h2>
+      <h2>Permisos por días (calendario) o rango de fechas</h2>
       <div class="row">
         <div style="flex:1.4"><label>Empleado</label><select id="permEmployee"></select></div>
         <div><label>Desde</label><input type="date" id="permStart"></div>
@@ -483,6 +488,20 @@
         <div style="flex:1.3"><label>Tipo</label><select id="permType"></select></div>
       </div>
       <div class="hint" id="permTypeHint" style="margin-top:8px">—</div>
+      <div class="perm-calendar-box">
+        <div class="perm-calendar-head">
+          <button type="button" class="btn small secondary" id="calPrev" title="Mes anterior">◀</button>
+          <b id="calMonthLabel">—</b>
+          <button type="button" class="btn small secondary" id="calNext" title="Mes siguiente">▶</button>
+          <button type="button" class="btn small secondary" id="calClear">Limpiar selección</button>
+          <span class="hint" id="calSelectedInfo">Sin días elegidos en el calendario: se usará el rango Desde–Hasta.</span>
+        </div>
+        <div class="perm-calendar" id="permCalendar"></div>
+        <div class="hint" style="margin-top:6px">
+          Haz clic en los días para elegir varios, incluso <b>no seguidos</b>. Los días de descanso (domingo y,
+          si el empleado es L-V, el sábado) se omiten y se informan. Si eliges días aquí, el rango Desde–Hasta no se usa.
+        </div>
+      </div>
       <div class="row" id="permHoursRow" style="margin-top:12px; display:none">
         <div><label>Horas de retardo</label><input type="number" id="permLateHours" min="0" max="12" step="0.25" placeholder="0" title="Horas que llegó tarde el empleado"></div>
         <div><label>Horas a descontar</label><input type="number" id="permDiscountHours" min="0" max="12" step="0.25" placeholder="0" title="Horas que se descuentan en nómina; puede ser menor por tolerancia o autorización"></div>
@@ -501,12 +520,14 @@
         <b>horas de retardo</b> y <b>horas a descontar</b>: las primeras documentan el hecho y las segundas
         se restan del neto a la tarifa del mínimo ÷ 12 (puedes descontar menos por tolerancia o autorización).
         Si registras la novedad <b>Remunerado</b> sin soporte, al cerrar la quincena se convierte en
-        <b>Permiso no remunerado</b> ($85.000 por día: sueldo + auxilio + bono).
+        <b>Permiso no remunerado</b> y se descuenta el día según el grupo del empleado:
+        planta $85.000 con bono ($58.363,50 + $8.303,17 + bono/30; $66.666,67 sin bono) o
+        prueba la tarifa diaria de su cargo ($70.000 / $80.000).
       </div>
     </div>
 
     <div class="card">
-      <h2>Novedades registradas</h2>
+      <h2>Novedades registradas <span class="hint" id="permitRecordsCount"></span></h2>
       <div class="row tight">
         <div><label>Desde</label><input type="date" id="permListStart"></div>
         <div><label>Hasta</label><input type="date" id="permListEnd"></div>
@@ -527,7 +548,7 @@
       <div class="hint" style="margin-top:10px">
         Puedes corregir el tipo, las horas, la observación o subir el soporte que faltaba.
         Si un <b>Permiso no remunerado</b> se corrige a <b>Remunerado</b> con soporte, la nómina
-        vuelve a pagar el mínimo ($58.363,50/día) en lugar de descontar $85.000.
+        vuelve a pagar el mínimo ($58.363,50/día) en lugar de descontar el día completo según el grupo.
       </div>
     </div>
 
@@ -537,15 +558,16 @@
         <table>
           <thead><tr><th>Tipo</th><th>¿Descuenta?</th><th>Detalle</th></tr></thead>
           <tbody>
-            <tr><td>Permiso no remunerado</td><td><span class="badge active">Sí</span></td><td>$85.000/día = sueldo $58.363,50 + auxilio $8.303,17 + bono $18.333,33</td></tr>
-            <tr><td>Falta injustificada</td><td><span class="badge active">Sí</span></td><td>Sanción: $85.000 por día + 1 día por bloque/sanción</td></tr>
-            <tr><td>Remunerado / Falta justificada</td><td><span class="badge gold">Mínimo</span></td><td>Se paga solo $58.363,50; descuento $26.636,50 (auxilio + bono). Sin anexo pasa a no remunerado</td></tr>
+            <tr><td>Permiso no remunerado</td><td><span class="badge active">Sí</span></td><td>Día completo según el grupo del empleado. Planta: $85.000/día = sueldo $58.363,50 + auxilio $8.303,17 + bono/30 ($18.333,33 con bono de $550.000; $66.666,67 sin bono). Prueba: tarifa diaria del cargo ($70.000 / $80.000). Solo aplica en días laborales y según su jornada (8 h o 12 h)</td></tr>
+            <tr><td>Falta injustificada</td><td><span class="badge active">Sí</span></td><td>Sanción: día completo según el grupo (planta $85.000 con bono o $66.666,67 sin bono; prueba tarifa del cargo) + 1 día adicional por bloque/sanción</td></tr>
+            <tr><td>Remunerado / Falta justificada</td><td><span class="badge gold">Mínimo</span></td><td>Se paga solo el mínimo ($58.363,50/día); en planta se descuentan auxilio + bono, en prueba no se descuenta. Sin anexo pasa a no remunerado</td></tr>
             <tr><td>Vacaciones</td><td><span class="badge active">Sí</span></td><td>Mínimo $58.363,50/día, sin auxilio ni bono. Derecho: 15 días hábiles/año</td></tr>
             <tr><td>Incapacidad</td><td><span class="badge active">Sí</span></td><td>2/3 del salario con piso mínimo, sin auxilio ni bono</td></tr>
-            <tr><td>Retardo</td><td><span class="badge gold">Horas</span></td><td>Indica horas de retardo y horas a descontar; tarifa mínimo ÷ jornada (12 h = $4.863,63/h; 8 h = $7.295,44/h)</td></tr>
-            <tr><td>Salida anticipada</td><td><span class="badge gold">Horas</span></td><td>Indica las horas faltantes y las horas a descontar; misma tarifa horaria</td></tr>
-            <tr><td>Suspensión</td><td><span class="badge active">Sí</span></td><td>Sanción: $85.000/día registrado + 1 día por bloque continuo</td></tr>
+            <tr><td>Retardo</td><td><span class="badge gold">Horas</span></td><td>Indica horas de retardo y horas a descontar; tarifa según el empleado (jornal diario ÷ su jornada de 8 h o 12 h)</td></tr>
+            <tr><td>Salida anticipada</td><td><span class="badge gold">Horas</span></td><td>Indica las horas faltantes y las horas a descontar; misma tarifa horaria del empleado</td></tr>
+            <tr><td>Suspensión</td><td><span class="badge active">Sí</span></td><td>Sanción: día completo según el grupo del empleado + 1 día por bloque continuo</td></tr>
             <tr><td>Descanso / Festivo</td><td><span class="badge neutral">No</span></td><td>Sin asistencia no descuenta; si se labora genera pago adicional</td></tr>
+            <tr><td>Conductores</td><td><span class="badge gold">Inicio</span></td><td>Solo registran el <b>inicio de jornada</b> (una vez al día); no se les piden horas de entrada, salida ni almuerzo</td></tr>
           </tbody>
         </table>
       </div>
@@ -654,7 +676,8 @@
         <div class="fit"><button class="btn secondary" id="btnLoadSummary">Recargar</button></div>
       </div>
       <div class="hint">
-        Personal de planta: <b>$85.000/día</b> = sueldo $58.363,50 + auxilio $8.303,17 + bono $18.333,33.
+        Personal de planta: <b>$85.000/día</b> con bono ($58.363,50 + $8.303,17 + bono $18.333,33) o
+        <b>$66.666,67/día</b> sin bono. En periodo de prueba se descuenta la tarifa diaria del cargo ($70.000 / $80.000).
         Salud y pensión (4% + 4%) se descuentan solo sobre el mínimo. El bono no es prestacional.
       </div>
     </div>
@@ -882,7 +905,13 @@
       <div><label>Horas de retardo</label><input type="number" id="attEditLateHours" min="0" max="12" step="0.25"></div>
       <div><label>Horas a descontar</label><input type="number" id="attEditDiscountHours" min="0" max="12" step="0.25"></div>
     </div>
-    <div class="row">
+    <div class="row hidden" id="attEditDriverRow">
+      <div style="flex:2">
+        <label>Jornada del conductor (solo inicio)</label>
+        <label class="driver-start" style="margin-top:6px"><input type="checkbox" id="attEditStartOnly"> Inició jornada (no se piden horas de entrada, salida ni almuerzo)</label>
+      </div>
+    </div>
+    <div class="row" id="attEditTimesRow">
       <div><label>Entrada</label><input type="time" id="attEditEntry"></div>
       <div><label>Salida</label><input type="time" id="attEditExit"></div>
       <div><label id="attEditMealLabel">Comida (h)</label><input type="number" id="attEditMeal" min="0" step="0.5"></div>
@@ -926,6 +955,10 @@
     <p class="modal-intro" id="accessIntro">—</p>
     <table class="modal-info"><tbody id="accessInfo"></tbody></table>
     <div class="modal-warning hidden" id="accessNotice"></div>
+    <div id="accessPinBox" class="row tight hidden" style="margin-top:10px">
+      <div><label>PIN personal para estación fija (sin celular)</label><input type="text" id="accessPinInput" inputmode="numeric" maxlength="4" placeholder="4 dígitos" autocomplete="off"></div>
+      <div class="fit"><button class="btn small success" id="accessSetPin" type="button" onclick="employeeAccessSetPin()">Asignar PIN</button></div>
+    </div>
     <div id="accessButtons" class="access-buttons"></div>
     <div class="modal-actions">
       <button class="btn secondary" id="accessClose" type="button">Cerrar</button>

@@ -286,6 +286,98 @@ def create_employee_access(employee_id):
     conn.close()
 
 
+def validate_employee_username(conn, employee_id, id_number):
+    """Revisa si el usuario de acceso debe seguir la cédula actual.
+
+    Devuelve None si el empleado no tiene acceso o si el usuario ya coincide.
+    Devuelve el cambio pendiente (sin aplicarlo) cuando la cédula cambió.
+    Lanza ValueError si la nueva cédula dejaría la cuenta sin usuario o si
+    pertenece a otra cuenta.
+    """
+    u = conn.execute("SELECT * FROM users WHERE employee_id=?", (employee_id,)).fetchone()
+    if not u:
+        return None
+    raw = (id_number or "").strip()
+    if not raw:
+        raise ValueError(
+            "No puedes dejar sin cédula a un empleado que ya tiene acceso. "
+            "Corrige la cédula o desactiva el acceso primero."
+        )
+    key = username_key(raw)
+    if not key:
+        raise ValueError("La cédula no es válida como usuario de acceso.")
+    if key == u["username_key"] and raw == u["username"]:
+        return None
+    other = conn.execute(
+        "SELECT 1 FROM users WHERE username_key=? AND id<>?", (key, u["id"])
+    ).fetchone()
+    if other:
+        raise ValueError(
+            "Esa cédula ya está registrada como usuario de otra cuenta. "
+            "Revisa el número antes de guardar."
+        )
+    return {
+        "user_id": u["id"],
+        "old_username": u["username"],
+        "username": raw,
+        "username_key": key,
+    }
+
+
+def apply_employee_username(conn, change):
+    """Aplica en users el cambio preparado por validate_employee_username."""
+    if not change:
+        return
+    conn.execute(
+        "UPDATE users SET username=?, username_key=?, updated_at=? WHERE id=?",
+        (change["username"], change["username_key"], _now(), change["user_id"]),
+    )
+
+
+def update_employee_username(conn, employee_id, id_number):
+    """Sincroniza de una vez el usuario de acceso con la cédula del empleado."""
+    change = validate_employee_username(conn, employee_id, id_number)
+    apply_employee_username(conn, change)
+    return change
+
+
+def sync_employee_usernames():
+    """Corrige al iniciar los accesos cuya cédula se editó después de crearse.
+
+    Solo toca usuarios de empleados con cédula registrada. Si la cédula nueva
+    choca con otra cuenta, omite el cambio para no romper accesos existentes.
+    Devuelve la lista de correcciones aplicadas.
+    """
+    conn = _conn()
+    rows = conn.execute("""
+        SELECT u.id, u.username, u.username_key, e.id_number
+        FROM users u JOIN employees e ON e.id = u.employee_id
+        WHERE u.role = 'empleado'
+    """).fetchall()
+    changes = []
+    for r in rows:
+        raw = (r["id_number"] or "").strip()
+        key = username_key(raw)
+        if not raw or not key or key == r["username_key"]:
+            continue
+        if conn.execute(
+            "SELECT 1 FROM users WHERE username_key=? AND id<>?", (key, r["id"])
+        ).fetchone():
+            continue
+        conn.execute(
+            "UPDATE users SET username=?, username_key=?, updated_at=? WHERE id=?",
+            (raw, key, _now(), r["id"]),
+        )
+        changes.append({
+            "user_id": r["id"],
+            "old_username": r["username"],
+            "new_username": raw,
+        })
+    conn.commit()
+    conn.close()
+    return changes
+
+
 def employee_access_detail(employee_id):
     conn = _conn()
     u = conn.execute("SELECT * FROM users WHERE employee_id=?", (employee_id,)).fetchone()
@@ -564,13 +656,58 @@ def change_password(user_row, current_password, new_password):
     conn.close()
 
 
-def change_employee_pin(user_row, current_pin, new_pin):
-    """Cambia el PIN de un empleado y exige reglas minimas de dificultad."""
+def _normalize_employee_pin(new_pin):
     new_pin = str(new_pin or "").strip()
     if not re.fullmatch(r"\d{4}", new_pin):
         raise ValueError("El PIN debe tener exactamente 4 números.")
     if new_pin == PIN_GENERICO or len(set(new_pin)) == 1:
         raise ValueError("Elige un PIN diferente a 0000 y que no repita el mismo dígito.")
+    return new_pin
+
+
+def _check_pin_not_personal(emp, new_pin):
+    if not emp:
+        return
+    ced = re.sub(r"\D", "", emp["id_number"] or "")
+    if new_pin == ced or (len(ced) >= 4 and new_pin == ced[-4:]):
+        raise ValueError("El PIN no puede ser tu cédula.")
+    hire_year = (emp["hire_date"] or "")[:4]
+    if hire_year and new_pin == hire_year:
+        raise ValueError("El PIN no puede ser tu año de nacimiento o de ingreso.")
+
+
+def set_employee_pin(employee_id, pin):
+    """Asigna un PIN personal desde administración para empleados sin celular.
+
+    El empleado queda listo para marcar en la estación fija con cédula + PIN,
+    sin tener que cambiar el PIN genérico desde el portal móvil.
+    """
+    conn = _conn()
+    emp = _employee(conn, employee_id)
+    u = conn.execute("SELECT * FROM users WHERE employee_id=?", (employee_id,)).fetchone()
+    if not emp or not u:
+        conn.close()
+        raise ValueError("Este empleado no tiene acceso creado.")
+    if emp["status"] != "Activo":
+        conn.close()
+        raise ValueError("El empleado está inactivo; reactivalo antes de asignar el PIN.")
+    if not u["is_active"]:
+        conn.close()
+        raise ValueError("El acceso está desactivado; actívalo antes de asignar el PIN.")
+    new_pin = _normalize_employee_pin(pin)
+    _check_pin_not_personal(emp, new_pin)
+    conn.execute("""
+        UPDATE users SET password_hash=?, must_change=0, failed_attempts=0, blocked=0, updated_at=?
+        WHERE id=?
+    """, (hash_secret(new_pin), _now(), u["id"]))
+    conn.execute("DELETE FROM sessions WHERE user_id=?", (u["id"],))
+    conn.commit()
+    conn.close()
+
+
+def change_employee_pin(user_row, current_pin, new_pin):
+    """Cambia el PIN de un empleado y exige reglas minimas de dificultad."""
+    new_pin = _normalize_employee_pin(new_pin)
     if not verify_secret(current_pin, user_row["password_hash"]):
         attempts, blocked = _register_failed_attempt(user_row["id"], user_row["failed_attempts"])
         if blocked:
@@ -578,15 +715,7 @@ def change_employee_pin(user_row, current_pin, new_pin):
         raise ValueError(f"El PIN actual no es correcto. Intentos restantes: {MAX_INTENTOS - attempts}.")
     conn = _conn()
     emp = conn.execute("SELECT * FROM employees WHERE id=?", (user_row["employee_id"],)).fetchone()
-    if emp:
-        ced = re.sub(r"\D", "", emp["id_number"] or "")
-        if new_pin == ced or (len(ced) >= 4 and new_pin == ced[-4:]):
-            conn.close()
-            raise ValueError("El PIN no puede ser tu cédula.")
-        hire_year = (emp["hire_date"] or "")[:4]
-        if hire_year and new_pin == hire_year:
-            conn.close()
-            raise ValueError("El PIN no puede ser tu año de nacimiento o de ingreso.")
+    _check_pin_not_personal(emp, new_pin)
     conn.execute("""
         UPDATE users SET password_hash=?, must_change=0, failed_attempts=0, updated_at=?
         WHERE id=?

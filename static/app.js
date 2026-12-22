@@ -27,6 +27,52 @@ const PROBATION_ROLES = {
   "Conductor en periodo de prueba": { pay: 80000, normal: "Conductor", askHours: false }
 };
 const BASE_POSITIONS = ["Auxiliar de Bodega", "Conductor", "Asistente Administrativo", ...Object.keys(PROBATION_ROLES)];
+const MIN_DAILY_SALARY = 58363.5;
+const TRANSPORT_DAILY = 8303.17;
+const BONUS_MONTHLY = 550000;
+const CALENDAR_PERM_TYPE = "Permiso no remunerado";
+const DRIVER_LEAVE_TYPES = [
+  "Remunerado", "Permiso no remunerado", "Falta injustificada",
+  "Vacaciones", "Incapacidad", "Suspension"
+];
+
+function normText(value) {
+  return String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+}
+
+function isDriverPosition(position) {
+  return normText(position).includes("conductor");
+}
+
+function isDriverEmployee(emp) {
+  return !!(emp && isDriverPosition(emp.position));
+}
+
+function employeeGroupOnDate(emp, workDate) {
+  if (!emp) return "planta";
+  let grp = emp.pay_group || (probationRoleFor(emp.position) ? "prueba" : "planta");
+  if (emp.promotion_date && workDate && String(workDate) < String(emp.promotion_date)) grp = "prueba";
+  return grp;
+}
+
+function employeeDailyPackage(emp, workDate) {
+  /* Valor que se descuenta por un dia de permiso no remunerado o sancion. */
+  if (!emp) return 85000;
+  if (employeeGroupOnDate(emp, workDate) === "prueba") {
+    return Number(emp.promotion_from_daily || emp.daily_salary || 0);
+  }
+  const bonus = emp.bonus_monthly == null ? BONUS_MONTHLY : Number(emp.bonus_monthly || 0);
+  return Math.round((MIN_DAILY_SALARY + TRANSPORT_DAILY + bonus / 30) * 100) / 100;
+}
+
+function employeeHourlyDaily(emp, workDate) {
+  /* Salario diario base para descuentos por hora, segun grupo y fecha. */
+  if (!emp) return MIN_DAILY_SALARY;
+  if (employeeGroupOnDate(emp, workDate) === "prueba" && Number(emp.promotion_from_daily || 0) > 0) {
+    return Number(emp.promotion_from_daily);
+  }
+  return Number(emp.daily_salary || 0);
+}
 
 const state = {
   employees: [],
@@ -49,6 +95,9 @@ const state = {
   bonusPositions: [],
   currentUser: null,
   accessFilter: "",
+  permissionDays: [],
+  calendarMonth: null,
+  calendarDraft: [],
   accessEmployeeId: null,
   adminUsers: [],
   resetAdminId: null,
@@ -429,7 +478,7 @@ function accessInfoRows(e, info) {
     ["Estado del acceso", `<span class="badge ${badgeCls}">${esc(info.label)}</span>`]
   ];
   if (info.status !== "sin") {
-    rows.push(["Usuario (cédula)", esc(e.id_number || info.username || "—")]);
+    rows.push(["Usuario (cédula)", esc(info.username || e.id_number || "—")]);
     rows.push(["PIN actual", info.must_change ? "0000 (genérico)" : "Personal (oculto)"]);
     rows.push(["Último ingreso", info.last_login_at ? esc(info.last_login_at) : "—"]);
     rows.push(["Sesiones abiertas", String(info.sessions ?? 0)]);
@@ -456,11 +505,13 @@ async function refreshAccessModal() {
     showAlert(err.message, "error");
     return;
   }
-  $("#accessIntro").textContent = `${e.full_name} · Cédula (usuario): ${formatThousands(e.id_number || "") || "sin cédula"} · Estado del empleado: ${e.status}`;
+  $("#accessIntro").textContent = `${e.full_name} · Cédula (usuario): ${formatThousands(info.username || e.id_number || "") || "sin cédula"} · Estado del empleado: ${e.status}`;
   $("#accessInfo").innerHTML = accessInfoRows(e, info);
   const notice = $("#accessNotice");
   notice.classList.add("hidden");
   const box = $("#accessButtons");
+  const pinBox = $("#accessPinBox");
+  if (pinBox) pinBox.classList.toggle("hidden", info.status === "sin" || e.status !== "Activo" || info.is_active === false);
   if (info.status === "sin") {
     notice.textContent = "Al crear el acceso se asigna el PIN genérico 0000, que el empleado deberá cambiar en su primer ingreso desde su celular. Con PIN 0000 no puede marcar asistencia.";
     notice.classList.remove("hidden");
@@ -468,7 +519,7 @@ async function refreshAccessModal() {
     return;
   }
   if (info.must_change) {
-    notice.textContent = "El empleado aún no ha entrado desde su celular. El PIN actual es 0000 (genérico); al entrar deberá cambiarlo. Con PIN 0000 no puede marcar asistencia.";
+    notice.textContent = "El empleado aún no ha entrado desde su celular. El PIN actual es 0000 (genérico); al entrar deberá cambiarlo. Con PIN 0000 no puede marcar asistencia. Si el empleado no tiene celular ni datos, asígnale aquí un PIN personal para que marque en la estación fija con cédula + PIN.";
     notice.classList.remove("hidden");
   }
   if (info.blocked) {
@@ -504,6 +555,24 @@ async function employeeAccessAction(action) {
     const [msg, type] = labels[action] || ["Listo.", "info"];
     showAlert(msg, type);
     await loadEmployees();
+    await refreshAccessModal();
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+async function employeeAccessSetPin() {
+  const empId = state.accessEmployeeId;
+  const input = $("#accessPinInput");
+  const pin = String((input && input.value) || "").trim();
+  if (!/^\d{4}$/.test(pin)) {
+    showAlert("El PIN debe tener exactamente 4 números.", "error");
+    return;
+  }
+  try {
+    await api(`/api/employees/${empId}/access/set-pin`, { method: "POST", body: { pin } });
+    if (input) input.value = "";
+    showAlert("PIN personal asignado. El empleado ya puede marcar en la estación fija con cédula + PIN, sin cambiar el PIN desde un celular.", "success");
     await refreshAccessModal();
   } catch (err) {
     showAlert(err.message, "error");
@@ -1191,8 +1260,8 @@ function updatePermHoursHint() {
   if (!timed || !hint) return;
   const eid = Number($("#permEmployee").value || 0);
   const emp = (state.activeEmployees || []).find(e => e.id === eid);
-  const daily = emp ? Number(emp.daily_salary || 0) : 0;
-  const hourly = daily / (Number(emp && emp.workday_hours) || 12);
+  const refDate = ((state.calendarDraft || []).slice().sort()[0]) || $("#permStart").value || state.today;
+  const hourly = employeeHourlyDaily(emp, refDate) / (Number(emp && emp.workday_hours) || 12);
   const lateHours = Number($("#permLateHours").value || 0);
   const hours = Number($("#permDiscountHours").value || 0);
   const amount = hours * hourly;
@@ -1216,6 +1285,7 @@ async function initPermitsTab() {
   if (!state.absenceTypes.length) await loadAbsenceTypes();
   if (!state.activeEmployees) await loadActiveEmployeesForSelects();
   updatePermTypeHint();
+  renderPermCalendar();
   const sel = $("#permListEmployee");
   if (sel) {
     const prev = sel.value;
@@ -1237,6 +1307,8 @@ async function loadPermitRecords() {
     if (eid) url += `&employee_id=${eid}`;
     const rows = await api(url);
     state.permitRows = rows;
+    const countEl = $("#permitRecordsCount");
+    if (countEl) countEl.textContent = `· ${rows.length} registro(s)`;
     const tbody = $("#permitRecordsTable");
     if (!rows.length) {
       tbody.innerHTML = `<tr><td colspan="8" class="empty">No hay novedades en ese rango.</td></tr>`;
@@ -1280,15 +1352,6 @@ async function loadAttendanceDay() {
     const arrByEmp = {};
     arrivals.forEach(a => { arrByEmp[a.employee_id] = a; });
 
-    // Un solo tiempo de comida para todos (en minutos), editable desde el campo
-    // superior o desde cualquier celda de la columna "Comida (min)" de la tabla.
-    const mealInput = $("#attMealMinutes");
-    const savedMeal = existing.find(a => a.meal_hours != null);
-    if (savedMeal && mealInput.dataset.editedFor !== d) {
-      mealInput.value = String(Math.round(Number(savedMeal.meal_hours || 0) * 60));
-    }
-    const mealMin = Math.max(0, Math.round(Number(mealInput.value || 0)));
-
     const tbody = $("#attendanceTable");
     if (!state.activeEmployees.length) {
       tbody.innerHTML = `<tr><td colspan="10" class="empty">No hay empleados activos.</td></tr>`;
@@ -1297,13 +1360,16 @@ async function loadAttendanceDay() {
     tbody.innerHTML = state.activeEmployees.map(e => {
       const a = byEmp[e.id] || {};
       const arr = arrByEmp[e.id] || {};
+      const driver = isDriverEmployee(e);
       const scheduled = a.scheduled_entry || e.entry_time || arr.expected_time || "07:00";
       const actual = a.entry_time || arr.actual_time || "";
       const mins = minutesLate(scheduled, actual);
       const st = arrStatus(mins, tol);
       const hours = a.id ? fmtNum(a.worked_hours) : "0";
       const lockTime = (state.currentUser || {}).role !== "superadmin";
-      const rowMeal = a.id && a.meal_hours != null ? Math.round(Number(a.meal_hours) * 60) : (e.meal_minutes ?? mealMin);
+      const rowMeal = a.id && a.meal_hours != null
+        ? Math.round(Number(a.meal_hours) * 60)
+        : Math.round(Number(e.meal_minutes ?? 60));
       let novelty = "Sin registro";
       if (a.id) {
         novelty = !a.absence_type || a.absence_type === "Ninguna" ? "-" : esc(a.absence_type) + (a.origin === "Automática" ? " (automática)" : "");
@@ -1312,10 +1378,34 @@ async function loadAttendanceDay() {
         ? `<button class="btn small secondary" onclick="openAttendanceEdit(${a.id})">Validar / Editar</button>
            <button class="btn small danger" onclick="deleteAttendance(${a.id})">Eliminar</button>`
         : `<span class="hint">—</span>`;
+      if (driver) {
+        const drvAutoFalta = a.origin === "Automática" && (a.absence_type || "Ninguna") === "Falta injustificada";
+        const drvLeave = DRIVER_LEAVE_TYPES.includes(a.absence_type || "Ninguna") && !drvAutoFalta;
+        const started = !drvLeave && (a.origin === "Inicio de jornada" || !!a.entry_time);
+        const drvStatus = drvLeave
+          ? "Novedad registrada"
+          : (started ? "Inicio registrado" : (a.id ? "Sin inicio" : "Sin registro"));
+        const drvCls = started ? "status-cumple" : (drvLeave ? "status-medio" : "status-no");
+        const startTitle = drvLeave
+          ? "Tiene una novedad de día completo; edítala o elimínala para marcar el inicio de jornada"
+          : "Marcar si el conductor inició la jornada (sin horas de entrada/salida)";
+        return `<tr data-emp="${e.id}" data-att="${a.id || ""}" data-driver="1" data-drv-leave="${drvLeave ? "1" : "0"}" data-scheduled="${esc(scheduled)}">
+          <td><b>${esc(e.full_name)}</b><div class="hint" style="margin:0">${esc(e.position || "")} · solo inicio de jornada</div></td>
+          <td class="num">${fmtNum(e.workday_hours)} h</td>
+          <td class="num"><span class="hint">—</span></td>
+          <td><label class="driver-start" title="${esc(startTitle)}"><input type="checkbox" class="in-start" ${started ? "checked" : ""} ${drvLeave ? "disabled" : ""}> Inició jornada</label></td>
+          <td class="num"><span class="hint">—</span></td>
+          <td class="num hours-cell">—</td>
+          <td class="num mins-cell">—</td>
+          <td class="st-cell ${drvCls}">${drvStatus}</td>
+          <td>${novelty}</td>
+          <td>${actions}</td>
+        </tr>`;
+      }
       return `<tr data-emp="${e.id}" data-att="${a.id || ""}" data-scheduled="${esc(scheduled)}">
         <td><b>${esc(e.full_name)}</b><div class="hint" style="margin:0">${esc(e.position || "")}</div></td>
         <td class="num">${fmtNum(e.workday_hours)} h</td>
-        <td class="num"><input class="cell in-meal" type="number" min="0" step="1" value="${rowMeal}" title="Comida (min) para todos los empleados"></td>
+        <td class="num"><input class="cell in-meal" type="number" min="0" step="1" value="${rowMeal}" title="Tiempo de comida individual del empleado (min)"></td>
         <td><input class="cell in-entry" type="time" value="${esc(actual)}" ${lockTime ? "disabled title=\"Solo el Administrador registra o corrige las horas\"" : ""}></td>
         <td><input class="cell in-exit" type="time" value="${esc(a.exit_time || "")}" ${lockTime ? "disabled title=\"Solo el Administrador registra o corrige las horas\"" : ""}></td>
         <td class="num hours-cell">${hours}</td>
@@ -1327,6 +1417,15 @@ async function loadAttendanceDay() {
     }).join("");
 
     const recalcRow = tr => {
+      if (tr.dataset.driver === "1") {
+        const box = tr.querySelector(".in-start");
+        if (box.disabled) return;
+        const checked = box.checked;
+        const cell = tr.querySelector(".st-cell");
+        cell.className = "st-cell " + (checked ? "status-cumple" : "status-no");
+        cell.textContent = checked ? "Inicio registrado" : (tr.dataset.att ? "Sin inicio" : "Sin registro");
+        return;
+      }
       const entry = tr.querySelector(".in-entry").value;
       const exit = tr.querySelector(".in-exit").value;
       const h = hoursBetween(entry, exit, tr.querySelector(".in-meal").value);
@@ -1339,21 +1438,15 @@ async function loadAttendanceDay() {
       cell.className = "st-cell " + s.cls;
       cell.textContent = s.label;
     };
-    const syncMeal = (value, source) => {
-      const m = String(Math.max(0, Math.round(Number(value) || 0)));
-      mealInput.value = m;
-      mealInput.dataset.editedFor = d;
-      tbody.querySelectorAll(".in-meal").forEach(inp => {
-        if (inp !== source) inp.value = m;
-      });
-      tbody.querySelectorAll("tr[data-emp]").forEach(tr => recalcRow(tr));
-    };
     tbody.querySelectorAll("tr[data-emp]").forEach(tr => {
+      if (tr.dataset.driver === "1") {
+        tr.querySelector(".in-start").addEventListener("change", () => recalcRow(tr));
+        return;
+      }
       tr.querySelector(".in-entry").addEventListener("change", () => recalcRow(tr));
       tr.querySelector(".in-exit").addEventListener("change", () => recalcRow(tr));
-      tr.querySelector(".in-meal").addEventListener("input", (ev) => syncMeal(ev.target.value, ev.target));
+      tr.querySelector(".in-meal").addEventListener("input", () => recalcRow(tr));
     });
-    mealInput.oninput = () => syncMeal(mealInput.value, null);
   } catch (err) { showAlert(err.message, "error"); }
 }
 
@@ -1374,8 +1467,6 @@ async function saveAttendance() {
   if (!d) { showAlert("Selecciona una fecha", "error"); return; }
   const rows = $$("#attendanceTable tr[data-emp]");
   if (!rows.length) { showAlert("Primero carga el día", "error"); return; }
-  const mealMinutes = Math.max(0, Math.round(Number($("#attMealMinutes").value || 0)));
-  const mealHours = Math.round(mealMinutes / 60 * 10000) / 10000;
   // Los campos ocultos de esta pestaña (ausencia, observación, soporte y entrada programada)
   // se conservan tal como están en la base: aquí solo se captura entrada/salida y comida.
   const byEmp = {};
@@ -1386,10 +1477,27 @@ async function saveAttendance() {
   const arrivals = [];
   try {
     for (const tr of rows) {
-      const entry = tr.querySelector(".in-entry").value || null;
-      const exit = tr.querySelector(".in-exit").value || null;
       const eid = Number(tr.dataset.emp);
       const existing = byEmp[eid] || {};
+      if (tr.dataset.driver === "1") {
+        // Si tiene una novedad de dia completo (distinta de la falta automatica),
+        // el inicio no se marca desde aqui: se edita o elimina la novedad.
+        if (tr.dataset.drvLeave === "1") continue;
+        const checked = tr.querySelector(".in-start").checked;
+        const wasStarted = existing.origin === "Inicio de jornada" || !!existing.entry_time;
+        if (!checked && !wasStarted) continue;
+        records.push({
+          employee_id: eid,
+          start_only: checked,
+          scheduled_entry: existing.scheduled_entry || tr.dataset.scheduled || "07:00",
+          absence_type: existing.absence_type || "Ninguna",
+          observation: existing.observation || "",
+          attachment_path: existing.attachment_path || null
+        });
+        continue;
+      }
+      const entry = tr.querySelector(".in-entry").value || null;
+      const exit = tr.querySelector(".in-exit").value || null;
       if (!entry && !exit) continue;
       records.push({
         employee_id: eid,
@@ -1463,14 +1571,25 @@ function updateAttendanceEditTimed() {
 
 // El modal se comparte con Novedades y Permisos. Desde Asistencia solo se editan
 // fecha, entrada, salida y comida; el resto de campos se oculta y se conserva.
-function setAttendanceEditMode(source) {
+function setAttendanceEditMode(source, driver) {
   const simple = source === "attendance";
+  const isDriver = !!driver;
   ["attEditTypeWrap", "attEditScheduledWrap", "attEditObservationWrap", "attEditSupportRow"].forEach(id => {
     const el = $("#" + id);
     if (el) el.style.display = simple ? "none" : "";
   });
+  const scheduledWrap = $("#attEditScheduledWrap");
+  if (scheduledWrap && isDriver) scheduledWrap.style.display = "none";
+  const timesRow = $("#attEditTimesRow");
+  if (timesRow) timesRow.style.display = isDriver ? "none" : "";
+  const driverRow = $("#attEditDriverRow");
+  if (driverRow) driverRow.classList.toggle("hidden", !isDriver);
   const title = $("#attEditTitle");
-  if (title) title.textContent = simple ? "Editar asistencia" : "Editar novedad";
+  if (title) {
+    title.textContent = isDriver && simple
+      ? "Inicio de jornada del conductor"
+      : (simple ? "Editar asistencia" : "Editar novedad");
+  }
   const mealLabel = $("#attEditMealLabel");
   if (mealLabel) mealLabel.textContent = simple ? "Comida (min)" : "Comida (h)";
   const mealInput = $("#attEditMeal");
@@ -1483,6 +1602,23 @@ function setAttendanceEditMode(source) {
   }
 }
 
+// En conductores, una novedad de dia completo (permiso, sancion, vacaciones...)
+// reemplaza el inicio de jornada. La falta automatica si se puede reemplazar
+// marcando el inicio.
+function syncDriverStartFromType() {
+  const cb = $("#attEditStartOnly");
+  const typeSel = $("#attEditType");
+  if (!cb || !typeSel) return;
+  if (!state.editingDriver) { cb.disabled = false; return; }
+  const a = state.editingAttendance || {};
+  const type = typeSel.value || "Ninguna";
+  const autoFalta = a.origin === "Automática" && a.absence_type === "Falta injustificada"
+    && type === "Falta injustificada";
+  const fullDay = DRIVER_LEAVE_TYPES.includes(type) && !autoFalta;
+  cb.disabled = fullDay;
+  if (fullDay) cb.checked = false;
+}
+
 function openAttendanceEdit(id, source) {
   const a = findAttendanceRecord(id);
   if (!a) {
@@ -1490,22 +1626,35 @@ function openAttendanceEdit(id, source) {
     return;
   }
   state.editingSource = source || "attendance";
-  setAttendanceEditMode(state.editingSource);
+  const empForEdit = (state.activeEmployees || []).find(x => Number(x.id) === Number(a.employee_id))
+    || { position: a.position };
+  const driver = isDriverEmployee(empForEdit);
+  state.editingDriver = driver;
+  setAttendanceEditMode(state.editingSource, driver);
   state.editingAttendance = a;
   $("#attEditId").value = a.id;
   $("#attEditIntro").textContent =
-    `${a.full_name || "Empleado"} · ${fmtDateShort(a.work_date)}`;
+    `${a.full_name || "Empleado"} · ${fmtDateShort(a.work_date)}${driver ? " · Conductor (solo inicio de jornada)" : ""}`;
   fillAttendanceTypeSelect(a.absence_type || "Ninguna");
   $("#attEditDate").value = a.work_date || state.today;
   $("#attEditScheduled").value = a.scheduled_entry || "07:00";
   $("#attEditEntry").value = a.entry_time || "";
   $("#attEditExit").value = a.exit_time || "";
   const canEditTimes = (state.currentUser || {}).role === "superadmin";
-  $("#attEditEntry").disabled = !canEditTimes;
-  $("#attEditExit").disabled = !canEditTimes;
-  $("#attEditMeal").value = state.editingSource === "attendance"
-    ? ($("#attMealMinutes").value || 60)
-    : (a.meal_hours != null ? a.meal_hours : 1);
+  $("#attEditEntry").disabled = !canEditTimes || driver;
+  $("#attEditExit").disabled = !canEditTimes || driver;
+  const fullDayLeave = driver && DRIVER_LEAVE_TYPES.includes(a.absence_type || "Ninguna")
+    && !(a.origin === "Automática" && a.absence_type === "Falta injustificada");
+  $("#attEditStartOnly").checked = !fullDayLeave && !!(a.origin === "Inicio de jornada" || a.entry_time);
+  syncDriverStartFromType();
+  if (state.editingSource === "attendance") {
+    const fallbackMin = empForEdit && empForEdit.meal_minutes != null ? Number(empForEdit.meal_minutes) : 60;
+    $("#attEditMeal").value = a.meal_hours != null
+      ? Math.round(Number(a.meal_hours) * 60)
+      : Math.round(fallbackMin);
+  } else {
+    $("#attEditMeal").value = a.meal_hours != null ? a.meal_hours : 1;
+  }
   $("#attEditLateHours").value = a.discounted_hours != null ? a.discounted_hours : "";
   $("#attEditDiscountHours").value = a.discounted_hours != null ? a.discounted_hours : "";
   $("#attEditObservation").value = a.observation || "";
@@ -1515,7 +1664,7 @@ function openAttendanceEdit(id, source) {
     : "Sin soporte";
   const warn = $("#attEditWarning");
   if (state.editingSource !== "attendance" && a.absence_type === "Remunerado" && !a.attachment_path) {
-    warn.textContent = "Sin soporte, al cierre de quincena se convierte en Permiso no remunerado ($85.000/día).";
+    warn.textContent = "Sin soporte, al cierre de quincena se convierte en Permiso no remunerado (se descuenta el día completo según el grupo del empleado).";
     warn.classList.remove("hidden");
   } else {
     warn.classList.add("hidden");
@@ -1527,12 +1676,14 @@ function openAttendanceEdit(id, source) {
 function closeAttendanceEdit() {
   $("#attendanceEditModal").classList.add("hidden");
   state.editingAttendance = null;
+  state.editingDriver = false;
 }
 
 async function saveAttendanceEdit() {
   const a = state.editingAttendance;
   if (!a) return;
   const simple = state.editingSource === "attendance";
+  const driver = !!state.editingDriver;
   const type = simple ? (a.absence_type || "Ninguna") : $("#attEditType").value;
   const btn = $("#attEditSave");
   btn.disabled = true;
@@ -1544,27 +1695,41 @@ async function saveAttendanceEdit() {
     if (!simple && fileInput.files && fileInput.files.length) {
       path = await uploadIfAny(fileInput, workDate, workDate + "_" + a.employee_id);
     }
-    if (simple) {
-      $("#attMealMinutes").value = String(Math.max(0, Math.round(Number($("#attEditMeal").value || 0))));
-    }
-    const mealMinutes = Math.max(0, Math.round(Number($("#attMealMinutes").value || 0)));
-    const body = {
-      work_date: workDate,
-      scheduled_entry: simple ? (a.scheduled_entry || "07:00") : ($("#attEditScheduled").value || "07:00"),
-      entry_time: $("#attEditEntry").value || null,
-      exit_time: $("#attEditExit").value || null,
-      meal_hours: simple ? Math.round(mealMinutes / 60 * 10000) / 10000 : Number($("#attEditMeal").value || 0),
-      absence_type: type,
-      observation: simple ? (a.observation || "") : $("#attEditObservation").value.trim(),
-      attachment_path: path
-    };
-    if (!simple && isTimedPermType(type)) {
-      body.discount_hours = Number($("#attEditDiscountHours").value || 0);
-    } else if (simple && isTimedPermType(type) && a.discounted_hours != null) {
-      body.discount_hours = a.discounted_hours;
+    const mealHours = simple
+      ? Math.round(Math.max(0, Math.round(Number($("#attEditMeal").value || 0))) / 60 * 10000) / 10000
+      : Number($("#attEditMeal").value || 0);
+    let body;
+    if (driver) {
+      // Conductores: solo se guarda si iniciaron la jornada; sin horas.
+      body = {
+        work_date: workDate,
+        scheduled_entry: a.scheduled_entry || "07:00",
+        entry_time: null,
+        exit_time: null,
+        absence_type: type,
+        observation: simple ? (a.observation || "") : $("#attEditObservation").value.trim(),
+        attachment_path: path,
+        start_only: $("#attEditStartOnly").checked
+      };
+    } else {
+      body = {
+        work_date: workDate,
+        scheduled_entry: simple ? (a.scheduled_entry || "07:00") : ($("#attEditScheduled").value || "07:00"),
+        entry_time: $("#attEditEntry").value || null,
+        exit_time: $("#attEditExit").value || null,
+        meal_hours: mealHours,
+        absence_type: type,
+        observation: simple ? (a.observation || "") : $("#attEditObservation").value.trim(),
+        attachment_path: path
+      };
+      if (!simple && isTimedPermType(type)) {
+        body.discount_hours = Number($("#attEditDiscountHours").value || 0);
+      } else if (simple && isTimedPermType(type) && a.discounted_hours != null) {
+        body.discount_hours = a.discounted_hours;
+      }
     }
     await api("/api/attendance/" + a.id, { method: "PUT", body });
-    if (body.entry_time) {
+    if (!driver && body.entry_time) {
       await api("/api/arrival/batch", {
         method: "POST",
         body: {
@@ -1618,10 +1783,90 @@ function fmtDateShort(iso) {
   return parts.length === 3 ? `${parts[2]}/${parts[1]}/${parts[0]}` : iso;
 }
 
+function permSelectedEmployee() {
+  const eid = Number($("#permEmployee").value || 0);
+  return (state.activeEmployees || []).find(e => Number(e.id) === eid) || null;
+}
+
+function permRestDay(iso, emp) {
+  const wd = new Date(iso + "T12:00:00").getDay();
+  if (wd === 0) return true;
+  if (emp && (emp.work_days || "L-S") === "L-V" && wd === 6) return true;
+  return false;
+}
+
+function ensureCalendarMonth() {
+  if (!state.calendarMonth) {
+    const base = ($("#permStart") && $("#permStart").value) || state.today || new Date().toISOString().slice(0, 10);
+    state.calendarMonth = String(base).slice(0, 7);
+  }
+}
+
+function calendarSelectedInfo() {
+  const emp = permSelectedEmployee();
+  const dates = [...new Set(state.calendarDraft || [])].sort();
+  const working = dates.filter(d => !permRestDay(d, emp));
+  const skipped = dates.filter(d => permRestDay(d, emp));
+  return { dates, working, skipped };
+}
+
+function updateCalendarInfo() {
+  const el = $("#calSelectedInfo");
+  if (!el) return;
+  const { dates, working, skipped } = calendarSelectedInfo();
+  if (!dates.length) {
+    el.textContent = "Sin días elegidos en el calendario: se usará el rango Desde–Hasta.";
+    return;
+  }
+  const parts = [`${working.length} día(s) laboral(es): ${working.map(fmtDateShort).join(", ") || "ninguno"}`];
+  if (skipped.length) parts.push(`${skipped.length} de descanso se omitirán`);
+  el.textContent = parts.join(" · ");
+}
+
+function toggleCalendarDate(iso) {
+  state.calendarDraft = state.calendarDraft || [];
+  const idx = state.calendarDraft.indexOf(iso);
+  if (idx >= 0) state.calendarDraft.splice(idx, 1);
+  else state.calendarDraft.push(iso);
+  state.calendarDraft.sort();
+  renderPermCalendar();
+  updatePermHoursHint();
+}
+
+function renderPermCalendar() {
+  const box = $("#permCalendar");
+  if (!box) return;
+  ensureCalendarMonth();
+  const [y, m] = state.calendarMonth.split("-").map(Number);
+  const monthNames = ["enero", "febrero", "marzo", "abril", "mayo", "junio",
+    "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+  const monthLabel = $("#calMonthLabel");
+  if (monthLabel) monthLabel.textContent = `${monthNames[m - 1]} ${y}`;
+  const emp = permSelectedEmployee();
+  const selected = new Set(state.calendarDraft || []);
+  const first = new Date(y, m - 1, 1);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const startOffset = (first.getDay() + 6) % 7; // lunes = 0
+  const dows = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
+  let html = dows.map(d => `<div class="cal-dow">${d}</div>`).join("");
+  for (let i = 0; i < startOffset; i++) html += `<div class="cal-empty"></div>`;
+  const today = state.today || new Date().toISOString().slice(0, 10);
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    const off = permRestDay(iso, emp);
+    const cls = ["cal-day", off ? "off" : "", selected.has(iso) ? "selected" : "",
+      iso === today ? "today" : ""].filter(Boolean).join(" ");
+    html += `<button type="button" class="${cls}" data-date="${iso}" title="${off ? "Día de descanso (se omite)" : "Día laboral"}">${day}</button>`;
+  }
+  box.innerHTML = html;
+  box.querySelectorAll("button[data-date]").forEach(btn => {
+    btn.addEventListener("click", () => toggleCalendarDate(btn.dataset.date));
+  });
+  updateCalendarInfo();
+}
+
 function collectPermissionRange() {
   const eid = $("#permEmployee").value;
-  const start = $("#permStart").value;
-  const end = $("#permEnd").value;
   const type = $("#permType").value;
   const timed = isTimedPermType(type);
   const lateHours = timed ? Number($("#permLateHours").value || 0) : 0;
@@ -1634,16 +1879,34 @@ function collectPermissionRange() {
     noteParts.push(`Retardo/salida anticipada: ${lateHours} h registradas, ${discountHours} h descontadas.`);
   }
   if (rawNotes) noteParts.push(rawNotes);
-  if (!eid || !start || !end) { showAlert("Completa empleado y fechas", "error"); return null; }
-  if (end < start) { showAlert("La fecha final no puede ser anterior a la inicial", "error"); return null; }
+  const cal = calendarSelectedInfo();
+  const useCalendar = cal.dates.length > 0;
+  let start = $("#permStart").value;
+  let end = $("#permEnd").value;
+  let days;
+  if (!eid) { showAlert("Selecciona un empleado", "error"); return null; }
+  if (useCalendar) {
+    if (!cal.working.length) {
+      showAlert("Los días elegidos en el calendario son de descanso; elige al menos un día laboral.", "error");
+      return null;
+    }
+    start = cal.working[0];
+    end = cal.working[cal.working.length - 1];
+    days = cal.working.length;
+  } else {
+    if (!start || !end) { showAlert("Elige días en el calendario o completa Desde y Hasta", "error"); return null; }
+    if (end < start) { showAlert("La fecha final no puede ser anterior a la inicial", "error"); return null; }
+    days = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
+  }
   if (timed && discountHours > 12) { showAlert("Las horas a descontar no pueden superar 12", "error"); return null; }
-  const emp = (state.activeEmployees || []).find(e => e.id === Number(eid));
-  const days = Math.round((Date.parse(end) - Date.parse(start)) / 86400000) + 1;
-  const daily = emp ? Number(emp.daily_salary || 0) : 0;
-  const hourly = daily / (Number(emp && emp.workday_hours) || 12);
+  const emp = permSelectedEmployee();
+  const refDate = (useCalendar ? start : null) || $("#permStart").value || state.today;
+  const hourly = employeeHourlyDaily(emp, refDate) / (Number(emp && emp.workday_hours) || 12);
   return {
     eid: Number(eid), start, end, type, timed, lateHours, discountHours,
     expected, notes: noteParts.join(" "), days,
+    dates: useCalendar ? cal.dates : null,
+    skippedRest: useCalendar ? cal.skipped : [],
     employee: emp ? emp.full_name : ("Empleado #" + eid),
     hourly, discountMoney: discountHours * hourly,
     fileInput: $("#permFile")
@@ -1656,11 +1919,19 @@ function openPermissionConfirm() {
   pendingPermission = data;
   const rows = [
     ["Empleado", data.employee],
-    ["Novedad", data.type],
-    ["Desde", fmtDateShort(data.start)],
-    ["Hasta", fmtDateShort(data.end)],
-    ["Días", data.days + (data.days === 1 ? " día" : " días")]
+    ["Novedad", data.type]
   ];
+  if (data.dates) {
+    rows.push(["Días laborales (" + data.days + ")", data.dates
+      .filter(d => !data.skippedRest.includes(d)).map(fmtDateShort).join(", ")]);
+    if (data.skippedRest.length) {
+      rows.push(["Días de descanso omitidos", data.skippedRest.map(fmtDateShort).join(", ") + " (no se descuentan)"]);
+    }
+  } else {
+    rows.push(["Desde", fmtDateShort(data.start)]);
+    rows.push(["Hasta", fmtDateShort(data.end)]);
+    rows.push(["Días", data.days + (data.days === 1 ? " día" : " días")]);
+  }
   if (data.timed) {
     rows.push(["Horas de retardo", fmtNum(data.lateHours) + " h"]);
     rows.push(["Horas a descontar", fmtNum(data.discountHours) + " h" +
@@ -1674,7 +1945,9 @@ function openPermissionConfirm() {
     `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
   const warn = $("#noveltyConfirmWarning");
   if (data.type === "Remunerado" && !file) {
-    warn.textContent = "Este Remunerado no tiene soporte. Al cerrar la quincena se convertirá en Permiso no remunerado ($85.000 por día).";
+    const emp = permSelectedEmployee();
+    const pkg = employeeDailyPackage(emp, data.start);
+    warn.textContent = `Este Remunerado no tiene soporte. Al cerrar la quincena se convertirá en Permiso no remunerado (descuento del día según su grupo: ${fmtMoney(pkg)} por día).`;
     warn.classList.remove("hidden");
   } else {
     warn.classList.add("hidden");
@@ -1696,21 +1969,31 @@ async function confirmPermissionRange() {
   btn.textContent = "Registrando…";
   try {
     const path = await uploadIfAny(data.fileInput, data.start, data.start + "_permiso_" + data.eid);
-    const res = await api("/api/permissions/range", {
-      method: "POST",
-      body: {
-        employee_id: data.eid, start_date: data.start, end_date: data.end,
-        absence_type: data.type, attachment_path: path, notes: data.notes,
-        expected_time: data.expected, discount_hours: data.discountHours
-      }
-    });
+    const body = {
+      employee_id: data.eid,
+      absence_type: data.type, attachment_path: path, notes: data.notes,
+      expected_time: data.expected, discount_hours: data.discountHours
+    };
+    if (data.dates && data.dates.length) {
+      body.dates = data.dates;
+    } else {
+      body.start_date = data.start;
+      body.end_date = data.end;
+    }
+    const res = await api("/api/permissions/range", { method: "POST", body });
     closePermissionConfirm();
-    showAlert(`Novedad "${data.type}" registrada en ${res.saved} día(s)`, "success");
+    let msg = `Novedad "${data.type}" registrada en ${res.saved} día(s)`;
+    if (res.skipped && res.skipped.length) {
+      msg += `. Se omitieron ${res.skipped.length} día(s) no laborable(s) o anterior(es) al ingreso: ${res.skipped.map(fmtDateShort).join(", ")}`;
+    }
+    showAlert(msg, "success");
     $("#permFile").value = "";
     $("#permNotes").value = "";
     $("#permExpectedTime").value = "";
     $("#permLateHours").value = "";
     $("#permDiscountHours").value = "";
+    state.calendarDraft = [];
+    renderPermCalendar();
     updatePermHoursHint();
     await Promise.all([loadAttendanceDay(), loadCompliance()]);
     await loadPermitRecords();
@@ -2696,7 +2979,34 @@ document.addEventListener("keydown", (e) => {
   if (!$("#deactivateModal").classList.contains("hidden")) closeDeactivateModal();
 });
 $("#permType").addEventListener("change", updatePermTypeHint);
-$("#permEmployee").addEventListener("change", updatePermHoursHint);
+$("#permEmployee").addEventListener("change", () => {
+  updatePermHoursHint();
+  renderPermCalendar();
+});
+$("#permStart").addEventListener("change", () => {
+  if (!(state.calendarDraft || []).length && $("#permStart").value) {
+    state.calendarMonth = $("#permStart").value.slice(0, 7);
+    renderPermCalendar();
+  }
+});
+$("#calPrev").addEventListener("click", () => {
+  ensureCalendarMonth();
+  const [y, m] = state.calendarMonth.split("-").map(Number);
+  const d = new Date(y, m - 2, 1);
+  state.calendarMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  renderPermCalendar();
+});
+$("#calNext").addEventListener("click", () => {
+  ensureCalendarMonth();
+  const [y, m] = state.calendarMonth.split("-").map(Number);
+  const d = new Date(y, m, 1);
+  state.calendarMonth = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  renderPermCalendar();
+});
+$("#calClear").addEventListener("click", () => {
+  state.calendarDraft = [];
+  renderPermCalendar();
+});
 $("#permLateHours").addEventListener("input", () => {
   $("#permDiscountHours").value = $("#permLateHours").value;
   updatePermHoursHint();
@@ -2708,7 +3018,10 @@ $("#btnExportAttendance").addEventListener("click", () => {
 
 $("#attEditCancel").addEventListener("click", closeAttendanceEdit);
 $("#attEditSave").addEventListener("click", saveAttendanceEdit);
-$("#attEditType").addEventListener("change", updateAttendanceEditTimed);
+$("#attEditType").addEventListener("change", () => {
+  updateAttendanceEditTimed();
+  syncDriverStartFromType();
+});
 $("#attendanceEditModal").addEventListener("click", (e) => {
   if (e.target.id === "attendanceEditModal") closeAttendanceEdit();
 });
