@@ -86,13 +86,26 @@
     const btn = $("#btnKioskMark");
     btn.disabled = true; btn.textContent = "Registrando…";
     try {
-      const res = await fetch("/api/kiosk/mark", {
+      const payload = { username, pin, mark_type };
+      let res = await fetch("/api/kiosk/mark", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username, pin, mark_type })
+        body: JSON.stringify(payload)
       });
-      const data = await res.json().catch(() => ({}));
+      let data = await res.json().catch(() => ({}));
+      if (res.ok && data.needs_holiday_confirm) {
+        const ok = window.confirm(data.message || "Hoy es día festivo no laborado. ¿Quiere realizar la acción?");
+        if (!ok) { showBox(msg, "Marca cancelada: hoy es día festivo no laborado.", "info"); return; }
+        payload.confirm_holiday = true;
+        res = await fetch("/api/kiosk/mark", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        data = await res.json().catch(() => ({}));
+      }
       if (!res.ok) { showBox(msg, data.error || "No se pudo registrar la marca.", "error"); return; }
       $("#kPin").value = "";
       $("#kMark").value = "";

@@ -94,6 +94,15 @@ const state = {
   punctuality: [],
   bonusPositions: [],
   currentUser: null,
+  currentTab: "dashboard",
+  holidays: [],
+  holidayMap: {},
+  holidayLoaded: false,
+  attDirtyRows: new Set(),
+  attSavingRows: new Set(),
+  attDateShown: "",
+  attLoading: false,
+  attAutoRefreshStarted: false,
   accessFilter: "",
   permissionDays: [],
   calendarMonth: null,
@@ -164,6 +173,97 @@ async function api(path, opts = {}) {
   }
   if (!res.ok) throw new Error((data && data.error) || ("Error HTTP " + res.status));
   return data;
+}
+
+/* ---------------- confirmaciones y festivos ---------------- */
+let pendingConfirm = null;
+function askConfirm(opts) {
+  const o = opts || {};
+  return new Promise(resolve => {
+    pendingConfirm = resolve;
+    const modal = $("#confirmActionModal");
+    if (!modal) { resolve(window.confirm(o.message || "¿Continuar?")); return; }
+    $("#confirmActionTitle").textContent = o.title || "Confirmar acción";
+    $("#confirmActionBody").innerHTML = o.html || esc(o.message || "");
+    const ok = $("#confirmActionOk");
+    ok.textContent = o.okText || "Continuar";
+    ok.className = "btn " + (o.okClass || "success");
+    $("#confirmActionCancel").textContent = o.cancelText || "Cancelar";
+    modal.classList.remove("hidden");
+    ok.focus();
+  });
+}
+function resolveConfirm(result) {
+  const modal = $("#confirmActionModal");
+  if (modal) modal.classList.add("hidden");
+  if (pendingConfirm) {
+    const fn = pendingConfirm;
+    pendingConfirm = null;
+    fn(!!result);
+  }
+}
+function isConfirmOpen() {
+  const modal = $("#confirmActionModal");
+  return !!(modal && !modal.classList.contains("hidden"));
+}
+
+/* Llama a la API y, si el servidor pide confirmar un dia festivo no laborado,
+   muestra el modal de advertencia y reintenta con confirm_holiday=true. */
+async function apiWithHolidayConfirm(url, opts) {
+  const options = opts || {};
+  const res = await api(url, options);
+  if (res && res.needs_holiday_confirm) {
+    const ok = await askConfirm({
+      title: "Día festivo no laborado",
+      html: `<p>${esc(res.message || "La fecha es día festivo no laborado. ¿Quiere realizar la acción?")}</p>`,
+      okText: "Sí, continuar"
+    });
+    if (!ok) {
+      const err = new Error("Acción cancelada");
+      err.cancelled = true;
+      throw err;
+    }
+    const body = Object.assign({}, options.body || {}, { confirm_holiday: true });
+    return api(url, Object.assign({}, options, { body }));
+  }
+  return res;
+}
+
+/* Similar al anterior, para registrar festivos con vacaciones/faltas ya programadas. */
+async function apiWithConflictConfirm(url, opts) {
+  const options = opts || {};
+  const res = await api(url, options);
+  if (res && res.needs_conflict_confirm) {
+    const ok = await askConfirm({
+      title: "Registros en día festivo",
+      html: `<p>${esc(res.message || "Hay registros de vacaciones o faltas en la fecha del festivo.")}</p>`,
+      okText: "Sí, quitar y continuar"
+    });
+    if (!ok) return Object.assign({}, res, { cancelled: true });
+    const body = Object.assign({}, options.body || {}, { confirm_conflict: true });
+    return api(url, Object.assign({}, options, { body }));
+  }
+  return res;
+}
+
+async function loadHolidays() {
+  try {
+    const rows = await api("/api/holidays");
+    state.holidays = rows || [];
+    state.holidayMap = {};
+    state.holidays.forEach(h => { state.holidayMap[h.date] = h.name; });
+    state.holidayLoaded = true;
+  } catch (e) {
+    if (!state.holidays) state.holidays = [];
+    if (!state.holidayMap) state.holidayMap = {};
+  }
+  return state.holidays;
+}
+async function ensureHolidays() {
+  if (!state.holidayLoaded) await loadHolidays();
+}
+function holidayName(iso) {
+  return (state.holidayMap || {})[iso] || null;
 }
 
 /* ---------------- sesion ---------------- */
@@ -250,6 +350,7 @@ async function startAppData() {
   setDefaults();
   await checkHealth();
   await loadAbsenceTypes();
+  await loadHolidays();
   await loadEmployees();
   await loadDashboard();
   const initial = (location.hash || "").replace("#", "");
@@ -317,6 +418,7 @@ const TAB_LOADERS = {
 };
 
 function activateTab(tab) {
+  state.currentTab = tab;
   $$("nav button[data-tab]").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
   $$(".tab-panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + tab));
   if (history.replaceState) history.replaceState(null, "", "#" + tab);
@@ -1034,6 +1136,7 @@ function chooseEmployeeMenuAction(id, action) {
 async function initAttendanceTab() {
   if (!state.absenceTypes.length) await loadAbsenceTypes();
   if (!state.activeEmployees) await loadActiveEmployeesForSelects();
+  startAttendanceAutoRefresh();
   await loadAttendanceDay();
   await loadCompliance();
 }
@@ -1284,6 +1387,7 @@ function updatePermTypeHint() {
 async function initPermitsTab() {
   if (!state.absenceTypes.length) await loadAbsenceTypes();
   if (!state.activeEmployees) await loadActiveEmployeesForSelects();
+  await loadHolidays();
   updatePermTypeHint();
   renderPermCalendar();
   const sel = $("#permListEmployee");
@@ -1311,7 +1415,7 @@ async function loadPermitRecords() {
     if (countEl) countEl.textContent = `· ${rows.length} registro(s)`;
     const tbody = $("#permitRecordsTable");
     if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="8" class="empty">No hay novedades en ese rango.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="9" class="empty">No hay novedades en ese rango.</td></tr>`;
       return;
     }
     tbody.innerHTML = rows.map(r => {
@@ -1326,6 +1430,7 @@ async function loadPermitRecords() {
         <td class="num">${fmtMoney(r.discounted_amount)}</td>
         <td>${anexo}</td>
         <td class="hint" style="white-space:normal;margin:0">${esc(r.observation || "")}</td>
+        <td>${r.updated_by_name ? `<b>${esc(r.updated_by_name)}</b>` : '<span class="hint">—</span>'}${r.edited_at ? `<div class="hint" style="margin:0">${esc(String(r.edited_at).slice(0, 16))}</div>` : ""}</td>
         <td>
           <button class="btn small secondary" onclick="openAttendanceEdit(${r.id}, 'novelties')">Editar</button>
           <button class="btn small danger" onclick="deleteAttendance(${r.id})">Eliminar</button>
@@ -1335,16 +1440,244 @@ async function loadPermitRecords() {
   } catch (err) { showAlert(err.message, "error"); }
 }
 
-async function loadAttendanceDay() {
+function recalcAttendanceRow(tr) {
+  if (!tr) return;
+  if (tr.dataset.driver === "1") {
+    const box = tr.querySelector(".in-start");
+    if (!box || box.disabled) return;
+    const checked = box.checked;
+    const cell = tr.querySelector(".st-cell");
+    cell.className = "st-cell " + (checked ? "status-cumple" : "status-no");
+    cell.textContent = checked ? "Inicio registrado" : (tr.dataset.att ? "Sin inicio" : "Sin registro");
+    return;
+  }
+  const entryEl = tr.querySelector(".in-entry");
+  const exitEl = tr.querySelector(".in-exit");
+  const mealEl = tr.querySelector(".in-meal");
+  const entry = entryEl ? entryEl.value : "";
+  const exit = exitEl ? exitEl.value : "";
+  const meal = mealEl ? mealEl.value : 0;
+  const hoursCell = tr.querySelector(".hours-cell");
+  const minsCell = tr.querySelector(".mins-cell");
+  const cell = tr.querySelector(".st-cell");
+  if (!entry) {
+    if (hoursCell) hoursCell.textContent = "0";
+    if (minsCell) minsCell.textContent = "—";
+    if (cell) { cell.className = "st-cell"; cell.textContent = "—"; }
+    return;
+  }
+  const h = hoursBetween(entry, exit, meal);
+  if (hoursCell) hoursCell.textContent = fmtNum(h);
+  const m = minutesLate(tr.dataset.scheduled, entry);
+  const t = Number($("#attTolerance").value || 0);
+  const s = arrStatus(m, t);
+  if (minsCell) minsCell.textContent = m;
+  if (cell) { cell.className = "st-cell " + s.cls; cell.textContent = s.label; }
+}
+
+function attRowSnapshot(tr) {
+  if (tr.dataset.driver === "1") {
+    const box = tr.querySelector(".in-start");
+    return JSON.stringify({ start: box ? box.checked : false });
+  }
+  return JSON.stringify({
+    entry: (tr.querySelector(".in-entry") || {}).value || "",
+    exit: (tr.querySelector(".in-exit") || {}).value || "",
+    meal: (tr.querySelector(".in-meal") || {}).value || ""
+  });
+}
+
+function attPayloadForRow(tr) {
+  const eid = Number(tr.dataset.emp);
+  const existing = (state.attendanceRows || []).find(a => Number(a.employee_id) === eid) || {};
+  const arr = (state.attendanceArrivals || []).find(a => Number(a.employee_id) === eid) || {};
+  if (tr.dataset.driver === "1") {
+    if (tr.dataset.drvLeave === "1") return null;
+    const box = tr.querySelector(".in-start");
+    const checked = !!(box && box.checked);
+    const wasStarted = existing.origin === "Inicio de jornada" || !!existing.entry_time;
+    if (!checked && !wasStarted) return null;
+    return {
+      record: {
+        employee_id: eid,
+        start_only: checked,
+        scheduled_entry: existing.scheduled_entry || tr.dataset.scheduled || "07:00",
+        absence_type: existing.absence_type || "Ninguna",
+        observation: existing.observation || "",
+        attachment_path: existing.attachment_path || null
+      },
+      arrival: null
+    };
+  }
+  const entry = tr.querySelector(".in-entry").value || null;
+  const exit = tr.querySelector(".in-exit").value || null;
+  const hadTimes = !!(existing.entry_time || existing.exit_time);
+  if (!entry && !exit && !hadTimes) return null;
+  const mealMinutes = Math.max(0, Number(tr.querySelector(".in-meal").value || 0));
+  const record = {
+    employee_id: eid,
+    scheduled_entry: existing.scheduled_entry || tr.dataset.scheduled || "07:00",
+    entry_time: entry,
+    exit_time: exit,
+    meal_hours: Math.round(mealMinutes / 60 * 10000) / 10000,
+    absence_type: existing.absence_type || "Ninguna",
+    observation: existing.observation || "",
+    attachment_path: existing.attachment_path || null
+  };
+  let arrival = null;
+  if (entry) {
+    arrival = {
+      employee_id: eid,
+      expected_time: existing.scheduled_entry || arr.expected_time || "07:00",
+      actual_time: entry,
+      notes: arr.notes || existing.observation || ""
+    };
+  }
+  return { record, arrival };
+}
+
+function attSetRowStatus(tr, kind, text) {
+  const el = tr.querySelector(".save-status");
+  if (!el) return;
+  el.dataset.status = kind || "";
+  el.textContent = text || "";
+  el.className = "save-status " + (kind || "");
+}
+
+function attIsRowRegistered(e, a) {
+  if (!a || !a.id) return false;
+  const absence = a.absence_type || "Ninguna";
+  if (isDriverEmployee(e)) {
+    const autoFalta = a.origin === "Automática" && absence === "Falta injustificada";
+    const leave = DRIVER_LEAVE_TYPES.includes(absence) && !autoFalta;
+    if (leave) return true;
+    return a.origin === "Inicio de jornada" || !!a.entry_time;
+  }
+  return !!(a.entry_time || a.exit_time || absence !== "Ninguna");
+}
+
+function attRegistrationTime(a) {
+  if (!a) return "99:99:99";
+  if (a.entry_time) return String(a.entry_time).slice(0, 8);
+  if (a.mark_start_time) return String(a.mark_start_time).slice(11, 19) || "99:99:99";
+  if (a.updated_at) return String(a.updated_at).slice(11, 19) || "99:99:99";
+  return "99:99:99";
+}
+
+function attNoveltyText(a) {
+  if (!a || !a.id) return "Sin registro";
+  const t = a.absence_type || "Ninguna";
+  return t === "Ninguna" ? "-" : esc(t) + (a.origin === "Automática" ? " (automática)" : "");
+}
+
+function attActionsHtml(a) {
+  return a && a.id
+    ? `<button class="btn small secondary" onclick="openAttendanceEdit(${a.id})">Validar / Editar</button>
+       <button class="btn small danger" onclick="deleteAttendance(${a.id})">Eliminar</button>`
+    : `<span class="hint">—</span>`;
+}
+
+function attUpdateRowMeta(tr, a) {
+  if (!tr || !a) return;
+  tr.dataset.att = a.id || "";
+  const novelty = tr.querySelector(".novelty-cell");
+  if (novelty) novelty.innerHTML = attNoveltyText(a);
+  const actions = tr.querySelector(".row-actions");
+  if (actions) actions.innerHTML = attActionsHtml(a);
+}
+
+function attApplySavedRow(row) {
+  if (!row) return null;
+  const list = state.attendanceRows || (state.attendanceRows = []);
+  const idx = list.findIndex(x => Number(x.employee_id) === Number(row.employee_id));
+  if (idx >= 0) {
+    list[idx] = Object.assign({}, list[idx], row);
+    return list[idx];
+  }
+  list.push(row);
+  return row;
+}
+
+function updateAttendanceSummary() {
+  const tbody = $("#attendanceTable");
+  if (!tbody) return;
+  const rows = $$("#attendanceTable tr[data-emp]");
+  const byEmp = {};
+  (state.attendanceRows || []).forEach(a => { byEmp[a.employee_id] = a; });
+  const d = ($("#attDate") || {}).value || "";
+  const isHolidayDay = !!holidayName(d);
+  const wd = d ? new Date(d + "T12:00:00").getDay() : -1;
+  const restTypes = ["Descanso autorizado", "Descanso / Festivo"];
+  let pending = 0, registered = 0, novelty = 0, rest = 0, hours = 0;
+  rows.forEach(tr => {
+    const eid = Number(tr.dataset.emp);
+    const emp = (state.activeEmployees || []).find(e => Number(e.id) === eid) || {};
+    const a = byEmp[eid] || {};
+    const absence = a.absence_type || "Ninguna";
+    let isReg = false, worked = 0, isRest = false, isNov = false;
+    if (tr.dataset.driver === "1") {
+      const box = tr.querySelector(".in-start");
+      const leave = tr.dataset.drvLeave === "1";
+      isReg = !leave && !!(box && box.checked);
+      if (!isReg && DRIVER_LEAVE_TYPES.includes(absence)) isNov = true;
+    } else {
+      const entry = (tr.querySelector(".in-entry") || {}).value || "";
+      const exit = (tr.querySelector(".in-exit") || {}).value || "";
+      isReg = !!(entry || exit);
+      worked = entry && exit ? hoursBetween(entry, exit, (tr.querySelector(".in-meal") || {}).value || 0) : 0;
+    }
+    if (!isReg) {
+      if (restTypes.includes(absence)) isRest = true;
+      else if (isHolidayDay || wd === 0 || (wd === 6 && (emp.work_days || "L-S") === "L-V")) {
+        if (absence === "Ninguna") isRest = true; else isNov = true;
+      } else if (absence !== "Ninguna") isNov = true;
+    }
+    if (isReg) { registered++; hours += worked; }
+    else if (isNov) novelty++;
+    else if (isRest) rest++;
+    else pending++;
+  });
+  const set = (id, val) => { const el = $(id); if (el) el.textContent = val; };
+  set("#attSumPending", pending);
+  set("#attSumRegistered", registered);
+  set("#attSumNovelty", novelty);
+  set("#attSumRest", rest);
+  set("#attSumHours", fmtNum(Math.round(hours * 100) / 100) + " h");
+  const badge = $("#attPendingBadge");
+  if (badge) {
+    badge.textContent = `Pendientes: ${pending}`;
+    badge.className = "badge " + (pending ? "inactive" : "active");
+  }
+  const hint = $("#attSummaryHint");
+  if (hint) {
+    hint.textContent = `Total activos: ${rows.length}${d ? " · " + fmtDateShort(d) : ""} · Actualizado ${new Date().toLocaleTimeString("es-CO", { hour12: false })}`;
+  }
+}
+
+async function loadAttendanceDay(opts) {
+  const options = opts || {};
   const d = $("#attDate").value;
   if (!d) return;
+  if (state.attLoading) return;
+  state.attLoading = true;
   try {
     if (!state.activeEmployees) await loadActiveEmployeesForSelects();
-    const tol = Number($("#attTolerance").value || 10);
+    await ensureHolidays();
+    const tol = Number($("#attTolerance").value || 15);
     const [existing, arrivals] = await Promise.all([
       api("/api/attendance?date=" + d),
       api("/api/arrival?date=" + d)
     ]);
+    if ($("#attDate").value !== d) return;
+    const signature = d + "|" + JSON.stringify(existing) + "|" + JSON.stringify(arrivals);
+    if (options.silent && state.attSignature === signature) {
+      updateAttendanceSummary();
+      return;
+    }
+    state.attSignature = signature;
+    state.attDateShown = d;
+    state.attDirtyRows = new Set();
+    state.attSavingRows = new Set();
     state.attendanceRows = existing;
     state.attendanceArrivals = arrivals;
     const byEmp = {};
@@ -1352,32 +1685,49 @@ async function loadAttendanceDay() {
     const arrByEmp = {};
     arrivals.forEach(a => { arrByEmp[a.employee_id] = a; });
 
+    const notice = $("#attHolidayNotice");
+    if (notice) {
+      const hname = holidayName(d);
+      if (hname) {
+        notice.textContent = `El ${fmtDateShort(d)} es día festivo no laborado (${hname}). No se generan faltas automáticas ni permisos/vacaciones; cualquier acción sobre este día pedirá confirmación.`;
+        notice.classList.remove("hidden");
+      } else {
+        notice.classList.add("hidden");
+      }
+    }
+
     const tbody = $("#attendanceTable");
     if (!state.activeEmployees.length) {
       tbody.innerHTML = `<tr><td colspan="10" class="empty">No hay empleados activos.</td></tr>`;
+      updateAttendanceSummary();
       return;
     }
-    tbody.innerHTML = state.activeEmployees.map(e => {
+    const sorted = state.activeEmployees.slice().sort((ea, eb) => {
+      const ra = attIsRowRegistered(ea, byEmp[ea.id]);
+      const rb = attIsRowRegistered(eb, byEmp[eb.id]);
+      if (ra !== rb) return ra ? 1 : -1;
+      if (!ra) return (ea.full_name || "").localeCompare(eb.full_name || "", "es");
+      const ta = attRegistrationTime(byEmp[ea.id]);
+      const tb = attRegistrationTime(byEmp[eb.id]);
+      if (ta !== tb) return ta.localeCompare(tb);
+      return (ea.full_name || "").localeCompare(eb.full_name || "", "es");
+    });
+    tbody.innerHTML = sorted.map(e => {
       const a = byEmp[e.id] || {};
       const arr = arrByEmp[e.id] || {};
       const driver = isDriverEmployee(e);
       const scheduled = a.scheduled_entry || e.entry_time || arr.expected_time || "07:00";
-      const actual = a.entry_time || arr.actual_time || "";
-      const mins = minutesLate(scheduled, actual);
-      const st = arrStatus(mins, tol);
+      const driverStart = a.entry_time || (a.mark_start_time ? String(a.mark_start_time).slice(11, 16) : "") || arr.actual_time || "";
+      const actual = driver ? driverStart : (a.entry_time || arr.actual_time || "");
+      const mins = actual ? minutesLate(scheduled, actual) : 0;
+      const st = actual ? arrStatus(mins, tol) : { key: "none", label: "—", cls: "" };
       const hours = a.id ? fmtNum(a.worked_hours) : "0";
       const lockTime = (state.currentUser || {}).role !== "superadmin";
       const rowMeal = a.id && a.meal_hours != null
         ? Math.round(Number(a.meal_hours) * 60)
         : Math.round(Number(e.meal_minutes ?? 60));
-      let novelty = "Sin registro";
-      if (a.id) {
-        novelty = !a.absence_type || a.absence_type === "Ninguna" ? "-" : esc(a.absence_type) + (a.origin === "Automática" ? " (automática)" : "");
-      }
-      const actions = a.id
-        ? `<button class="btn small secondary" onclick="openAttendanceEdit(${a.id})">Validar / Editar</button>
-           <button class="btn small danger" onclick="deleteAttendance(${a.id})">Eliminar</button>`
-        : `<span class="hint">—</span>`;
+      const novelty = attNoveltyText(a);
+      const actions = `<div class="save-status"></div><div class="row-actions">${attActionsHtml(a)}</div>`;
       if (driver) {
         const drvAutoFalta = a.origin === "Automática" && (a.absence_type || "Ninguna") === "Falta injustificada";
         const drvLeave = DRIVER_LEAVE_TYPES.includes(a.absence_type || "Ninguna") && !drvAutoFalta;
@@ -1388,18 +1738,18 @@ async function loadAttendanceDay() {
         const drvCls = started ? "status-cumple" : (drvLeave ? "status-medio" : "status-no");
         const startTitle = drvLeave
           ? "Tiene una novedad de día completo; edítala o elimínala para marcar el inicio de jornada"
-          : "Marcar si el conductor inició la jornada (sin horas de entrada/salida)";
+          : "Marcar si el conductor inició la jornada (la hora de inicio cuenta para el cumplimiento)";
         return `<tr data-emp="${e.id}" data-att="${a.id || ""}" data-driver="1" data-drv-leave="${drvLeave ? "1" : "0"}" data-scheduled="${esc(scheduled)}">
           <td><b>${esc(e.full_name)}</b><div class="hint" style="margin:0">${esc(e.position || "")} · solo inicio de jornada</div></td>
           <td class="num">${fmtNum(e.workday_hours)} h</td>
           <td class="num"><span class="hint">—</span></td>
-          <td><label class="driver-start" title="${esc(startTitle)}"><input type="checkbox" class="in-start" ${started ? "checked" : ""} ${drvLeave ? "disabled" : ""}> Inició jornada</label></td>
+          <td><label class="driver-start" title="${esc(startTitle)}"><input type="checkbox" class="in-start" ${started ? "checked" : ""} ${drvLeave ? "disabled" : ""}> Inició jornada</label>${started && actual ? `<div class="hint" style="margin:2px 0 0">Inicio: <b>${esc(actual)}</b></div>` : (started ? '<div class="hint" style="margin:2px 0 0">Inicio: sin hora</div>' : "")}</td>
           <td class="num"><span class="hint">—</span></td>
           <td class="num hours-cell">—</td>
           <td class="num mins-cell">—</td>
           <td class="st-cell ${drvCls}">${drvStatus}</td>
-          <td>${novelty}</td>
-          <td>${actions}</td>
+          <td class="novelty-cell">${novelty}</td>
+          <td class="actions-cell">${actions}</td>
         </tr>`;
       }
       return `<tr data-emp="${e.id}" data-att="${a.id || ""}" data-scheduled="${esc(scheduled)}">
@@ -1409,45 +1759,56 @@ async function loadAttendanceDay() {
         <td><input class="cell in-entry" type="time" value="${esc(actual)}" ${lockTime ? "disabled title=\"Solo el Administrador registra o corrige las horas\"" : ""}></td>
         <td><input class="cell in-exit" type="time" value="${esc(a.exit_time || "")}" ${lockTime ? "disabled title=\"Solo el Administrador registra o corrige las horas\"" : ""}></td>
         <td class="num hours-cell">${hours}</td>
-        <td class="num mins-cell">${mins}</td>
+        <td class="num mins-cell">${actual ? mins : "—"}</td>
         <td class="st-cell ${st.cls}">${st.label}</td>
-        <td>${novelty}</td>
-        <td>${actions}</td>
+        <td class="novelty-cell">${novelty}</td>
+        <td class="actions-cell">${actions}</td>
       </tr>`;
     }).join("");
 
-    const recalcRow = tr => {
+    tbody.querySelectorAll("tr[data-emp]").forEach(tr => {
+      tr.dataset.savedSnap = attRowSnapshot(tr);
       if (tr.dataset.driver === "1") {
         const box = tr.querySelector(".in-start");
-        if (box.disabled) return;
-        const checked = box.checked;
-        const cell = tr.querySelector(".st-cell");
-        cell.className = "st-cell " + (checked ? "status-cumple" : "status-no");
-        cell.textContent = checked ? "Inicio registrado" : (tr.dataset.att ? "Sin inicio" : "Sin registro");
+        if (box) {
+          box.addEventListener("change", () => {
+            recalcAttendanceRow(tr);
+            attMarkRowDirty(tr);
+            attQueueRowSave(tr);
+            updateAttendanceSummary();
+          });
+        }
         return;
       }
-      const entry = tr.querySelector(".in-entry").value;
-      const exit = tr.querySelector(".in-exit").value;
-      const h = hoursBetween(entry, exit, tr.querySelector(".in-meal").value);
-      tr.querySelector(".hours-cell").textContent = fmtNum(h);
-      const m = minutesLate(tr.dataset.scheduled, entry);
-      const t = Number($("#attTolerance").value || 0);
-      const s = arrStatus(m, t);
-      tr.querySelector(".mins-cell").textContent = m;
-      const cell = tr.querySelector(".st-cell");
-      cell.className = "st-cell " + s.cls;
-      cell.textContent = s.label;
-    };
-    tbody.querySelectorAll("tr[data-emp]").forEach(tr => {
-      if (tr.dataset.driver === "1") {
-        tr.querySelector(".in-start").addEventListener("change", () => recalcRow(tr));
-        return;
-      }
-      tr.querySelector(".in-entry").addEventListener("change", () => recalcRow(tr));
-      tr.querySelector(".in-exit").addEventListener("change", () => recalcRow(tr));
-      tr.querySelector(".in-meal").addEventListener("input", () => recalcRow(tr));
+      const entryEl = tr.querySelector(".in-entry");
+      const exitEl = tr.querySelector(".in-exit");
+      const mealEl = tr.querySelector(".in-meal");
+      [entryEl, exitEl, mealEl].forEach(el => {
+        if (!el) return;
+        el.addEventListener("input", () => {
+          recalcAttendanceRow(tr);
+          attMarkRowDirty(tr);
+          updateAttendanceSummary();
+        });
+        el.addEventListener("change", () => {
+          recalcAttendanceRow(tr);
+          attMarkRowDirty(tr);
+          attQueueRowSave(tr);
+          updateAttendanceSummary();
+        });
+        el.addEventListener("blur", () => {
+          recalcAttendanceRow(tr);
+          if (attMarkRowDirty(tr)) attQueueRowSave(tr);
+          updateAttendanceSummary();
+        });
+      });
     });
-  } catch (err) { showAlert(err.message, "error"); }
+    updateAttendanceSummary();
+  } catch (err) {
+    if (!options.silent) showAlert(err.message, "error");
+  } finally {
+    state.attLoading = false;
+  }
 }
 
 async function restDayAll() {
@@ -1456,87 +1817,212 @@ async function restDayAll() {
   try {
     const prev = await api("/api/attendance/rest-day-all", { method: "POST", body: { work_date: d, dry_run: true } });
     if (!confirm(`Se marcarán ${prev.marked} empleados como descanso el ${d}. No se descuenta nada. ${prev.skipped} ya tienen marca o novedad y no se cambian. ¿Continuar?`)) return;
-    const res = await api("/api/attendance/rest-day-all", { method: "POST", body: { work_date: d } });
+    const res = await apiWithHolidayConfirm("/api/attendance/rest-day-all", { method: "POST", body: { work_date: d } });
     showAlert(`Descanso marcado para ${res.marked} empleado(s)`, "success");
     await Promise.all([loadAttendanceDay(), loadCompliance()]);
-  } catch (err) { showAlert(err.message, "error"); }
+  } catch (err) {
+    if (!err.cancelled) showAlert(err.message, "error");
+  }
 }
 
-async function saveAttendance() {
-  const d = $("#attDate").value;
-  if (!d) { showAlert("Selecciona una fecha", "error"); return; }
-  const rows = $$("#attendanceTable tr[data-emp]");
-  if (!rows.length) { showAlert("Primero carga el día", "error"); return; }
-  // Los campos ocultos de esta pestaña (ausencia, observación, soporte y entrada programada)
-  // se conservan tal como están en la base: aquí solo se captura entrada/salida y comida.
-  const byEmp = {};
-  (state.attendanceRows || []).forEach(a => { byEmp[a.employee_id] = a; });
-  const arrByEmp = {};
-  (state.attendanceArrivals || []).forEach(a => { arrByEmp[a.employee_id] = a; });
-  const records = [];
-  const arrivals = [];
+/* ---------------- autoguardado de asistencia ---------------- */
+let attSaveChain = Promise.resolve();
+let attQueueCount = 0;
+
+function attMarkRowDirty(tr) {
+  const eid = Number(tr.dataset.emp);
+  const snap = attRowSnapshot(tr);
+  const saved = tr.dataset.savedSnap || "";
+  if (snap !== saved) {
+    state.attDirtyRows.add(eid);
+    if (!tr._saving) attSetRowStatus(tr, "dirty", "Sin guardar");
+    return true;
+  }
+  state.attDirtyRows.delete(eid);
+  return false;
+}
+
+function attQueueRowSave(tr) {
+  if (!tr || !tr.isConnected) return;
+  if (tr._saveTimer) clearTimeout(tr._saveTimer);
+  tr._saveTimer = setTimeout(() => {
+    tr._saveTimer = null;
+    if (!tr.isConnected) return;
+    if (!attMarkRowDirty(tr)) return;
+    attQueueCount++;
+    attSaveChain = attSaveChain
+      .then(() => attSaveRowNow(tr))
+      .catch(() => {})
+      .finally(() => { attQueueCount = Math.max(0, attQueueCount - 1); });
+  }, 180);
+}
+
+function attRevertRowToSaved(tr) {
+  const saved = tr.dataset.savedSnap;
+  if (!saved) return;
   try {
-    for (const tr of rows) {
-      const eid = Number(tr.dataset.emp);
-      const existing = byEmp[eid] || {};
-      if (tr.dataset.driver === "1") {
-        // Si tiene una novedad de dia completo (distinta de la falta automatica),
-        // el inicio no se marca desde aqui: se edita o elimina la novedad.
-        if (tr.dataset.drvLeave === "1") continue;
-        const checked = tr.querySelector(".in-start").checked;
-        const wasStarted = existing.origin === "Inicio de jornada" || !!existing.entry_time;
-        if (!checked && !wasStarted) continue;
-        records.push({
-          employee_id: eid,
-          start_only: checked,
-          scheduled_entry: existing.scheduled_entry || tr.dataset.scheduled || "07:00",
-          absence_type: existing.absence_type || "Ninguna",
-          observation: existing.observation || "",
-          attachment_path: existing.attachment_path || null
-        });
-        continue;
-      }
-      const entry = tr.querySelector(".in-entry").value || null;
-      const exit = tr.querySelector(".in-exit").value || null;
-      if (!entry && !exit) continue;
-      records.push({
-        employee_id: eid,
-        scheduled_entry: existing.scheduled_entry || tr.dataset.scheduled || "07:00",
-        entry_time: entry, exit_time: exit,
-        meal_hours: Math.round(Math.max(0, Number(tr.querySelector(".in-meal").value || 0)) / 60 * 10000) / 10000,
-        absence_type: existing.absence_type || "Ninguna",
-        observation: existing.observation || "",
-        attachment_path: existing.attachment_path || null
-      });
-      if (entry) {
-        const arr = arrByEmp[eid] || {};
-        arrivals.push({
-          employee_id: eid,
-          expected_time: existing.scheduled_entry || arr.expected_time || "07:00",
-          actual_time: entry,
-          notes: arr.notes || existing.observation || ""
-        });
-      }
+    const snap = JSON.parse(saved);
+    if (tr.dataset.driver === "1") {
+      const box = tr.querySelector(".in-start");
+      if (box) box.checked = !!snap.start;
+    } else {
+      const setVal = (sel, v) => { const el = tr.querySelector(sel); if (el) el.value = v == null ? "" : v; };
+      setVal(".in-entry", snap.entry);
+      setVal(".in-exit", snap.exit);
+      setVal(".in-meal", snap.meal);
     }
-    if (!records.length) { showAlert("No hay filas con datos para guardar", "info"); return; }
-    const res = await api("/api/attendance/batch", {
-      method: "POST", body: { work_date: d, records: records }
-    });
-    // La misma pestaña registra la llegada del día (base para enlazar el QR futuro).
-    if (arrivals.length) {
+  } catch (e) { /* nada */ }
+}
+
+async function attSaveRowNow(tr) {
+  if (!tr || !tr.isConnected) return;
+  const eid = Number(tr.dataset.emp);
+  const workDate = $("#attDate") ? $("#attDate").value : "";
+  if (!workDate) return;
+  if (tr._retryTimer) { clearTimeout(tr._retryTimer); tr._retryTimer = null; }
+  const snap = attRowSnapshot(tr);
+  if (snap === tr.dataset.savedSnap) {
+    state.attDirtyRows.delete(eid);
+    if (!tr._saving) attSetRowStatus(tr, "", "");
+    updateAttendanceSummary();
+    return;
+  }
+  const payload = attPayloadForRow(tr);
+  if (!payload) {
+    // Fila sin datos que guardar (por ejemplo, comida en una fila vacía): no se crea registro.
+    tr.dataset.savedSnap = snap;
+    state.attDirtyRows.delete(eid);
+    state.attSavingRows.delete(eid);
+    attSetRowStatus(tr, "", "");
+    updateAttendanceSummary();
+    return;
+  }
+  tr._saving = true;
+  state.attSavingRows.add(eid);
+  attSetRowStatus(tr, "saving", "Guardando…");
+  try {
+    const body = { work_date: workDate, records: [payload.record] };
+    let res = await api("/api/attendance/batch", { method: "POST", body });
+    if (res && res.needs_holiday_confirm) {
+      attSetRowStatus(tr, "saving", "Esperando confirmación…");
+      const ok = await askConfirm({
+        title: "Día festivo no laborado",
+        html: `<p>${esc(res.message || "La fecha es día festivo no laborado. ¿Quiere realizar la acción?")}</p>`,
+        okText: "Sí, continuar"
+      });
+      if (!ok) {
+        attRevertRowToSaved(tr);
+        tr.dataset.savedSnap = attRowSnapshot(tr);
+        state.attDirtyRows.delete(eid);
+        state.attSavingRows.delete(eid);
+        tr._saving = false;
+        attSetRowStatus(tr, "", "");
+        recalcAttendanceRow(tr);
+        updateAttendanceSummary();
+        return;
+      }
+      body.confirm_holiday = true;
+      res = await api("/api/attendance/batch", { method: "POST", body });
+    }
+    if (Array.isArray(res.rows) && res.rows.length) {
+      const savedRow = attApplySavedRow(res.rows[0]);
+      attUpdateRowMeta(tr, savedRow);
+    }
+    if (payload.arrival) {
       await api("/api/arrival/batch", {
         method: "POST",
         body: {
-          record_date: d,
-          tolerance_minutes: Number($("#attTolerance").value || 10),
-          bonus_amount: 0, records: arrivals
+          record_date: workDate,
+          tolerance_minutes: Number($("#attTolerance").value || 15),
+          bonus_amount: 0,
+          records: [payload.arrival]
         }
       });
+      const arrList = state.attendanceArrivals || (state.attendanceArrivals = []);
+      const ai = arrList.findIndex(a => Number(a.employee_id) === eid);
+      if (ai >= 0) Object.assign(arrList[ai], payload.arrival);
+      else arrList.push(Object.assign({ employee_id: eid }, payload.arrival));
     }
-    showAlert(`Asistencia guardada: ${res.saved} registros · ${arrivals.length} llegada(s)`, "success");
-    await Promise.all([loadAttendanceDay(), loadCompliance()]);
-    await loadDashboard();
-  } catch (err) { showAlert(err.message, "error"); }
+    tr.dataset.savedSnap = snap;
+    tr._retryDelay = 0;
+    tr._errAlerted = false;
+    state.attSavingRows.delete(eid);
+    tr._saving = false;
+    const nowSnap = attRowSnapshot(tr);
+    if (nowSnap !== snap) {
+      state.attDirtyRows.add(eid);
+      attSetRowStatus(tr, "dirty", "Sin guardar");
+      attQueueRowSave(tr);
+    } else {
+      state.attDirtyRows.delete(eid);
+      attSetRowStatus(tr, "ok", "Guardado");
+    }
+    updateAttendanceSummary();
+    attScheduleSoftRefresh();
+  } catch (err) {
+    tr._saving = false;
+    state.attSavingRows.delete(eid);
+    state.attDirtyRows.add(eid);
+    attSetRowStatus(tr, "err", "Error, reintentando");
+    if (!tr._errAlerted) {
+      tr._errAlerted = true;
+      showAlert("No se pudo guardar la asistencia. Reintentando automáticamente…", "error");
+    }
+    const delay = Math.min((tr._retryDelay || 1500) * 2, 15000);
+    tr._retryDelay = delay;
+    if (tr._retryTimer) clearTimeout(tr._retryTimer);
+    tr._retryTimer = setTimeout(() => {
+      tr._retryTimer = null;
+      if (tr.isConnected) attQueueRowSave(tr);
+    }, delay);
+    updateAttendanceSummary();
+  }
+}
+
+function attCanAutoRefresh() {
+  if (document.hidden) return false;
+  const modalIds = ["attendanceEditModal", "noveltyConfirmModal", "confirmActionModal", "complianceDetailModal", "noveltyKpiModal"];
+  for (const id of modalIds) {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains("hidden")) return false;
+  }
+  const active = document.activeElement;
+  const table = $("#attendanceTable");
+  if (active && table && table.contains(active) && /^(INPUT|SELECT|TEXTAREA)$/.test(active.tagName)) return false;
+  if (state.attDirtyRows && state.attDirtyRows.size) return false;
+  if (state.attSavingRows && state.attSavingRows.size) return false;
+  if (attQueueCount > 0) return false;
+  return true;
+}
+
+function attScheduleSoftRefresh() {
+  if (state.attRefreshTimer) clearTimeout(state.attRefreshTimer);
+  state.attRefreshTimer = setTimeout(() => {
+    state.attRefreshTimer = null;
+    if (state.currentTab !== "attendance") return;
+    if (!attCanAutoRefresh()) {
+      attScheduleSoftRefresh();
+      return;
+    }
+    loadAttendanceDay({ silent: true });
+  }, 1200);
+}
+
+function startAttendanceAutoRefresh() {
+  if (state.attAutoRefreshStarted) return;
+  state.attAutoRefreshStarted = true;
+  setInterval(() => {
+    if (state.currentTab !== "attendance") return;
+    if (!$("#attDate") || !$("#attDate").value) return;
+    if (!attCanAutoRefresh()) return;
+    loadAttendanceDay({ silent: true });
+  }, 30000);
+  window.addEventListener("beforeunload", (e) => {
+    if (!state.attDirtyRows || !state.attDirtyRows.size) return;
+    e.preventDefault();
+    e.returnValue = "";
+    return "";
+  });
 }
 
 /* ---------------- edicion / borrado de registros ---------------- */
@@ -1634,7 +2120,7 @@ function openAttendanceEdit(id, source) {
   state.editingAttendance = a;
   $("#attEditId").value = a.id;
   $("#attEditIntro").textContent =
-    `${a.full_name || "Empleado"} · ${fmtDateShort(a.work_date)}${driver ? " · Conductor (solo inicio de jornada)" : ""}`;
+    `${a.full_name || "Empleado"} · ${fmtDateShort(a.work_date)}${driver ? " · Conductor (inicio de jornada)" : ""}`;
   fillAttendanceTypeSelect(a.absence_type || "Ninguna");
   $("#attEditDate").value = a.work_date || state.today;
   $("#attEditScheduled").value = a.scheduled_entry || "07:00";
@@ -1728,13 +2214,13 @@ async function saveAttendanceEdit() {
         body.discount_hours = a.discounted_hours;
       }
     }
-    await api("/api/attendance/" + a.id, { method: "PUT", body });
+    await apiWithHolidayConfirm("/api/attendance/" + a.id, { method: "PUT", body });
     if (!driver && body.entry_time) {
       await api("/api/arrival/batch", {
         method: "POST",
         body: {
           record_date: workDate,
-          tolerance_minutes: Number($("#attTolerance").value || 10),
+          tolerance_minutes: Number($("#attTolerance").value || 15),
           bonus_amount: 0,
           records: [{
             employee_id: a.employee_id,
@@ -1751,7 +2237,7 @@ async function saveAttendanceEdit() {
     if (state.permitRows && state.permitRows.length) await loadPermitRecords();
     if (state.novPeriod && $("#novMonth").value) await loadNovelties();
   } catch (err) {
-    showAlert(err.message, "error");
+    if (!err.cancelled) showAlert(err.message, "error");
   } finally {
     btn.disabled = false;
     btn.textContent = "Guardar cambios";
@@ -1789,10 +2275,17 @@ function permSelectedEmployee() {
 }
 
 function permRestDay(iso, emp) {
+  if (holidayName(iso)) return true;
   const wd = new Date(iso + "T12:00:00").getDay();
   if (wd === 0) return true;
   if (emp && (emp.work_days || "L-S") === "L-V" && wd === 6) return true;
   return false;
+}
+
+function permNonWorkingReason(iso, emp) {
+  const hname = holidayName(iso);
+  if (hname) return "Festivo: " + hname + " (se omite)";
+  return permRestDay(iso, emp) ? "Día de descanso (se omite)" : "";
 }
 
 function ensureCalendarMonth() {
@@ -1807,19 +2300,24 @@ function calendarSelectedInfo() {
   const dates = [...new Set(state.calendarDraft || [])].sort();
   const working = dates.filter(d => !permRestDay(d, emp));
   const skipped = dates.filter(d => permRestDay(d, emp));
-  return { dates, working, skipped };
+  const holidays = skipped.filter(d => !!holidayName(d));
+  const rest = skipped.filter(d => !holidayName(d));
+  return { dates, working, skipped, holidays, rest };
 }
 
 function updateCalendarInfo() {
   const el = $("#calSelectedInfo");
   if (!el) return;
-  const { dates, working, skipped } = calendarSelectedInfo();
+  const { dates, working, skipped, holidays } = calendarSelectedInfo();
   if (!dates.length) {
     el.textContent = "Sin días elegidos en el calendario: se usará el rango Desde–Hasta.";
     return;
   }
   const parts = [`${working.length} día(s) laboral(es): ${working.map(fmtDateShort).join(", ") || "ninguno"}`];
-  if (skipped.length) parts.push(`${skipped.length} de descanso se omitirán`);
+  if (skipped.length) {
+    parts.push(`${skipped.length} de descanso/festivo se omitirán`);
+    if (holidays.length) parts.push("Festivos: " + holidays.map(d => fmtDateShort(d) + " (" + holidayName(d) + ")").join(", "));
+  }
   el.textContent = parts.join(" · ");
 }
 
@@ -1854,9 +2352,11 @@ function renderPermCalendar() {
   for (let day = 1; day <= daysInMonth; day++) {
     const iso = `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     const off = permRestDay(iso, emp);
-    const cls = ["cal-day", off ? "off" : "", selected.has(iso) ? "selected" : "",
+    const hname = holidayName(iso);
+    const cls = ["cal-day", off ? "off" : "", hname ? "holiday" : "", selected.has(iso) ? "selected" : "",
       iso === today ? "today" : ""].filter(Boolean).join(" ");
-    html += `<button type="button" class="${cls}" data-date="${iso}" title="${off ? "Día de descanso (se omite)" : "Día laboral"}">${day}</button>`;
+    const title = permNonWorkingReason(iso, emp) || "Día laboral";
+    html += `<button type="button" class="${cls}" data-date="${iso}" title="${esc(title)}">${day}</button>`;
   }
   box.innerHTML = html;
   box.querySelectorAll("button[data-date]").forEach(btn => {
@@ -1925,7 +2425,8 @@ function openPermissionConfirm() {
     rows.push(["Días laborales (" + data.days + ")", data.dates
       .filter(d => !data.skippedRest.includes(d)).map(fmtDateShort).join(", ")]);
     if (data.skippedRest.length) {
-      rows.push(["Días de descanso omitidos", data.skippedRest.map(fmtDateShort).join(", ") + " (no se descuentan)"]);
+      rows.push(["Días de descanso/festivo omitidos", data.skippedRest.map(d =>
+        fmtDateShort(d) + (holidayName(d) ? " (festivo)" : "")).join(", ") + " (no se descuentan)"]);
     }
   } else {
     rows.push(["Desde", fmtDateShort(data.start)]);
@@ -1980,7 +2481,7 @@ async function confirmPermissionRange() {
       body.start_date = data.start;
       body.end_date = data.end;
     }
-    const res = await api("/api/permissions/range", { method: "POST", body });
+    const res = await apiWithHolidayConfirm("/api/permissions/range", { method: "POST", body });
     closePermissionConfirm();
     let msg = `Novedad "${data.type}" registrada en ${res.saved} día(s)`;
     if (res.skipped && res.skipped.length) {
@@ -1998,7 +2499,7 @@ async function confirmPermissionRange() {
     await Promise.all([loadAttendanceDay(), loadCompliance()]);
     await loadPermitRecords();
   } catch (err) {
-    showAlert(err.message, "error");
+    if (!err.cancelled) showAlert(err.message, "error");
   } finally {
     btn.disabled = false;
     btn.textContent = "Sí, registrar";
@@ -2006,19 +2507,32 @@ async function confirmPermissionRange() {
 }
 
 /* ---------------- cumplimiento ---------------- */
+const COMPLIANCE_LABELS = {
+  cumple: ["✅ Cumple", "status-cumple"],
+  medio: ["⚠️ Medio", "status-medio"],
+  no_cumple: ["❌ No cumple", "status-no"],
+  novedad: ["📝 Novedad", "status-medio"],
+  sin_registro: ["Sin registro", "status-no"],
+  pendiente: ["Pendiente", ""]
+};
+const WEEKDAY_SHORT = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
 async function loadCompliance() {
   const month = $("#arrMonth").value;
   if (!month) return;
   try {
-    const rows = await api("/api/compliance-summary?month=" + month);
+    const tol = Number(($("#attTolerance") || {}).value || 15);
+    const rows = await api("/api/compliance-summary?month=" + encodeURIComponent(month) + "&tolerance=" + tol);
+    state.complianceRows = rows || [];
     const tbody = $("#complianceTable");
-    if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="7" class="empty">Sin datos.</td></tr>`;
+    if (!rows || !rows.length) {
+      tbody.innerHTML = `<tr><td colspan="10" class="empty">Sin datos.</td></tr>`;
       return;
     }
     tbody.innerHTML = rows.map(r => {
       const total = Number(r.total || 0);
       const pct = total ? Math.round((Number(r.cumple || 0) / total) * 100) : 0;
+      const novTitle = Object.entries(r.novelty_types || {}).map(([k, v]) => `${k}: ${v}`).join(" · ");
       return `<tr>
         <td>${esc(r.full_name)}</td>
         <td>${esc(r.position || "")}</td>
@@ -2027,9 +2541,51 @@ async function loadCompliance() {
         <td class="num status-no">${r.no_cumple || 0}</td>
         <td class="num">${total}</td>
         <td class="num"><b>${pct}%</b></td>
+        <td class="num" title="${esc(novTitle)}">${r.novedades || 0}</td>
+        <td class="num">${r.sin_registro || 0}</td>
+        <td><button class="btn small secondary" type="button" onclick="openComplianceDetail(${r.employee_id})">Ver días</button></td>
       </tr>`;
     }).join("");
   } catch (err) { showAlert(err.message, "error"); }
+}
+
+function openComplianceDetail(employeeId) {
+  const row = (state.complianceRows || []).find(r => Number(r.employee_id) === Number(employeeId));
+  if (!row) return;
+  const month = $("#arrMonth").value || "";
+  $("#complianceDetailTitle").textContent = "Detalle diario · " + row.full_name;
+  const novEntries = Object.entries(row.novelty_types || {});
+  const novText = novEntries.length ? " (" + novEntries.map(([k, v]) => k + ": " + v).join(", ") + ")" : "";
+  $("#complianceDetailSummary").innerHTML = `<div class="hint" style="margin-bottom:8px">
+    Mes ${esc(month)} · Cargo: ${esc(row.position || "")} ·
+    ✅ ${row.cumple || 0} · ⚠️ ${row.medio || 0} · ❌ ${row.no_cumple || 0} ·
+    Días evaluados: ${row.total || 0} · % Cumplimiento: <b>${Math.round(Number(row.compliance_pct || 0))}%</b> ·
+    Novedades: ${row.novedades || 0}${esc(novText)} · Descansos/festivos: ${row.rest_days || 0}
+  </div>`;
+  const days = row.days || [];
+  $("#complianceDetailBody").innerHTML = days.length ? days.map(d => {
+    const st = COMPLIANCE_LABELS[d.status] || [d.status, ""];
+    const wd = new Date(d.date + "T12:00:00").getDay();
+    const absence = d.absence && d.absence !== "Ninguna"
+      ? esc(d.absence) + (d.origin === "Automática" ? " (automática)" : "")
+      : "—";
+    const late = d.minutes_late == null ? "—" : d.minutes_late;
+    return `<tr>
+      <td>${esc(fmtDateShort(d.date))}</td>
+      <td>${WEEKDAY_SHORT[wd] || ""}</td>
+      <td>${st[0]}</td>
+      <td>${esc(d.expected || "—")}</td>
+      <td>${esc(d.actual || (d.status === "cumple" && d.driver ? "Inicio registrado" : "—"))}</td>
+      <td class="num ${st[1]}">${late}</td>
+      <td>${absence}</td>
+      <td class="num">${d.worked_hours ? fmtNum(d.worked_hours) : "—"}</td>
+    </tr>`;
+  }).join("") : `<tr><td colspan="8" class="empty">Sin días para mostrar en este mes.</td></tr>`;
+  $("#complianceDetailModal").classList.remove("hidden");
+}
+
+function closeComplianceDetail() {
+  $("#complianceDetailModal").classList.add("hidden");
 }
 
 /* ---------------- bono por cumplimiento ---------------- */
@@ -2575,7 +3131,7 @@ async function saveFestiveWork() {
   const date = $("#festiveDate").value;
   if (!eid || !date) { showAlert("Selecciona empleado y fecha", "error"); return; }
   try {
-    const res = await api("/api/festive-work", {
+    const res = await apiWithHolidayConfirm("/api/festive-work", {
       method: "POST",
       body: {
         employee_id: eid, date: date,
@@ -2585,7 +3141,7 @@ async function saveFestiveWork() {
     });
     showAlert(`Domingo/festivo registrado: pago adicional ${fmtMoney(res.bonus)}`, "success");
     await Promise.all([loadProbationSummary(), loadProbPayments(), loadDashboard()]);
-  } catch (err) { showAlert(err.message, "error"); }
+  } catch (err) { if (!err.cancelled) showAlert(err.message, "error"); }
 }
 
 $("#quincenaSwitch").addEventListener("click", (ev) => {
@@ -2722,11 +3278,87 @@ function renderNovelties(data) {
       <td>${anexo}</td>
       <td><span class="badge ${r.status_key}">${esc(r.status)}</span></td>
       <td class="hint" style="white-space:normal;margin:0">${esc(r.observation)}</td>
+      <td>${r.updated_by_name ? `<b>${esc(r.updated_by_name)}</b>` : '<span class="hint">—</span>'}${r.edited_at ? `<div class="hint" style="margin:0">${esc(String(r.edited_at).slice(0, 16))}</div>` : ""}</td>
       <td>${actions}</td>
     </tr>`;
   }).join("");
   $("#novDetailTable").innerHTML = detailRows ||
-    `<tr><td colspan="12" class="empty">No hay novedades con este filtro.</td></tr>`;
+    `<tr><td colspan="13" class="empty">No hay novedades con este filtro.</td></tr>`;
+}
+
+/* Tarjetas KPI de Novedades: cada una abre el detalle que suma su total. */
+function openNoveltyKpi(kind) {
+  const data = state.novelties;
+  const modal = $("#noveltyKpiModal");
+  if (!data || !modal) return;
+  const t = data.totals || {};
+  // Solo novedades reales: si la tabla incluye filas "Sin novedad", no deben
+  // sumarse ni aparecer en el detalle de las tarjetas.
+  const details = (data.details || []).filter(r => r.type && r.type !== "Ninguna");
+  const head = $("#noveltyKpiHead");
+  const body = $("#noveltyKpiBody");
+  const title = $("#noveltyKpiTitle");
+  const summary = $("#noveltyKpiSummary");
+  const periodLabel = data.period === "q1" ? "1.ª quincena" : data.period === "q2" ? "2.ª quincena" : "Mes completo";
+  const baseInfo = `${esc(data.month || "")} · ${periodLabel} · ${esc(data.start || "")} a ${esc(data.end || "")}`;
+  const stateBadge = r => `<span class="badge ${r.status_key}">${esc(r.status)}</span>`;
+  let rowsHtml = "";
+  if (kind === "employees") {
+    const emps = (data.by_employee || []).filter(e => Number(e.novelties) > 0);
+    title.textContent = "Empleados con novedad";
+    summary.innerHTML = `<div class="hint" style="margin-bottom:8px">${baseInfo} · ${emps.length} empleado(s) con al menos una novedad.</div>`;
+    head.innerHTML = "<th>Empleado</th><th>Cargo</th><th class=\"num\">Total nov.</th><th class=\"num\">Con anexo</th><th class=\"num\">Faltan anexo</th><th class=\"num\">Descuento $</th><th>Tipos</th>";
+    rowsHtml = emps.map(e => {
+      const types = Object.entries(e.counts || {}).map(([k, v]) => `${k}: ${v}`).join(", ");
+      return `<tr>
+        <td><b>${esc(e.full_name)}</b><div class="hint" style="margin:0">${esc(e.code || "")}</div></td>
+        <td>${esc(e.position || "")}</td>
+        <td class="num"><b>${e.novelties}</b></td>
+        <td class="num">${e.with_document || 0}</td>
+        <td class="num">${e.missing_document || 0}</td>
+        <td class="num">${fmtMoney(e.discount_money || 0)}</td>
+        <td class="hint" style="white-space:normal;margin:0">${esc(types)}</td>
+      </tr>`;
+    }).join("");
+  } else {
+    let list = details.slice();
+    let heading = "Novedades registradas";
+    let info = `${t.novelty_records || 0} novedad(es) registradas.`;
+    if (kind === "withDoc") {
+      list = list.filter(r => r.has_document);
+      heading = "Novedades con anexo";
+      info = `${list.length} novedad(es) con soporte adjunto.`;
+    } else if (kind === "missing") {
+      list = list.filter(r => r.requires_document && !r.has_document);
+      heading = "Novedades que necesitan anexo";
+      info = `${list.length} novedad(es) que requieren soporte y aún no lo tienen.`;
+    } else if (kind === "discount") {
+      list = list.filter(r => Number(r.discount_money || 0) > 0);
+      const sum = list.reduce((acc, r) => acc + Number(r.discount_money || 0), 0);
+      heading = "Descuentos que suman el total";
+      info = `${list.length} novedad(es) con descuento · Total: <b>${fmtMoney(sum)}</b>.`;
+    }
+    title.textContent = heading;
+    summary.innerHTML = `<div class="hint" style="margin-bottom:8px">${baseInfo} · ${info}</div>`;
+    head.innerHTML = "<th>Fecha</th><th>Empleado</th><th>Tipo</th><th class=\"num\">Horas desc.</th><th class=\"num\">Días desc.</th><th class=\"num\">Descuento $</th><th>Anexo</th><th>Estado</th>";
+    rowsHtml = list.map(r => `<tr>
+      <td>${esc(r.date)}</td>
+      <td><b>${esc(r.full_name)}</b><div class="hint" style="margin:0">${esc(r.code || "")}</div></td>
+      <td>${esc(r.type)}</td>
+      <td class="num">${fmtNum(r.discounted_hours)}</td>
+      <td class="num">${fmtNum(r.discounted_days)}</td>
+      <td class="num">${fmtMoney(r.discount_money)}</td>
+      <td>${r.has_document ? `<a href="/api/file?path=${encodeURIComponent(r.attachment_path)}" target="_blank" rel="noopener">📎 ${esc(r.attachment_name || "Ver")}</a>` : (r.requires_document ? '<span class="badge inactive">Falta</span>' : '<span class="badge neutral">—</span>')}</td>
+      <td>${stateBadge(r)}</td>
+    </tr>`).join("");
+  }
+  body.innerHTML = rowsHtml || `<tr><td colspan="8" class="empty">No hay registros para este detalle.</td></tr>`;
+  modal.classList.remove("hidden");
+}
+
+function closeNoveltyKpi() {
+  const modal = $("#noveltyKpiModal");
+  if (modal) modal.classList.add("hidden");
 }
 
 $("#novPeriod").addEventListener("click", (ev) => {
@@ -2748,10 +3380,87 @@ $("#btnExportNovelties").addEventListener("click", () => {
 });
 
 /* ---------------- domingos y festivos ---------------- */
+const WEEKDAY_NAMES = ["Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado"];
+
+function renderHolidayList() {
+  const tbody = $("#holidaysTable");
+  if (!tbody) return;
+  const rows = (state.holidays || []).slice().sort((a, b) => a.date.localeCompare(b.date));
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="4" class="empty">No hay festivos registrados. Usa "Cargar festivos de Colombia" o agrega uno manualmente.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(h => {
+    const wd = new Date(h.date + "T12:00:00").getDay();
+    return `<tr>
+      <td>${esc(fmtDateShort(h.date))}</td>
+      <td>${esc(WEEKDAY_NAMES[wd] || "")}</td>
+      <td><b>${esc(h.name || "Festivo")}</b></td>
+      <td><button class="btn small danger" type="button" onclick="deleteHoliday('${esc(h.date)}')">Quitar</button></td>
+    </tr>`;
+  }).join("");
+}
+
+async function afterHolidayChange() {
+  await loadHolidays();
+  renderHolidayList();
+  if ($("#holidayDate")) $("#holidayDate").value = "";
+  if ($("#holidayName")) $("#holidayName").value = "";
+  renderPermCalendar();
+  if (state.currentTab === "attendance") await loadAttendanceDay();
+}
+
+async function loadColombiaHolidays() {
+  try {
+    const res = await apiWithConflictConfirm("/api/holidays/load-co", {
+      method: "POST", body: { years: [2026, 2027] }
+    });
+    if (res && res.cancelled) return;
+    let msg = `Festivos de Colombia cargados: ${res.added} nuevo(s) de ${res.total} en 2026–2027.`;
+    if (res.removed) msg += ` Se quitaron ${res.removed} fila(s) de vacaciones/falta automática de días festivos.`;
+    showAlert(msg, "success");
+    await afterHolidayChange();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function addHoliday() {
+  const date = ($("#holidayDate") && $("#holidayDate").value) || "";
+  const name = (($("#holidayName") && $("#holidayName").value) || "").trim();
+  if (!date) { showAlert("Selecciona la fecha del festivo", "error"); return; }
+  try {
+    const res = await apiWithConflictConfirm("/api/holidays", {
+      method: "POST", body: { date: date, name: name || "Festivo" }
+    });
+    if (res && res.cancelled) return;
+    let msg = `Festivo ${fmtDateShort(date)} (${res.name}) registrado.`;
+    if (res.removed) msg += ` Se quitaron ${res.removed} fila(s) de vacaciones/falta automática de ese día.`;
+    showAlert(msg, "success");
+    await afterHolidayChange();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+async function deleteHoliday(date) {
+  const name = holidayName(date) || "Festivo";
+  const ok = await askConfirm({
+    title: "Quitar festivo",
+    html: `<p>¿Quitar el festivo ${esc(fmtDateShort(date))} (${esc(name)}) del calendario?</p>`,
+    okText: "Sí, quitar",
+    okClass: "danger"
+  });
+  if (!ok) return;
+  try {
+    await api("/api/holidays/" + encodeURIComponent(date), { method: "DELETE" });
+    showAlert("Festivo eliminado", "success");
+    await afterHolidayChange();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
 async function initFestiveTab() {
   if (!state.activeEmployees) await loadActiveEmployeesForSelects();
   const dateEl = $("#festiveDate");
   if (dateEl && !dateEl.value) dateEl.value = state.today;
+  await loadHolidays();
+  renderHolidayList();
 }
 
 /* ---------------- descuentos ---------------- */
@@ -2956,14 +3665,32 @@ $("#empPosition").addEventListener("change", applyRoleSalary);
 $("#empPosition").addEventListener("input", applyRoleSalary);
 $("#empHours").addEventListener("change", applyRoleSalary);
 
-$("#btnLoadAttendance").addEventListener("click", loadAttendanceDay);
+$("#btnLoadAttendance").addEventListener("click", () => loadAttendanceDay());
 $("#btnRestDayAll").addEventListener("click", restDayAll);
 $("#btnPayslip").addEventListener("click", openPayslip);
-$("#attDate").addEventListener("change", loadAttendanceDay);
-$("#attTolerance").addEventListener("change", loadAttendanceDay);
-$("#btnSaveAttendance").addEventListener("click", saveAttendance);
-$("#btnSaveAttendance2").addEventListener("click", saveAttendance);
+$("#attDate").addEventListener("change", async () => {
+  if (state.attDirtyRows && state.attDirtyRows.size) {
+    const ok = await askConfirm({
+      title: "Cambios sin guardar",
+      html: "<p>Hay cambios en la asistencia que aún no se han guardado. ¿Cambiar de fecha de todos modos?</p>",
+      okText: "Sí, cambiar"
+    });
+    if (!ok) {
+      $("#attDate").value = state.attDateShown || state.today;
+      return;
+    }
+  }
+  await loadAttendanceDay();
+});
+$("#attTolerance").addEventListener("change", () => loadAttendanceDay());
 $("#btnSavePermission").addEventListener("click", openPermissionConfirm);
+$("#confirmActionOk").addEventListener("click", () => resolveConfirm(true));
+$("#confirmActionCancel").addEventListener("click", () => resolveConfirm(false));
+$("#confirmActionModal").addEventListener("click", (e) => {
+  if (e.target.id === "confirmActionModal") resolveConfirm(false);
+});
+$("#btnAddHoliday").addEventListener("click", addHoliday);
+$("#btnLoadCoHolidays").addEventListener("click", loadColombiaHolidays);
 $("#noveltyConfirmCancel").addEventListener("click", closePermissionConfirm);
 $("#noveltyConfirmOk").addEventListener("click", confirmPermissionRange);
 $("#noveltyConfirmModal").addEventListener("click", (e) => {
@@ -2971,8 +3698,11 @@ $("#noveltyConfirmModal").addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
+  if (isConfirmOpen()) { resolveConfirm(false); return; }
   if (state.employeeMenuId != null) { closeEmployeeMenu(); return; }
   if (!$("#attendanceEditModal").classList.contains("hidden")) closeAttendanceEdit();
+  if (!$("#complianceDetailModal").classList.contains("hidden")) closeComplianceDetail();
+  if (!$("#noveltyKpiModal").classList.contains("hidden")) closeNoveltyKpi();
   if (!$("#promotionModal").classList.contains("hidden")) closePromotion();
   if (!$("#noveltyConfirmModal").classList.contains("hidden")) closePermissionConfirm();
   if (!$("#resetPassModal").classList.contains("hidden")) closeResetAdminModal();
@@ -3034,6 +3764,14 @@ $("#promotionModal").addEventListener("click", (e) => {
 });
 
 $("#btnLoadCompliance").addEventListener("click", loadCompliance);
+$("#complianceDetailClose").addEventListener("click", closeComplianceDetail);
+$("#noveltyKpiClose").addEventListener("click", closeNoveltyKpi);
+$("#noveltyKpiModal").addEventListener("click", (e) => {
+  if (e.target.id === "noveltyKpiModal") closeNoveltyKpi();
+});
+$("#complianceDetailModal").addEventListener("click", (e) => {
+  if (e.target.id === "complianceDetailModal") closeComplianceDetail();
+});
 $("#arrMonth").addEventListener("change", loadCompliance);
 $("#btnLoadPermitRecords").addEventListener("click", loadPermitRecords);
 $("#permListStart").addEventListener("change", loadPermitRecords);

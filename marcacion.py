@@ -442,12 +442,11 @@ def _employee_is_driver(employee_id):
 def allowed_next_types(marks, driver=False):
     """Tipos de marca permitidos según las marcas que ya existen hoy.
 
-    Los conductores solo registran una vez el inicio de la jornada; no tienen
-    salida ni almuerzo.
+    El menú es el mismo para todos: entrada (en conductores se muestra como
+    Inicio de jornada), salida/regreso de almuerzo y salida final. En los
+    conductores el almuerzo y la salida final son solo informativos.
     """
     done = {m["mark_type"] for m in marks}
-    if driver:
-        return [] if "entrada" in done else ["entrada"]
     if "salida_final" in done:
         return []
     if "entrada" not in done:
@@ -512,15 +511,13 @@ def register_mark(employee_id, mark_type, source, latitude=None, longitude=None,
         conn.rollback()
         conn.close()
         done = {m["mark_type"] for m in marks}
-        if driver:
-            if "entrada" in done:
-                raise ValueError("Ya registraste tu inicio de jornada de hoy.")
-            raise ValueError("Los conductores solo registran el inicio de la jornada.")
         if "salida_final" in done:
             raise ValueError("Ya registraste tu salida final de hoy.")
-        if not marks:
+        if "entrada" not in done:
+            if driver:
+                raise ValueError("Primero debes registrar tu inicio de jornada.")
             raise ValueError("Primero debes registrar tu entrada.")
-        labels = ", ".join(MARK_LABELS[t] for t in allowed) or "ninguna"
+        labels = ", ".join(_mark_label(t, driver) for t in allowed) or "ninguna"
         raise ValueError(f"No puedes registrar esa marca ahora. Marcas permitidas: {labels}.")
 
     lat, lng, distance, alert = evaluate_location(latitude, longitude)

@@ -106,7 +106,7 @@
       <h2>Manual rápido</h2>
       <ol>
         <li><b>Empleados:</b> elige el cargo y la jornada (8 o 12 horas); el sueldo y el auxilio se asignan solos. Hay dos grupos: <b>planta</b> y <b>periodo de prueba</b>. El pase a planta es manual, desde la pestaña <b>Nómina - Periodo de prueba</b>, con fecha efectiva editable.</li>
-        <li><b>Asistencia y llegada:</b> elige la fecha, escribe entrada/salida y el tipo de ausencia. El sistema calcula horas, descuentos y puntualidad en la misma tabla. Los <b>conductores</b> solo registran <b>Inicio de jornada</b> (una vez al día, sin horas ni almuerzo). Si se trabaja un domingo/festivo, marca <b>Descanso / Festivo</b> con entrada y salida: planta recibe $52.527 adicionales y prueba recibe un día más según su cargo.</li>
+        <li><b>Asistencia y llegada:</b> elige la fecha, escribe entrada/salida y el tipo de ausencia. El sistema calcula horas, descuentos y puntualidad en la misma tabla. Los <b>conductores</b> registran <b>Inicio de jornada</b> (su hora de inicio cuenta para el cumplimiento) y además pueden marcar salida/regreso de almuerzo y salida final, que son solo informativas. Si se trabaja un domingo/festivo, marca <b>Descanso / Festivo</b> con entrada y salida: planta recibe $52.527 adicionales y prueba recibe un día más según su cargo.</li>
         <li><b>Descuentos de nómina:</b> el día de planta vale <b>$85.000</b> con bono ($58.363,50 + $8.303,17 + bono/30) o <b>$66.666,67</b> sin bono; en prueba se descuenta la tarifa diaria del cargo ($70.000 / $80.000). Remunerado y falta justificada se unifican: se paga solo el mínimo ($58.363,50), sin auxilio ni bono. El descuento se aplica por día laboral y según la jornada del empleado (8 h o 12 h).</li>
         <li><b>Permisos (calendario o rango):</b> haz clic en los días del calendario para elegir varios, incluso no seguidos; los días de descanso se omiten y se informan. También puedes usar Desde–Hasta, adjuntar foto o PDF y consultar la tabla de reglas. En <b>Novedades registradas</b> se listan todas las novedades del rango (con contador) y puedes editar tipo, horas, observación o soporte.</li>
         <li><b>Empleados sin celular o sin datos:</b> crea su acceso y asígnale un <b>PIN personal</b> desde Empleados → Acceso («Asignar PIN»); con cédula + PIN puede marcar en la <b>estación fija</b>. Si tampoco hay dispositivo o red, el administrador registra la asistencia manualmente en la pestaña <b>Asistencia</b> (o el inicio de jornada del conductor).</li>
@@ -121,7 +121,7 @@
         <span class="chip gold">Remunerado: solo mínimo</span>
         <span class="chip green">Dominical $52.527</span>
         <span class="chip">Prueba $70.000 / $80.000</span>
-        <span class="chip">Conductores: solo inicio de jornada</span>
+        <span class="chip">Conductores: inicio cuenta para cumplimiento</span>
       </div>
       <div class="tip">
         <b>Conservación:</b> la información no se borra automáticamente. Los empleados retirados quedan como <b>Inactivo</b> con fecha y motivo.
@@ -291,25 +291,33 @@
       <h2>Registro diario de asistencia</h2>
       <div class="row tight">
         <div style="flex:0 0 190px"><label>Fecha</label><input type="date" id="attDate"></div>
-        <div style="flex:0 0 150px"><label>Tolerancia (min)</label><input type="number" id="attTolerance" min="0" step="1" value="10"></div>
+        <div style="flex:0 0 150px"><label>Tolerancia (min)</label><input type="number" id="attTolerance" min="0" step="1" value="15"></div>
         <div class="fit"><button class="btn secondary" id="btnLoadAttendance">Cargar día</button></div>
         <div class="fit"><button class="btn secondary" id="btnRestDayAll">Marcar día de descanso para todos</button></div>
-        <div class="fit"><button class="btn success" id="btnSaveAttendance">Guardar asistencia y llegada</button></div>
         <div class="fit"><button class="btn gold" id="btnExportAttendance">Exportar asistencia del mes (CSV)</button></div>
       </div>
       <div class="hint" style="margin-top:10px">
-        Solo se guardan las filas con entrada o salida. Los <b>conductores</b> solo marcan <b>Inició jornada</b>
-        (una casilla por día; no se piden horas de entrada, salida ni comida). El tiempo de <b>comida es individual por empleado</b>:
-        se toma de la ficha de cada uno (<b>Tiempo de comida (min)</b>) y puedes ajustarlo para ese día en la
-        celda <b>Comida (min)</b> de su fila; se descuenta solo de sus horas trabajadas y se guarda con la asistencia.
-        Si el empleado marca salida y regreso de almuerzo con el QR, se usa el tiempo real entre esas dos marcas.
-        La puntualidad usa la entrada programada ya registrada
-        (07:00 por omisión). Al guardar se registran la asistencia y la llegada del día; esta información es la base
-        para enlazar más adelante los registros del código QR.
-        Para un domingo/festivo trabajado, registra entrada y salida en ese día: genera el pago adicional
-        ($52.527 en planta; un día del cargo en prueba).
-        Los empleados <b>sin celular o sin datos</b> pueden marcar en la <b>estación fija</b> con cédula + PIN
-        asignado por administración, o el administrador registra su asistencia manualmente en esta tabla.
+        Los cambios en <b>entrada, salida, comida o la casilla del conductor</b> se guardan automáticamente al cambiar
+        o salir del campo (verás <b>Guardando…</b>, <b>Guardado</b> o <b>Error, reintentando</b> en la fila). Solo se
+        guardan las filas con datos. La tabla se refresca sola cada 30 segundos y también puedes ver días anteriores
+        cambiando la fecha. Los <b>conductores</b> marcan <b>Inició jornada</b> (se guarda la hora de inicio, que cuenta
+        para el cumplimiento); en el portal/estación también registran almuerzo y salida, solo informativos. El tiempo de
+        <b>comida es individual por empleado</b>: se toma de su ficha
+        y puedes ajustarlo para ese día en la celda <b>Comida (min)</b>. La puntualidad usa la entrada programada
+        (07:00 por omisión). Para un domingo/festivo trabajado, registra entrada y salida en ese día.
+        Los empleados <b>sin celular o sin datos</b> pueden marcar en la <b>estación fija</b> con cédula + PIN.
+      </div>
+      <div class="modal-warning hidden" id="attHolidayNotice" style="margin-top:10px"></div>
+      <h3 style="margin:16px 0 8px;font-size:14px;color:var(--brand-700)">Resumen del personal del día
+        <span class="badge inactive" id="attPendingBadge" style="margin-left:8px">Pendientes: —</span>
+        <span class="hint" id="attSummaryHint" style="margin:0 0 0 8px;font-weight:400"></span>
+      </h3>
+      <div class="kpi" style="margin-top:0; margin-bottom:4px">
+        <div class="box orange"><div class="label">Pendientes por registrar</div><div class="value" id="attSumPending">—</div></div>
+        <div class="box green"><div class="label">Ya registrados</div><div class="value" id="attSumRegistered">—</div></div>
+        <div class="box brand"><div class="label">Con novedad</div><div class="value" id="attSumNovelty">—</div></div>
+        <div class="box"><div class="label">Descanso / festivo</div><div class="value" id="attSumRest">—</div></div>
+        <div class="box"><div class="label">Horas trabajadas</div><div class="value" id="attSumHours">—</div></div>
       </div>
       <div class="table-wrap" style="max-height:65vh">
         <table>
@@ -322,8 +330,9 @@
           <tbody id="attendanceTable"></tbody>
         </table>
       </div>
-      <div class="actions">
-        <button class="btn success" id="btnSaveAttendance2">Guardar asistencia y llegada</button>
+      <div class="hint" style="margin-top:10px">
+        Arriba quedan los <b>pendientes por registrar</b> (en orden alfabético) y abajo los <b>ya registrados</b>
+        (ordenados por la hora de registro). El indicador de cada fila se limpia o reintenta solo.
       </div>
     </div>
 
@@ -339,7 +348,8 @@
             <tr>
               <th>Empleado</th><th>Cargo</th><th class="num">✅ Cumple</th>
               <th class="num">⚠️ Medio</th><th class="num">❌ No cumple</th>
-              <th class="num">Días registrados</th><th class="num">% Cumplimiento</th>
+              <th class="num">Días evaluados</th><th class="num">% Cumplimiento</th>
+              <th class="num">Novedades</th><th class="num">Sin registro</th><th>Detalle</th>
             </tr>
           </thead>
           <tbody id="complianceTable"></tbody>
@@ -429,12 +439,13 @@
         </label>
       </div>
       <div class="hint" id="novPeriodInfo" style="margin-top:10px">—</div>
-      <div class="kpi" style="margin-top:14px; margin-bottom:0">
-        <div class="box orange"><div class="label">Novedades registradas</div><div class="value" id="novTotal">—</div></div>
-        <div class="box green"><div class="label">Con anexo</div><div class="value" id="novWithDoc">—</div></div>
-        <div class="box"><div class="label">Faltan anexo</div><div class="value" id="novMissing">—</div></div>
-        <div class="box brand"><div class="label">Empleados con novedad</div><div class="value" id="novEmployees">—</div></div>
-        <div class="box"><div class="label">Descuento total</div><div class="value" id="novDiscount">—</div></div>
+      <div class="hint" style="margin-top:8px">Haz clic en cualquiera de las tarjetas para ver el detalle que suma ese total.</div>
+      <div class="kpi" style="margin-top:8px; margin-bottom:0">
+        <div class="box orange kpi-click" role="button" tabindex="0" title="Ver detalle de las novedades registradas" onclick="openNoveltyKpi('total')"><div class="label">Novedades registradas</div><div class="value" id="novTotal">—</div></div>
+        <div class="box green kpi-click" role="button" tabindex="0" title="Ver detalle de las novedades con anexo" onclick="openNoveltyKpi('withDoc')"><div class="label">Con anexo</div><div class="value" id="novWithDoc">—</div></div>
+        <div class="box kpi-click" role="button" tabindex="0" title="Ver detalle de las novedades que necesitan anexo" onclick="openNoveltyKpi('missing')"><div class="label">Faltan anexo</div><div class="value" id="novMissing">—</div></div>
+        <div class="box brand kpi-click" role="button" tabindex="0" title="Ver los empleados con novedad" onclick="openNoveltyKpi('employees')"><div class="label">Empleados con novedad</div><div class="value" id="novEmployees">—</div></div>
+        <div class="box kpi-click" role="button" tabindex="0" title="Ver los descuentos que suman el total" onclick="openNoveltyKpi('discount')"><div class="label">Descuento total</div><div class="value" id="novDiscount">—</div></div>
       </div>
     </div>
 
@@ -468,7 +479,7 @@
             <tr>
               <th>Fecha</th><th>Empleado</th><th>Tipo</th><th>Entrada</th><th>Salida</th>
               <th class="num">Horas desc.</th><th class="num">Días desc.</th>
-              <th class="num">Descuento $</th><th>Anexo</th><th>Estado</th><th>Observación</th><th>Acciones</th>
+              <th class="num">Descuento $</th><th>Anexo</th><th>Estado</th><th>Observación</th><th>Editado por</th><th>Acciones</th>
             </tr>
           </thead>
           <tbody id="novDetailTable"></tbody>
@@ -499,7 +510,8 @@
         <div class="perm-calendar" id="permCalendar"></div>
         <div class="hint" style="margin-top:6px">
           Haz clic en los días para elegir varios, incluso <b>no seguidos</b>. Los días de descanso (domingo y,
-          si el empleado es L-V, el sábado) se omiten y se informan. Si eliges días aquí, el rango Desde–Hasta no se usa.
+          si el empleado es L-V, el sábado) y los <b>festivos</b> se marcan como omitidos y se informan.
+          Si eliges días aquí, el rango Desde–Hasta no se usa.
         </div>
       </div>
       <div class="row" id="permHoursRow" style="margin-top:12px; display:none">
@@ -539,7 +551,7 @@
           <thead>
             <tr>
               <th>Fecha</th><th>Empleado</th><th>Tipo</th><th class="num">Horas desc.</th>
-              <th class="num">Descuento $</th><th>Anexo</th><th>Observación</th><th>Acciones</th>
+              <th class="num">Descuento $</th><th>Anexo</th><th>Observación</th><th>Editado por</th><th>Acciones</th>
             </tr>
           </thead>
           <tbody id="permitRecordsTable"></tbody>
@@ -567,7 +579,7 @@
             <tr><td>Salida anticipada</td><td><span class="badge gold">Horas</span></td><td>Indica las horas faltantes y las horas a descontar; misma tarifa horaria del empleado</td></tr>
             <tr><td>Suspensión</td><td><span class="badge active">Sí</span></td><td>Sanción: día completo según el grupo del empleado + 1 día por bloque continuo</td></tr>
             <tr><td>Descanso / Festivo</td><td><span class="badge neutral">No</span></td><td>Sin asistencia no descuenta; si se labora genera pago adicional</td></tr>
-            <tr><td>Conductores</td><td><span class="badge gold">Inicio</span></td><td>Solo registran el <b>inicio de jornada</b> (una vez al día); no se les piden horas de entrada, salida ni almuerzo</td></tr>
+            <tr><td>Conductores</td><td><span class="badge gold">Inicio</span></td><td>Registran <b>inicio de jornada</b> (la hora de inicio cuenta para el cumplimiento), <b>salida/regreso de almuerzo</b> y <b>salida final</b>. Almuerzo y salida son solo informativos: no afectan horas ni descuentos</td></tr>
           </tbody>
         </table>
       </div>
@@ -580,6 +592,28 @@
 
   <!-- ================= DOMINGOS Y FESTIVOS ================= -->
   <section id="tab-festivos" class="tab-panel">
+    <div class="card">
+      <h2>Festivos de Colombia</h2>
+      <div class="row tight">
+        <div style="flex:0 0 190px"><label>Fecha del festivo</label><input type="date" id="holidayDate"></div>
+        <div style="flex:2"><label>Nombre del festivo</label><input type="text" id="holidayName" maxlength="80" placeholder="Ej: Navidad"></div>
+        <div class="fit"><button class="btn success" id="btnAddHoliday" type="button">Agregar festivo</button></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadCoHolidays" type="button">Cargar festivos de Colombia (2026–2027)</button></div>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        En los días festivos no se generan faltas automáticas ni se programan permisos o vacaciones.
+        Si un festivo cae dentro de unas vacaciones ya programadas, la app avisa y, tras confirmar, quita
+        esas filas de vacaciones (o faltas automáticas) de ese día para que se comporte como domingo.
+        Cualquier acción sobre un festivo no laborado pide confirmación antes de continuar.
+      </div>
+      <div class="table-wrap" style="max-height:45vh; margin-top:10px">
+        <table>
+          <thead><tr><th>Fecha</th><th>Día</th><th>Festivo</th><th>Acciones</th></tr></thead>
+          <tbody id="holidaysTable"></tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="card">
       <h2>Registrar domingo/festivo trabajado</h2>
       <div class="row">
@@ -878,6 +912,17 @@
   <b>Huevos El Granjero</b> · Sistema interno de control de personal · Los datos se conservan de forma indefinida.
 </footer>
 
+<div class="modal-overlay hidden" id="confirmActionModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Confirmar acción">
+    <h3 id="confirmActionTitle">Confirmar acción</h3>
+    <div class="modal-intro" id="confirmActionBody"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="confirmActionCancel" type="button">Cancelar</button>
+      <button class="btn success" id="confirmActionOk" type="button">Continuar</button>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay hidden" id="noveltyConfirmModal">
   <div class="modal" role="dialog" aria-modal="true" aria-label="Confirmar novedad">
     <h3>Confirmar novedad</h3>
@@ -907,8 +952,8 @@
     </div>
     <div class="row hidden" id="attEditDriverRow">
       <div style="flex:2">
-        <label>Jornada del conductor (solo inicio)</label>
-        <label class="driver-start" style="margin-top:6px"><input type="checkbox" id="attEditStartOnly"> Inició jornada (no se piden horas de entrada, salida ni almuerzo)</label>
+        <label>Jornada del conductor</label>
+        <label class="driver-start" style="margin-top:6px"><input type="checkbox" id="attEditStartOnly"> Inició jornada (solo se guarda la hora de inicio; almuerzo y salida son informativos)</label>
       </div>
     </div>
     <div class="row" id="attEditTimesRow">
@@ -1014,6 +1059,40 @@
     <div class="modal-actions">
       <button class="btn secondary" id="deactivateCancel" type="button">Cancelar</button>
       <button class="btn danger" id="deactivateConfirm" type="button">Confirmar baja</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="noveltyKpiModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Detalle de novedades" style="max-width:920px">
+    <h3 id="noveltyKpiTitle">Detalle</h3>
+    <div id="noveltyKpiSummary"></div>
+    <div class="table-wrap" style="max-height:60vh">
+      <table>
+        <thead><tr id="noveltyKpiHead"></tr></thead>
+        <tbody id="noveltyKpiBody"></tbody>
+      </table>
+    </div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="noveltyKpiClose" type="button">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="complianceDetailModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Detalle diario de cumplimiento" style="max-width:920px">
+    <h3 id="complianceDetailTitle">Detalle diario</h3>
+    <div id="complianceDetailSummary"></div>
+    <div class="table-wrap" style="max-height:60vh">
+      <table>
+        <thead>
+          <tr><th>Fecha</th><th>Día</th><th>Estado</th><th>Esperada</th><th>Real</th><th class="num">Min. tarde</th><th>Novedad</th><th class="num">Horas</th></tr>
+        </thead>
+        <tbody id="complianceDetailBody"></tbody>
+      </table>
+    </div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="complianceDetailClose" type="button">Cerrar</button>
     </div>
   </div>
 </div>

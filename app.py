@@ -103,6 +103,47 @@ SANCTION_EXTRA_DAYS = 1
 # segunda quincena del mes, cuando ya se puede calcular el ranking completo.
 BONUS_POSITION_AMOUNTS = {1: 170000.0, 2: 130000.0, 3: 90000.0, 4: 70000.0, 5: 40000.0}
 
+# Festivos de Colombia (Ley 51 de 1983 y Ley Emiliani) para 2026 y 2027.
+# El administrador puede cargarlos con un boton y agregar o quitar fechas.
+COLOMBIA_HOLIDAYS = [
+    ("2026-01-01", "Año Nuevo"),
+    ("2026-01-12", "Reyes Magos"),
+    ("2026-03-23", "San José"),
+    ("2026-04-02", "Jueves Santo"),
+    ("2026-04-03", "Viernes Santo"),
+    ("2026-05-01", "Día del Trabajo"),
+    ("2026-05-18", "Ascensión del Señor"),
+    ("2026-06-08", "Corpus Christi"),
+    ("2026-06-15", "Sagrado Corazón"),
+    ("2026-06-29", "San Pedro y San Pablo"),
+    ("2026-07-20", "Independencia de Colombia"),
+    ("2026-08-07", "Batalla de Boyacá"),
+    ("2026-08-17", "Asunción de la Virgen"),
+    ("2026-10-12", "Día de la Raza"),
+    ("2026-11-02", "Todos los Santos"),
+    ("2026-11-16", "Independencia de Cartagena"),
+    ("2026-12-08", "Inmaculada Concepción"),
+    ("2026-12-25", "Navidad"),
+    ("2027-01-01", "Año Nuevo"),
+    ("2027-01-11", "Reyes Magos"),
+    ("2027-03-22", "San José"),
+    ("2027-03-25", "Jueves Santo"),
+    ("2027-03-26", "Viernes Santo"),
+    ("2027-05-01", "Día del Trabajo"),
+    ("2027-05-10", "Ascensión del Señor"),
+    ("2027-05-31", "Corpus Christi"),
+    ("2027-06-07", "Sagrado Corazón"),
+    ("2027-07-05", "San Pedro y San Pablo"),
+    ("2027-07-20", "Independencia de Colombia"),
+    ("2027-08-07", "Batalla de Boyacá"),
+    ("2027-08-16", "Asunción de la Virgen"),
+    ("2027-10-18", "Día de la Raza"),
+    ("2027-11-01", "Todos los Santos"),
+    ("2027-11-15", "Independencia de Cartagena"),
+    ("2027-12-08", "Inmaculada Concepción"),
+    ("2027-12-25", "Navidad"),
+]
+
 # Descuentos manuales por motivo (pestaña "Descuentos").
 DISCOUNT_REASONS = ["Préstamos", "Rotura", "Compra de huevo", "Vales", "Otro"]
 DISCOUNT_REASON_KEYS = {r.lower(): r for r in DISCOUNT_REASONS}
@@ -135,6 +176,14 @@ BASE_POSITIONS = ["Auxiliar de Bodega", "Conductor", "Asistente Administrativo"]
 
 def now_iso():
     return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def fmt_date_dmy(iso):
+    """Fecha ISO (AAAA-MM-DD) como dd/mm/aaaa para mensajes al usuario."""
+    try:
+        return date.fromisoformat(str(iso)[:10]).strftime("%d/%m/%Y")
+    except (TypeError, ValueError):
+        return str(iso or "")
 
 
 def get_conn():
@@ -320,6 +369,9 @@ def init_db():
         "ALTER TABLE employees ADD COLUMN eps TEXT",
         "ALTER TABLE employees ADD COLUMN pension_fund TEXT",
         "ALTER TABLE attendance ADD COLUMN origin TEXT",
+        # Auditoria de la ultima edicion manual: usuario y fecha/hora.
+        "ALTER TABLE attendance ADD COLUMN updated_by INTEGER",
+        "ALTER TABLE attendance ADD COLUMN manual_edited_at TEXT",
     ):
         try:
             c.execute(ddl)
@@ -354,6 +406,11 @@ def init_db():
     c.execute("""CREATE TABLE IF NOT EXISTS schema_meta (
         key TEXT PRIMARY KEY,
         value TEXT
+    )""")
+    c.execute("""CREATE TABLE IF NOT EXISTS holidays (
+        holiday_date TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL
     )""")
 
     # v0.14.0+: Falta justificada se unifica con Remunerado.
@@ -461,14 +518,14 @@ def apply_mark_to_attendance(employee_id, work_date):
         float(existing["meal_hours"]) if existing and existing["meal_hours"] is not None
         else employee_meal_hours(emp)
     )
+    wh = employee_workday(emp)
+    driver = is_driver_employee(emp)
     meal = default_meal
-    if lunch_out and lunch_in:
+    if not driver and lunch_out and lunch_in:
         start = to_minutes(lunch_out)
         end = to_minutes(lunch_in)
         if start is not None and end is not None and end >= start:
             meal = round((end - start) / 60.0, 4)
-    wh = employee_workday(emp)
-    driver = is_driver_employee(emp)
     driver_started = bool(entry) if driver else False
     driver_auto_clear = bool(
         driver and driver_started and existing
@@ -476,9 +533,9 @@ def apply_mark_to_attendance(employee_id, work_date):
         and existing["origin"] == "Automática"
     )
     if driver:
-        # Los conductores solo registran el inicio de la jornada: no se
-        # guardan horas de entrada, salida ni almuerzo.
-        entry = None
+        # Conductores: se guarda la hora de inicio (cuenta para cumplimiento).
+        # El almuerzo y la salida final quedan solo como marcas informativas:
+        # no afectan horas trabajadas ni descuentos.
         exit_t = None
         worked = 0.0
         non_worked = 0.0
@@ -543,6 +600,83 @@ def apply_mark_to_attendance(employee_id, work_date):
 
 def row_to_dict(row):
     return {k: row[k] for k in row.keys()} if row else None
+
+
+def fetch_editor_info(conn, rows):
+    """Quien hizo la ultima edicion manual de cada fila de asistencia.
+
+    Usa updated_by + manual_edited_at guardados en la fila. Si el registro es
+    antiguo y no tiene usuario, intenta recuperarlo del historial (history)
+    buscando la ultima accion manual sobre attendance. Devuelve
+    {attendance_id: {"updated_by_name": ..., "edited_at": ...}}.
+    """
+    info = {}
+    ids = []
+    user_ids = set()
+    for r in rows:
+        try:
+            aid = r["id"]
+        except (KeyError, IndexError, TypeError):
+            continue
+        if aid is None:
+            continue
+        ids.append(aid)
+        try:
+            ub = r["updated_by"]
+        except (KeyError, IndexError):
+            ub = None
+        if ub:
+            user_ids.add(ub)
+    if not ids:
+        return info
+    users = {}
+    if user_ids:
+        marks = ",".join("?" for _ in user_ids)
+        for u in conn.execute(
+            f"SELECT id, username, display_name FROM users WHERE id IN ({marks})",
+            list(user_ids),
+        ).fetchall():
+            users[u["id"]] = u["display_name"] or u["username"] or ""
+    missing = []
+    for r in rows:
+        try:
+            aid = r["id"]
+        except (KeyError, IndexError, TypeError):
+            continue
+        if aid is None:
+            continue
+        keys = r.keys() if hasattr(r, "keys") else []
+        ub = r["updated_by"] if "updated_by" in keys else None
+        manual_at = r["manual_edited_at"] if "manual_edited_at" in keys else None
+        updated_at = r["updated_at"] if "updated_at" in keys else ""
+        if ub:
+            info[aid] = {
+                "updated_by_name": users.get(ub) or f"Usuario {ub}",
+                "edited_at": manual_at or updated_at or "",
+            }
+        elif manual_at:
+            info[aid] = {"updated_by_name": "", "edited_at": manual_at}
+        else:
+            missing.append(aid)
+    if missing:
+        marks = ",".join("?" for _ in missing)
+        hist = conn.execute(
+            f"""SELECT h.entity_id, h.created_at, u.display_name, u.username
+                FROM history h LEFT JOIN users u ON u.id=h.user_id
+                WHERE h.entity_type='attendance' AND h.entity_id IN ({marks})
+                  AND h.user_id IS NOT NULL
+                  AND h.action='update'
+                ORDER BY h.created_at ASC, h.id ASC""",
+            missing,
+        ).fetchall()
+        for h in hist:
+            name = h["display_name"] or h["username"] or ""
+            if name:
+                info[h["entity_id"]] = {
+                    "updated_by_name": name,
+                    "edited_at": h["created_at"] or "",
+                }
+    return info
 
 
 def absence_discounts(name):
@@ -733,12 +867,15 @@ def generate_unjustified_absences(conn, work_date, now):
     today = now.strftime("%Y-%m-%d")
     if work_date > today or date.fromisoformat(work_date).weekday() == 6:
         return 0
+    # En dia festivo no se genera falta automatica (sin modal: simplemente no aplica).
+    if holiday_name(work_date, conn):
+        return 0
     now_min = now.hour * 60 + now.minute
     created = 0
     for emp in conn.execute("SELECT * FROM employees WHERE status='Activo'").fetchall():
         if emp["hire_date"] and str(emp["hire_date"]) > work_date:
             continue
-        if not is_working_day(emp, work_date):
+        if not is_working_day(emp, work_date, conn):
             continue
         if work_date == today and now_min < to_minutes(employee_entry(emp)) + ABSENCE_AFTER_MINUTES:
             continue
@@ -801,10 +938,37 @@ def emp_bonus_monthly(emp):
     return float(BONUS_MONTHLY if value is None else value)
 
 
-def is_working_day(emp, work_date):
-    """Dias laborales del empleado: L-V (lunes a viernes) o L-S (lunes a sabado)."""
+def holiday_name(work_date, conn=None):
+    """Nombre del festivo de una fecha (AAAA-MM-DD), o None si no es festivo."""
+    if not work_date:
+        return None
+    own = conn is None
+    if own:
+        conn = get_conn()
+    try:
+        row = conn.execute(
+            "SELECT name FROM holidays WHERE holiday_date=?",
+            (str(work_date)[:10],),
+        ).fetchone()
+        return row["name"] if row else None
+    except sqlite3.OperationalError:
+        return None
+    finally:
+        if own:
+            conn.close()
+
+
+def is_holiday(work_date, conn=None):
+    """True si la fecha esta registrada como festivo no laborado."""
+    return bool(holiday_name(work_date, conn))
+
+
+def is_working_day(emp, work_date, conn=None):
+    """Dias laborales: L-V o L-S, sin domingos ni festivos registrados."""
     wd = date.fromisoformat(str(work_date)).weekday()
     if wd == 6:
+        return False
+    if holiday_name(work_date, conn):
         return False
     try:
         days = emp["work_days"] or "L-S"
@@ -1135,6 +1299,18 @@ class Handler(BaseHTTPRequestHandler):
                 rows = conn.execute("SELECT * FROM absence_types ORDER BY name").fetchall()
                 conn.close()
                 self.json_response([row_to_dict(r) for r in rows])
+            elif path == "/api/holidays":
+                year = qs.get("year", [None])[0]
+                conn = get_conn()
+                sql = "SELECT holiday_date AS date, name FROM holidays"
+                params = []
+                if year:
+                    sql += " WHERE substr(holiday_date,1,4)=?"
+                    params.append(str(year))
+                sql += " ORDER BY holiday_date"
+                rows = conn.execute(sql, params).fetchall()
+                conn.close()
+                self.json_response([row_to_dict(r) for r in rows])
             elif path == "/api/employees":
                 status = qs.get("status", ["all"])[0]
                 search = qs.get("search", [""])[0].strip().lower()
@@ -1246,8 +1422,25 @@ class Handler(BaseHTTPRequestHandler):
                     sql += " WHERE " + " AND ".join(clauses)
                 sql += " ORDER BY a.work_date, e.full_name"
                 rows = conn.execute(sql, params).fetchall()
+                editor_info = fetch_editor_info(conn, rows)
+                result = [row_to_dict(r) for r in rows]
+                for r in result:
+                    ed = editor_info.get(r.get("id")) or {}
+                    r["updated_by_name"] = ed.get("updated_by_name", "")
+                    r["edited_at"] = ed.get("edited_at", "")
+                if d:
+                    # Hora de la primera marca del dia (para ordenar registrados).
+                    first_marks = {}
+                    for m in conn.execute(
+                        """SELECT employee_id, MIN(marked_at) AS first_mark
+                           FROM attendance_marks WHERE work_date=? GROUP BY employee_id""",
+                        (d,),
+                    ).fetchall():
+                        first_marks[m["employee_id"]] = m["first_mark"]
+                    for r in result:
+                        r["mark_start_time"] = first_marks.get(r["employee_id"])
                 conn.close()
-                self.json_response([row_to_dict(r) for r in rows])
+                self.json_response(result)
             elif path == "/api/arrival":
                 d = qs.get("date", [None])[0]
                 conn = get_conn()
@@ -1270,20 +1463,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(result)
             elif path == "/api/compliance-summary":
                 month = qs.get("month", [datetime.now().strftime("%Y-%m")])[0]
-                conn = get_conn()
-                rows = conn.execute("""
-                    SELECT e.id, e.full_name, e.position,
-                      SUM(CASE WHEN a.status='cumple' THEN 1 ELSE 0 END) as cumple,
-                      SUM(CASE WHEN a.status='medio' THEN 1 ELSE 0 END) as medio,
-                      SUM(CASE WHEN a.status='no_cumple' THEN 1 ELSE 0 END) as no_cumple,
-                      COUNT(a.id) as total
-                    FROM employees e
-                    LEFT JOIN arrival_compliance a ON a.employee_id=e.id AND substr(a.record_date,1,7)=?
-                    WHERE e.status='Activo'
-                    GROUP BY e.id ORDER BY e.full_name
-                """, (month,)).fetchall()
-                conn.close()
-                self.json_response([row_to_dict(r) for r in rows])
+                tol_raw = qs.get("tolerance", [None])[0]
+                try:
+                    tol = int(tol_raw) if tol_raw not in (None, "") else DEFAULT_ARRIVAL_TOLERANCE
+                except (TypeError, ValueError):
+                    tol = DEFAULT_ARRIVAL_TOLERANCE
+                self.json_response(build_compliance_summary(month, tol))
             elif path == "/api/punctuality-ranking":
                 month = qs.get("month", [datetime.now().strftime("%Y-%m")])[0]
                 limit = qs.get("limit", [None])[0]
@@ -1469,6 +1654,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.pay_probation_week(body)
             elif path == "/api/festive-work":
                 self.save_festive_work(body)
+            elif path == "/api/holidays":
+                self.create_holiday(body)
+            elif path == "/api/holidays/load-co":
+                self.load_colombia_holidays(body)
             elif path.startswith("/api/employees/") and path.endswith("/deactivate"):
                 eid = int(path.split("/")[3])
                 self.deactivate_employee(eid, body)
@@ -1564,6 +1753,8 @@ class Handler(BaseHTTPRequestHandler):
                 log_history("attendance", aid, "delete",
                             f"{row['work_date']} | {row['absence_type']} eliminado")
                 self.json_response({"ok": True})
+            elif path.startswith("/api/holidays/"):
+                self.delete_holiday(path.split("/")[3])
             elif path.startswith("/api/bonus-positions/"):
                 bid = int(path.split("/")[3])
                 conn = get_conn()
@@ -1708,6 +1899,11 @@ class Handler(BaseHTTPRequestHandler):
         if not user["employee_id"]:
             self.json_response({"error": "Este usuario no está enlazado a un empleado."}, 400)
             return
+        guard_conn = get_conn()
+        if self.holiday_guard([datetime.now().strftime("%Y-%m-%d")], body, guard_conn):
+            guard_conn.close()
+            return
+        guard_conn.close()
         bucket, error = marcacion.verify_code(body.get("token"))
         if error:
             self.json_response({"error": error}, 400)
@@ -1788,19 +1984,18 @@ class Handler(BaseHTTPRequestHandler):
         emp = conn.execute(
             "SELECT full_name, status FROM employees WHERE id=?", (user["employee_id"],)
         ).fetchone()
-        conn.close()
         if not emp or emp["status"] != "Activo":
+            conn.close()
             self.json_response({"error": "El empleado está inactivo. Contacta a la administración."}, 403)
             return
+        if self.holiday_guard([datetime.now().strftime("%Y-%m-%d")], body, conn):
+            conn.close()
+            return
+        conn.close()
         status = marcacion.marks_status(user["employee_id"])
         mark_type = body.get("mark_type") or status["next_type"]
-        if status.get("driver") and mark_type not in ("entrada", None):
-            self.json_response(
-                {"error": "Los conductores solo registran el inicio de la jornada."}, 400
-            )
-            return
         if not mark_type:
-            msg = ("El conductor ya registró su inicio de jornada de hoy."
+            msg = ("El conductor ya completó sus marcas de hoy."
                    if status.get("driver") else "El empleado ya completó sus marcas de hoy.")
             self.json_response({"error": msg}, 400)
             return
@@ -2195,6 +2390,192 @@ class Handler(BaseHTTPRequestHandler):
                             "rows": rows, "total": total,
                             "newly_paid": sum(1 for r in rows if not r["already_paid"])})
 
+    # ---- festivos de Colombia ----
+    def holiday_guard(self, dates, body, conn):
+        """Pide confirmacion si alguna fecha es festivo no laborado.
+
+        Devuelve True cuando ya respondio al cliente con la advertencia; en ese
+        caso quien llama debe terminar (cerrando su conexion). Con
+        confirm_holiday=true la accion continua.
+        """
+        if body.get("confirm_holiday"):
+            return False
+        found = []
+        for ds in sorted(set(str(x)[:10] for x in dates if x)):
+            name = holiday_name(ds, conn)
+            if name:
+                found.append({"date": ds, "name": name})
+        if not found:
+            return False
+        if len(found) == 1:
+            msg = (f"El {fmt_date_dmy(found[0]['date'])} es día festivo no laborado "
+                   f"({found[0]['name']}). ¿Quiere realizar la acción?")
+        else:
+            labels = ", ".join(f"{fmt_date_dmy(h['date'])} ({h['name']})" for h in found)
+            msg = f"Los días {labels} son festivos no laborados. ¿Quiere realizar la acción?"
+        self.json_response({
+            "needs_holiday_confirm": True,
+            "holidays": found,
+            "message": msg,
+        })
+        return True
+
+    def _holiday_conflicts(self, conn, dates):
+        """Filas de Vacaciones o falta automatica que caen en los festivos."""
+        conflicts = []
+        for ds in sorted(set(str(x)[:10] for x in dates if x)):
+            rows = conn.execute("""
+                SELECT a.id, a.employee_id, a.work_date, a.absence_type, e.full_name
+                FROM attendance a JOIN employees e ON e.id=a.employee_id
+                WHERE a.work_date=?
+                  AND (a.absence_type='Vacaciones'
+                       OR (a.absence_type='Falta injustificada' AND a.origin='Automática'))
+                ORDER BY e.full_name
+            """, (ds,)).fetchall()
+            for r in rows:
+                conflicts.append({
+                    "id": r["id"], "employee_id": r["employee_id"],
+                    "full_name": r["full_name"], "date": r["work_date"],
+                    "type": r["absence_type"],
+                })
+        return conflicts
+
+    def _remove_holiday_conflicts(self, conn, dates):
+        """Quita vacaciones y faltas automaticas de los festivos (tras confirmar)."""
+        removed = 0
+        removed_info = []
+        for ds in sorted(set(str(x)[:10] for x in dates if x)):
+            rows = conn.execute("""
+                SELECT a.id, a.employee_id, a.absence_type, e.full_name
+                FROM attendance a JOIN employees e ON e.id=a.employee_id
+                WHERE a.work_date=?
+                  AND (a.absence_type='Vacaciones'
+                       OR (a.absence_type='Falta injustificada' AND a.origin='Automática'))
+            """, (ds,)).fetchall()
+            for r in rows:
+                conn.execute("DELETE FROM attendance WHERE id=?", (r["id"],))
+                conn.execute(
+                    "DELETE FROM arrival_compliance WHERE employee_id=? AND record_date=?",
+                    (r["employee_id"], ds),
+                )
+                removed += 1
+                removed_info.append({
+                    "full_name": r["full_name"], "date": ds, "type": r["absence_type"],
+                })
+        return removed, removed_info
+
+    def _holiday_conflict_response(self, conflicts):
+        shown = conflicts[:8]
+        names = ", ".join(
+            f"{c['full_name']} ({c['type']} {fmt_date_dmy(c['date'])})" for c in shown
+        )
+        if len(conflicts) > len(shown):
+            names += f" y {len(conflicts) - len(shown)} más"
+        msg = (f"Hay {len(conflicts)} registro(s) de vacaciones o falta automática en la fecha "
+               f"del festivo: {names}. Si continúa, esas filas se quitarán de ese día y no se "
+               "contarán como vacaciones ni como novedad. ¿Continuar?")
+        self.json_response({
+            "needs_conflict_confirm": True,
+            "conflicts": conflicts,
+            "message": msg,
+        })
+
+    def create_holiday(self, body):
+        ds = str(body.get("date") or body.get("holiday_date") or "").strip()
+        if not ds:
+            raise ValueError("Fecha requerida")
+        try:
+            date.fromisoformat(ds)
+        except ValueError:
+            raise ValueError("La fecha del festivo no es válida (usa AAAA-MM-DD).")
+        name = str(body.get("name") or "Festivo").strip()[:80] or "Festivo"
+        conn = get_conn()
+        try:
+            conflicts = self._holiday_conflicts(conn, [ds])
+            if conflicts and not body.get("confirm_conflict"):
+                self._holiday_conflict_response(conflicts)
+                return
+            exists = conn.execute(
+                "SELECT 1 FROM holidays WHERE holiday_date=?", (ds,)
+            ).fetchone()
+            if exists:
+                conn.execute("UPDATE holidays SET name=? WHERE holiday_date=?", (name, ds))
+            else:
+                conn.execute(
+                    "INSERT INTO holidays (holiday_date, name, created_at) VALUES (?,?,?)",
+                    (ds, name, now_iso()),
+                )
+            removed, removed_info = (0, [])
+            if conflicts:
+                removed, removed_info = self._remove_holiday_conflicts(conn, [ds])
+            conn.commit()
+        finally:
+            conn.close()
+        detail = f"Festivo {ds} ({name})"
+        if removed:
+            detail += f"; {removed} fila(s) de vacaciones/falta automática eliminadas"
+        log_history("holiday", None, "create", detail)
+        self.json_response({
+            "ok": True, "created": not exists, "date": ds, "name": name,
+            "removed": removed, "removed_rows": removed_info,
+        })
+
+    def load_colombia_holidays(self, body):
+        years = body.get("years") or ["2026", "2027"]
+        try:
+            years = {str(y) for y in years}
+        except TypeError:
+            years = {"2026", "2027"}
+        entries = [(ds, name) for ds, name in COLOMBIA_HOLIDAYS if ds[:4] in years]
+        if not entries:
+            raise ValueError("No hay festivos de Colombia para los años indicados.")
+        dates = [ds for ds, _ in entries]
+        conn = get_conn()
+        try:
+            conflicts = self._holiday_conflicts(conn, dates)
+            if conflicts and not body.get("confirm_conflict"):
+                self._holiday_conflict_response(conflicts)
+                return
+            added = 0
+            for ds, name in entries:
+                cur = conn.execute(
+                    "INSERT OR IGNORE INTO holidays (holiday_date, name, created_at) VALUES (?,?,?)",
+                    (ds, name, now_iso()),
+                )
+                if cur.rowcount:
+                    added += 1
+            removed, removed_info = (0, [])
+            if conflicts:
+                removed, removed_info = self._remove_holiday_conflicts(conn, dates)
+            conn.commit()
+        finally:
+            conn.close()
+        detail = f"Festivos de Colombia cargados: {added} nuevos"
+        if removed:
+            detail += f"; {removed} fila(s) de vacaciones/falta automática eliminadas"
+        log_history("holiday", None, "load_co", detail)
+        self.json_response({
+            "ok": True, "added": added, "total": len(entries),
+            "removed": removed, "removed_rows": removed_info,
+        })
+
+    def delete_holiday(self, ds):
+        ds = str(ds or "").strip()
+        try:
+            date.fromisoformat(ds)
+        except ValueError:
+            raise ValueError("Fecha de festivo no válida.")
+        conn = get_conn()
+        row = conn.execute("SELECT name FROM holidays WHERE holiday_date=?", (ds,)).fetchone()
+        if not row:
+            conn.close()
+            raise ValueError("Ese día no está registrado como festivo.")
+        conn.execute("DELETE FROM holidays WHERE holiday_date=?", (ds,))
+        conn.commit()
+        conn.close()
+        log_history("holiday", None, "delete", f"Festivo eliminado: {ds} ({row['name']})")
+        self.json_response({"ok": True})
+
     def save_festive_work(self, body):
         """Registra un domingo/festivo trabajado y su pago adicional."""
         eid = int(body.get("employee_id") or 0)
@@ -2203,6 +2584,9 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Fecha requerida")
         d = date.fromisoformat(work_date)
         conn = get_conn()
+        if self.holiday_guard([work_date], body, conn):
+            conn.close()
+            return
         emp = conn.execute("SELECT * FROM employees WHERE id=?", (eid,)).fetchone()
         if not emp:
             conn.close()
@@ -2215,18 +2599,21 @@ class Handler(BaseHTTPRequestHandler):
         existing = conn.execute("""SELECT id FROM attendance WHERE employee_id=? AND work_date=?""",
                                 (eid, work_date)).fetchone()
         obs = (body.get("observation") or "Domingo/festivo trabajado").strip()
+        now = now_iso()
+        actor_id = current_actor_id()
         if existing:
             conn.execute("""UPDATE attendance SET absence_type='Descanso / Festivo',
                 entry_time=?, exit_time=?, worked_hours=?, festive_bonus=?, observation=?,
-                discounts='No', discounted_amount=0, updated_at=? WHERE id=?""",
-                (entry, exit_t, worked, bonus, obs, now_iso(), existing["id"]))
+                discounts='No', discounted_amount=0, updated_by=?, manual_edited_at=?,
+                updated_at=? WHERE id=?""",
+                (entry, exit_t, worked, bonus, obs, actor_id, now, now, existing["id"]))
         else:
             conn.execute("""INSERT INTO attendance (employee_id, work_date, entry_time, exit_time,
                 meal_hours, workday_hours, worked_hours, non_worked_hours, absence_type, discounts,
-                festive_bonus, observation, created_at, updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                festive_bonus, observation, updated_by, manual_edited_at, created_at, updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (eid, work_date, entry, exit_t, 1.0, WORKDAY_HOURS, worked, 0.0,
-                 "Descanso / Festivo", "No", bonus, obs, now_iso(), now_iso()))
+                 "Descanso / Festivo", "No", bonus, obs, actor_id, now, now, now))
         conn.commit()
         conn.close()
         log_history("attendance", eid, "festive_work",
@@ -2339,6 +2726,9 @@ class Handler(BaseHTTPRequestHandler):
         date.fromisoformat(str(work_date))
         dry_run = bool(body.get("dry_run"))
         conn = get_conn()
+        if not dry_run and self.holiday_guard([work_date], body, conn):
+            conn.close()
+            return
         marked = 0
         skipped = 0
         try:
@@ -2357,18 +2747,21 @@ class Handler(BaseHTTPRequestHandler):
                 marked += 1
                 if dry_run:
                     continue
+                now = now_iso()
+                actor_id = current_actor_id()
                 if row:
                     conn.execute("""UPDATE attendance SET absence_type='Descanso autorizado', discounts='No',
                         discounted_hours=0, discounted_days=0, discounted_amount=0, festive_bonus=0,
-                        origin=NULL, updated_at=? WHERE id=?""", (now_iso(), row["id"]))
+                        origin=NULL, updated_by=?, manual_edited_at=?, updated_at=? WHERE id=?""",
+                                 (actor_id, now, now, row["id"]))
                 else:
                     wh = employee_workday(emp)
                     conn.execute("""INSERT INTO attendance (employee_id, work_date, workday_hours, worked_hours,
                         non_worked_hours, meal_hours, absence_type, discounts, discounted_hours, discounted_days,
                         discounted_amount, festive_bonus, observation, alert, origin, scheduled_entry,
-                        created_at, updated_at)
-                        VALUES (?,?,?,0,0,0,'Descanso autorizado','No',0,0,0,0,'','',NULL,?,?,?)""",
-                                 (emp["id"], work_date, wh, employee_entry(emp), now_iso(), now_iso()))
+                        updated_by, manual_edited_at, created_at, updated_at)
+                        VALUES (?,?,?,0,0,0,'Descanso autorizado','No',0,0,0,0,'','',NULL,?,?,?,?,?)""",
+                                 (emp["id"], work_date, wh, employee_entry(emp), actor_id, now, now, now))
             if not dry_run:
                 conn.commit()
         finally:
@@ -2383,8 +2776,14 @@ class Handler(BaseHTTPRequestHandler):
         if not work_date:
             raise ValueError("Fecha requerida")
         records = body.get("records", [])
+        guard_conn = get_conn()
+        if self.holiday_guard([work_date], body, guard_conn):
+            guard_conn.close()
+            return
+        guard_conn.close()
         conn = get_conn()
         actor = self.current_session()[1]
+        actor_id = actor["id"] if actor else current_actor_id()
         times_changed = False
         for rec in records:
             eid_check = int(rec.get("employee_id"))
@@ -2403,6 +2802,7 @@ class Handler(BaseHTTPRequestHandler):
             require_time_rights(actor)
         conn = get_conn()
         saved = 0
+        saved_rows = []
         for rec in records:
             eid = int(rec.get("employee_id"))
             entry = rec.get("entry_time") or None
@@ -2420,7 +2820,7 @@ class Handler(BaseHTTPRequestHandler):
                 meal = float(rec.get("meal_hours") or 0)
             wh = employee_workday(emp_row) if emp_row else WORKDAY_HOURS
             scheduled = rec.get("scheduled_entry") or (employee_entry(emp_row) if emp_row else DEFAULT_ENTRY_TIME)
-            existing = conn.execute("SELECT id, origin, absence_type FROM attendance WHERE employee_id=? AND work_date=?",
+            existing = conn.execute("SELECT id, origin, absence_type, entry_time FROM attendance WHERE employee_id=? AND work_date=?",
                                     (eid, work_date)).fetchone()
             driver = is_driver_employee(emp_row)
             if driver:
@@ -2442,8 +2842,20 @@ class Handler(BaseHTTPRequestHandler):
                     start_only = False
                 if auto_clear:
                     absence = "Ninguna"
-                entry = None
                 exit_t = None
+                entry = None
+                if start_only:
+                    # Se conserva la hora de inicio (marca o registro previo).
+                    if existing and existing["entry_time"]:
+                        entry = existing["entry_time"]
+                    else:
+                        m = conn.execute(
+                            """SELECT MIN(marked_at) AS first_mark FROM attendance_marks
+                               WHERE employee_id=? AND work_date=? AND mark_type='entrada'""",
+                            (eid, work_date),
+                        ).fetchone()
+                        if m and m["first_mark"]:
+                            entry = str(m["first_mark"])[11:16]
                 worked = 0.0
                 non_worked = 0.0
                 origin = "Inicio de jornada" if start_only else None
@@ -2478,27 +2890,32 @@ class Handler(BaseHTTPRequestHandler):
                 conn, eid, absence, entry or (origin == "Inicio de jornada"), exit_t
             )
             existing = conn.execute("SELECT id FROM attendance WHERE employee_id=? AND work_date=?", (eid, work_date)).fetchone()
+            now = now_iso()
             if existing:
                 conn.execute("""
                     UPDATE attendance SET entry_time=?, exit_time=?, meal_hours=?, workday_hours=?, worked_hours=?,
                     non_worked_hours=?, absence_type=?, discounts=?, discounted_hours=?, discounted_days=?,
                     discounted_amount=?, festive_bonus=?, attachment_path=?, observation=?,
                     scheduled_entry=COALESCE(?, scheduled_entry), origin=?,
-                    alert=?, updated_at=? WHERE id=?
-                """, (entry, exit_t, meal, wh, worked, non_worked, absence, disc, discounted_hours, discounted_days, discounted_amount, festive_bonus, attachment_path, obs, scheduled, origin, "", now_iso(), existing["id"]))
+                    alert=?, updated_by=?, manual_edited_at=?, updated_at=? WHERE id=?
+                """, (entry, exit_t, meal, wh, worked, non_worked, absence, disc, discounted_hours, discounted_days, discounted_amount, festive_bonus, attachment_path, obs, scheduled, origin, "", actor_id, now, now, existing["id"]))
+                att_id = existing["id"]
             else:
-                conn.execute("""
+                cur = conn.execute("""
                     INSERT INTO attendance (employee_id, work_date, entry_time, exit_time, meal_hours, workday_hours,
                     worked_hours, non_worked_hours, absence_type, discounts, discounted_hours, discounted_days,
                     discounted_amount, festive_bonus, attachment_path, observation, scheduled_entry, alert,
-                    origin, created_at, updated_at)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-                """, (eid, work_date, entry, exit_t, meal, wh, worked, non_worked, absence, disc, discounted_hours, discounted_days, discounted_amount, festive_bonus, attachment_path, obs, scheduled, "", origin, now_iso(), now_iso()))
+                    origin, updated_by, manual_edited_at, created_at, updated_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                """, (eid, work_date, entry, exit_t, meal, wh, worked, non_worked, absence, disc, discounted_hours, discounted_days, discounted_amount, festive_bonus, attachment_path, obs, scheduled, "", origin, actor_id, now, now, now))
+                att_id = cur.lastrowid
             saved += 1
+            saved_row = conn.execute("SELECT * FROM attendance WHERE id=?", (att_id,)).fetchone()
+            saved_rows.append(row_to_dict(saved_row))
         conn.commit()
         conn.close()
         log_history("attendance", None, "batch_save", f"{saved} registros guardados para {work_date}")
-        self.json_response({"ok": True, "saved": saved})
+        self.json_response({"ok": True, "saved": saved, "rows": saved_rows})
 
     def update_attendance(self, aid, body):
         conn = get_conn()
@@ -2524,8 +2941,12 @@ class Handler(BaseHTTPRequestHandler):
         scheduled = body.get("scheduled_entry", existing["scheduled_entry"])
         work_date = body.get("work_date", existing["work_date"])
         if not work_date:
+            conn.close()
             raise ValueError("Fecha requerida")
         date.fromisoformat(str(work_date))
+        if self.holiday_guard([work_date], body, conn):
+            conn.close()
+            return
         wh = employee_workday(emp_row) if emp_row else WORKDAY_HOURS
         daily = float(employee_hourly_daily(emp_row, work_date) or 0) if emp_row else 0.0
         if not scheduled:
@@ -2546,7 +2967,18 @@ class Handler(BaseHTTPRequestHandler):
                 started = False
             if auto_clear:
                 absence = "Ninguna"
-            entry = None
+            # Se conserva la hora de inicio; almuerzo y salida son informativos.
+            entry = (existing["entry_time"] or None) if started else None
+            if started and not entry:
+                # Registros antiguos de conductor sin hora en attendance: se
+                # recupera la primera marca de entrada del dia si existe.
+                m = conn.execute(
+                    """SELECT MIN(marked_at) AS first_mark FROM attendance_marks
+                       WHERE employee_id=? AND work_date=? AND mark_type='entrada'""",
+                    (eid, work_date),
+                ).fetchone()
+                if m and m["first_mark"]:
+                    entry = str(m["first_mark"])[11:16]
             exit_t = None
             worked = 0.0
             non_worked = 0.0
@@ -2585,12 +3017,13 @@ class Handler(BaseHTTPRequestHandler):
             conn, eid, absence, entry or (origin == "Inicio de jornada"), exit_t
         )
         old_date = existing["work_date"]
+        now = now_iso()
         conn.execute("""
             UPDATE attendance SET work_date=?, entry_time=?, exit_time=?, meal_hours=?, workday_hours=?, worked_hours=?,
             non_worked_hours=?, absence_type=?, discounts=?, discounted_hours=?, discounted_days=?,
             discounted_amount=?, festive_bonus=?, attachment_path=?, observation=?, scheduled_entry=?,
-            origin=?, updated_at=? WHERE id=?
-        """, (work_date, entry, exit_t, meal, wh, worked, non_worked, absence, disc, discounted_hours, discounted_days, discounted_amount, festive_bonus, attachment_path, obs, scheduled, origin, now_iso(), aid))
+            origin=?, updated_by=?, manual_edited_at=?, updated_at=? WHERE id=?
+        """, (work_date, entry, exit_t, meal, wh, worked, non_worked, absence, disc, discounted_hours, discounted_days, discounted_amount, festive_bonus, attachment_path, obs, scheduled, origin, current_actor_id(), now, now, aid))
         # Si cambió la fecha, mover también el registro de llegada del día.
         if str(work_date) != str(old_date):
             conn.execute("""UPDATE arrival_compliance SET record_date=?, updated_at=?
@@ -2705,6 +3138,9 @@ class Handler(BaseHTTPRequestHandler):
         if not emp:
             conn.close()
             raise ValueError("Empleado no encontrado")
+        if self.holiday_guard(requested, body, conn):
+            conn.close()
+            return
         wh = employee_workday(emp)
         discount_hours = min(discount_hours, wh)
         disc_hours = round(discount_hours, 4)
@@ -2719,8 +3155,8 @@ class Handler(BaseHTTPRequestHandler):
             if emp["hire_date"] and ds < str(emp["hire_date"]):
                 skipped.append(ds)
                 continue
-            # Un permiso o sancion no se descuenta en dia de descanso.
-            if not is_working_day(emp, ds):
+            # Un permiso o sancion no se descuenta en dia de descanso ni en festivo.
+            if not is_working_day(emp, ds, conn):
                 skipped.append(ds)
                 continue
             if timed and wh:
@@ -2742,20 +3178,24 @@ class Handler(BaseHTTPRequestHandler):
                                  " non_worked_hours=0, origin=NULL")
                 elif existing["origin"] == "Automática":
                     extra_sql = ", origin=NULL"
+                now = now_iso()
+                actor_id = current_actor_id()
                 conn.execute(f"""UPDATE attendance SET absence_type=?, discounts=?, discounted_hours=?,
                     discounted_days=?, discounted_amount=?,
                     festive_bonus=0, attachment_path=?, observation=?,
-                    scheduled_entry=COALESCE(?, scheduled_entry){extra_sql}, updated_at=? WHERE id=?""",
+                    scheduled_entry=COALESCE(?, scheduled_entry){extra_sql},
+                    updated_by=?, manual_edited_at=?, updated_at=? WHERE id=?""",
                              (absence, has_effect, day_disc_hours, day_disc_days, saved_amount,
-                              attachment, notes, expected, now_iso(), existing["id"]))
+                              attachment, notes, expected, actor_id, now, now, existing["id"]))
             else:
+                now = now_iso()
                 conn.execute("""INSERT INTO attendance (employee_id, work_date, absence_type, discounts,
                     discounted_hours, discounted_days, discounted_amount, festive_bonus, attachment_path,
-                    observation, scheduled_entry, created_at, updated_at)
-                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    observation, scheduled_entry, updated_by, manual_edited_at, created_at, updated_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                              (eid, ds, absence, has_effect, day_disc_hours, day_disc_days,
                               saved_amount, 0.0, attachment, notes,
-                              expected, now_iso(), now_iso()))
+                              expected, current_actor_id(), now, now, now))
             # Si ya se registró la llegada, se recalcula con la entrada programada.
             if expected:
                 arr = conn.execute("""SELECT id, actual_time, tolerance_minutes FROM arrival_compliance
@@ -3407,6 +3847,161 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+DEFAULT_ARRIVAL_TOLERANCE = 15
+
+
+def build_compliance_summary(month, tolerance=DEFAULT_ARRIVAL_TOLERANCE):
+    """Cumplimiento mensual por empleado con base en asistencia y marcas reales.
+
+    Criterio (igual que la llegada): cumple si llega hasta la tolerancia,
+    medio si llega hasta el doble y no cumple si supera ese tiempo.
+    Una novedad sin entrada NO cuenta como cumple: se informa en novedades y
+    en el detalle diario. Domingos, festivos y descansos no trabajados no
+    afectan el porcentaje. En conductores la hora de inicio de jornada cuenta.
+    """
+    import calendar
+    if not month or len(str(month)) != 7:
+        raise ValueError("Mes inválido")
+    y, m = (int(x) for x in month.split("-"))
+    last = calendar.monthrange(y, m)[1]
+    start, end = f"{month}-01", f"{month}-{last:02d}"
+    try:
+        tolerance = max(0, int(tolerance))
+    except (TypeError, ValueError):
+        tolerance = DEFAULT_ARRIVAL_TOLERANCE
+    today = datetime.now().strftime("%Y-%m-%d")
+    conn = get_conn()
+    emps = conn.execute(
+        "SELECT * FROM employees WHERE status='Activo' ORDER BY full_name"
+    ).fetchall()
+    att_rows = conn.execute("""
+        SELECT a.* FROM attendance a JOIN employees e ON e.id=a.employee_id
+        WHERE e.status='Activo' AND a.work_date BETWEEN ? AND ?
+    """, (start, end)).fetchall()
+    mark_rows = conn.execute("""
+        SELECT employee_id, work_date, mark_type, MIN(marked_at) AS marked_at
+        FROM attendance_marks
+        WHERE work_date BETWEEN ? AND ?
+        GROUP BY employee_id, work_date, mark_type
+    """, (start, end)).fetchall()
+    ac_rows = conn.execute("""
+        SELECT ac.* FROM arrival_compliance ac JOIN employees e ON e.id=ac.employee_id
+        WHERE e.status='Activo' AND ac.record_date BETWEEN ? AND ?
+    """, (start, end)).fetchall()
+    att_map = {(r["employee_id"], r["work_date"]): r for r in att_rows}
+    ac_map = {(r["employee_id"], r["record_date"]): r for r in ac_rows}
+    mark_map = {}
+    for r in mark_rows:
+        mark_map[(r["employee_id"], r["work_date"], r["mark_type"])] = r["marked_at"]
+    result = []
+    try:
+        for emp in emps:
+            eid = emp["id"]
+            driver = is_driver_employee(emp)
+            counts = {"cumple": 0, "medio": 0, "no_cumple": 0, "novedad": 0,
+                      "sin_registro": 0, "descanso": 0}
+            novelty_count = 0
+            novel_types = {}
+            days = []
+            hired = str(emp["hire_date"]) if emp["hire_date"] else ""
+            for day_num in range(1, last + 1):
+                ds = f"{month}-{day_num:02d}"
+                if hired and ds < hired:
+                    continue
+                a = att_map.get((eid, ds))
+                ac = ac_map.get((eid, ds))
+                entry_mark = mark_map.get((eid, ds, "entrada"))
+                mark_time = str(entry_mark)[11:16] if entry_mark else None
+                absence = ((a["absence_type"] if a else None) or "Ninguna")
+                origin = ((a["origin"] if a else None) or "")
+                full_day_leave = absence in FULL_DAY_ABSENCE_TYPES
+                actual = None
+                if a is not None and a["entry_time"]:
+                    actual = str(a["entry_time"])[:5]
+                if not actual and mark_time and not full_day_leave:
+                    actual = mark_time
+                if not actual and ac is not None and ac["actual_time"] and not full_day_leave:
+                    actual = str(ac["actual_time"])[:5]
+                expected = None
+                if a is not None and a["scheduled_entry"]:
+                    expected = str(a["scheduled_entry"])[:5]
+                if not expected and ac is not None and ac["expected_time"]:
+                    expected = str(ac["expected_time"])[:5]
+                if not expected:
+                    expected = employee_entry(emp)
+                working = is_working_day(emp, ds, conn)
+                started_no_time = bool(
+                    driver and absence == "Ninguna"
+                    and origin == "Inicio de jornada" and not actual
+                )
+                mins = None
+                if full_day_leave:
+                    # Una novedad de dia completo prevalece sobre marcas previas:
+                    # nunca debe contarse como llegada a tiempo.
+                    status = "novedad"
+                elif actual:
+                    mins = 0
+                    p = to_minutes(expected)
+                    q = to_minutes(actual)
+                    if p is not None and q is not None:
+                        mins = max(0, q - p)
+                    if mins <= tolerance:
+                        status = "cumple"
+                    elif mins <= tolerance * 2:
+                        status = "medio"
+                    else:
+                        status = "no_cumple"
+                elif started_no_time:
+                    status = "cumple"
+                    mins = 0
+                elif absence != "Ninguna":
+                    status = "novedad"
+                elif not working:
+                    status = "descanso"
+                elif ds > today:
+                    status = "futuro"
+                elif ds == today:
+                    status = "pendiente"
+                else:
+                    status = "sin_registro"
+                counts[status] = counts.get(status, 0) + 1
+                if absence != "Ninguna":
+                    novelty_count += 1
+                    novel_types[absence] = novel_types.get(absence, 0) + 1
+                if status not in ("futuro", "descanso"):
+                    days.append({
+                        "date": ds,
+                        "status": status,
+                        "expected": expected,
+                        "actual": actual,
+                        "minutes_late": mins,
+                        "absence": absence,
+                        "origin": origin,
+                        "worked_hours": round(float(a["worked_hours"] or 0), 2) if a is not None else 0,
+                        "driver": driver,
+                    })
+            total = counts["cumple"] + counts["medio"] + counts["no_cumple"]
+            pct = round((counts["cumple"] / total) * 100.0, 1) if total else 0.0
+            result.append({
+                "employee_id": eid,
+                "full_name": emp["full_name"],
+                "position": emp["position"],
+                "cumple": counts["cumple"],
+                "medio": counts["medio"],
+                "no_cumple": counts["no_cumple"],
+                "total": total,
+                "novedades": novelty_count,
+                "sin_registro": counts["sin_registro"],
+                "rest_days": counts["descanso"],
+                "novelty_types": novel_types,
+                "compliance_pct": pct,
+                "days": days,
+            })
+    finally:
+        conn.close()
+    return result
+
+
 def build_punctuality_ranking(month, limit=None):
     """Ranking mensual de puntualidad a partir de arrival_compliance.
 
@@ -3621,7 +4216,12 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             elif atype == "Descanso / Festivo":
                 rest_days += 1
             elif atype == "Vacaciones":
-                vacation_days += 1
+                # Un festivo dentro de vacaciones se comporta como descanso:
+                # no descuenta dias de vacaciones ni genera novedad.
+                if holiday_name(a["work_date"], conn):
+                    rest_days += 1
+                else:
+                    vacation_days += 1
             elif atype == NEW_ABSENCE_NAME:
                 remunerado_days += 1
             elif atype == "Incapacidad":
@@ -3801,6 +4401,12 @@ def build_novelties(month, period, include_none=False, employee_id=None):
         emp_params.append(employee_id)
     att_rows = conn.execute(att_sql + " ORDER BY a.work_date, e.full_name", att_params).fetchall()
     emp_rows = conn.execute(emp_sql + " ORDER BY full_name", emp_params).fetchall()
+    holiday_rows = conn.execute(
+        "SELECT holiday_date FROM holidays WHERE holiday_date BETWEEN ? AND ?",
+        (start, end),
+    ).fetchall()
+    holiday_set = {r["holiday_date"] for r in holiday_rows}
+    editor_info = fetch_editor_info(conn, att_rows)
     conn.close()
 
     def blank_stats(e):
@@ -3851,6 +4457,9 @@ def build_novelties(month, period, include_none=False, employee_id=None):
 
     for a in att_rows:
         atype = a["absence_type"] or "Ninguna"
+        # Festivo dentro de vacaciones: se comporta como descanso y no es novedad.
+        if atype == "Vacaciones" and a["work_date"] in holiday_set:
+            continue
         is_novelty = atype != "Ninguna"
         if not is_novelty and not include_none:
             continue
@@ -3867,8 +4476,11 @@ def build_novelties(month, period, include_none=False, employee_id=None):
         else:
             status, status_key = "Registrado", "gold"
         disc_money = novelty_discount_money(a, grp) if is_novelty else 0.0
+        ed = editor_info.get(a["id"]) or {}
         details.append({
             "id": a["id"], "employee_id": a["employee_id"], "date": a["work_date"],
+            "updated_by_name": ed.get("updated_by_name", ""),
+            "edited_at": ed.get("edited_at", ""),
             "full_name": a["full_name"], "code": a["code"], "position": a["position"],
             "pay_group": grp,
             "festive_bonus": a["festive_bonus"],
@@ -3919,6 +4531,7 @@ def build_novelties(month, period, include_none=False, employee_id=None):
         grp = e["pay_group"] or group_for_position(e["position"])
         details.append({
             "id": None, "employee_id": e["id"], "date": tdate,
+            "updated_by_name": "", "edited_at": "",
             "full_name": e["full_name"], "code": e["code"], "position": e["position"],
             "pay_group": grp, "festive_bonus": 0.0,
             "employment_status": e["status"], "type": ttype,

@@ -106,14 +106,14 @@
     if (!allowed.length) {
       state.selectedMark = null;
       buttons.innerHTML = "";
-      hint.textContent = status.driver
-        ? "Ya registraste tu inicio de jornada de hoy."
-        : "Ya registraste todas tus marcas de hoy.";
+      hint.textContent = "Ya registraste todas tus marcas de hoy."
+        + (status.driver ? " El almuerzo y la salida quedaron como registro informativo." : "");
       markBtn.disabled = true;
     } else {
       if (!state.selectedMark || !allowed.includes(state.selectedMark)) state.selectedMark = allowed[0];
-      hint.textContent = (status.driver ? "Marca de hoy: " : "Siguiente marca: ")
-        + allowed.map((t, i) => labelFor(t, i)).join(" o ");
+      hint.textContent = "Siguiente marca: "
+        + allowed.map((t, i) => labelFor(t, i)).join(" o ")
+        + (status.driver ? " · Tu hora de inicio cuenta para el cumplimiento; almuerzo y salida son informativos." : "");
       buttons.innerHTML = allowed.map((t, i) =>
         `<button type="button" class="p-mark${t === state.selectedMark ? " selected" : ""}" data-mark="${esc(t)}">${esc(labelFor(t, i))}</button>`).join("");
       markBtn.disabled = !state.selectedMark;
@@ -206,16 +206,23 @@
       $("#geoInfo").textContent = pos
         ? "Ubicación obtenida."
         : "No se pudo obtener la ubicación; la marca se guardará como «Sin ubicación».";
-      const { res, data } = await request("/api/employee/mark", {
-        method: "POST",
-        body: {
-          mark_type: state.selectedMark,
-          token,
-          latitude: pos ? pos.latitude : null,
-          longitude: pos ? pos.longitude : null,
-          accuracy: pos ? pos.accuracy : null
+      const payload = {
+        mark_type: state.selectedMark,
+        token,
+        latitude: pos ? pos.latitude : null,
+        longitude: pos ? pos.longitude : null,
+        accuracy: pos ? pos.accuracy : null
+      };
+      let { res, data } = await request("/api/employee/mark", { method: "POST", body: payload });
+      if (res.ok && data && data.needs_holiday_confirm) {
+        const ok = window.confirm(data.message || "Hoy es día festivo no laborado. ¿Quiere realizar la acción?");
+        if (!ok) {
+          showMsg(msg, "Marca cancelada: hoy es día festivo no laborado.", "info");
+          return;
         }
-      });
+        payload.confirm_holiday = true;
+        ({ res, data } = await request("/api/employee/mark", { method: "POST", body: payload }));
+      }
       if (res.status === 401) { showLogin("Tu sesión venció. Ingresa de nuevo."); return; }
       if (!res.ok) { showMsg(msg, data.error || "No se pudo registrar la marca.", "error"); return; }
       state.status = data.status;
