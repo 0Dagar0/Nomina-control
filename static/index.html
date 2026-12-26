@@ -116,10 +116,10 @@
         <li><b>Nóminas:</b> hay dos pestañas separadas. Cada una genera su quincena 1–15 o 16–fin de mes en Excel, PDF o ZIP con el desglose de día, auxilio, bono, salud, pensión y dominical.</li>
       </ol>
       <div class="chips">
-        <span class="chip">Planta $85.000/día c/ bono · $66.666,67 sin bono</span>
+        <span class="chip" id="chipPlantDaily">Planta $85.000/día c/ bono · $66.666,67 sin bono</span>
         <span class="chip red">Sanción: día completo + 1 día por bloque</span>
         <span class="chip gold">Remunerado: solo mínimo</span>
-        <span class="chip green">Dominical $52.527</span>
+        <span class="chip green" id="chipFestive">Dominical $52.527</span>
         <span class="chip">Prueba $70.000 / $80.000</span>
         <span class="chip">Conductores: inicio cuenta para cumplimiento</span>
       </div>
@@ -173,7 +173,7 @@
         </div>
         <div><label>Tiempo de comida (min)</label><input type="number" id="empMeal" min="0" max="240" step="1" value="60" title="Tiempo de almuerzo individual del empleado"></div>
         <div><label>Bono no prestacional (mes)</label><input type="number" id="empBonus" min="0" step="0.01" title="Bono mensual de este empleado; 0 si no aplica"></div>
-        <div style="flex:2"><div class="hint" style="margin:18px 0 0">El bono de $550.000/mes se asigna según la ficha de cada empleado; si no aplica, deja 0 en el bono.</div></div>
+        <div style="flex:2"><div class="hint" id="empBonusHint" style="margin:18px 0 0">El bono de $550.000/mes se asigna según la ficha de cada empleado; si no aplica, deja 0 en el bono.</div></div>
       </div>
       <div class="row" style="margin-top:12px">
         <div><label>Jornada</label>
@@ -263,7 +263,7 @@
 
     <div class="card">
       <h2>Calculadora de sueldos, auxilio, bono y aportes</h2>
-      <div class="hint">
+      <div class="hint" id="salaryCalcHint">
         Planta = mínimo legal + auxilio de transporte + bono no prestacional de $550.000/mes.
         Salud y pensión (4% + 4%) se calculan solo sobre el mínimo. Periodo de prueba = tarifa diaria
         del cargo, sin auxilio, sin bono y sin aportes.
@@ -711,8 +711,9 @@
           </div>
         </div>
         <div class="fit"><button class="btn secondary" id="btnLoadSummary" title="Vuelve a calcular el resumen de la quincena">Actualizar resumen</button></div>
+        <div class="fit"><button class="btn gold hidden" id="btnPayrollValues" type="button" title="Configurar SMLMV, auxilio, bono y pago festivo por año">Valores de nómina</button></div>
       </div>
-      <div class="hint">
+      <div class="hint" id="plantPayHint">
         Personal de planta: <b>$85.000/día</b> con bono ($58.363,50 + $8.303,17 + bono $18.333,33) o
         <b>$66.666,67/día</b> sin bono. En periodo de prueba se descuenta la tarifa diaria del cargo ($70.000 / $80.000).
         Salud y pensión (4% + 4%) se descuentan solo sobre el mínimo. El bono no es prestacional.
@@ -1128,6 +1129,63 @@
     </div>
     <div class="modal-actions">
       <button class="btn secondary" id="novEmployeeClose" type="button">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="payrollValuesModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Valores de nómina por año" style="max-width:1060px">
+    <h3>Valores de nómina por año</h3>
+    <div class="hint" id="payrollValuesHint">—</div>
+    <div class="table-wrap" style="max-height:36vh; margin-top:10px">
+      <table>
+        <thead>
+          <tr>
+            <th>Año</th><th class="num">SMLMV/mes</th><th class="num">Auxilio/mes</th>
+            <th class="num">Bono/mes</th><th class="num">Festivo planta</th><th>Actualizado</th><th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="payrollValuesBody"></tbody>
+      </table>
+    </div>
+    <h3 style="margin-top:14px">Configurar año</h3>
+    <div class="row tight">
+      <div style="flex:0 0 110px"><label>Año</label><select id="pvYear"></select></div>
+      <div><label>SMLMV mensual</label><input type="number" id="pvMinMonthly" min="1" step="1"></div>
+      <div><label>Auxilio transporte/mes</label><input type="number" id="pvTransport" min="0" step="1"></div>
+      <div><label>Bono no prestacional/mes</label><input type="number" id="pvBonus" min="0" step="1"></div>
+      <div><label>Festivo trabajado planta</label><input type="number" id="pvFestive" min="0" step="1"></div>
+    </div>
+    <div class="hint" id="pvFormHint" style="margin-top:8px">—</div>
+    <div class="modal-warning hidden" id="pvNotice"></div>
+    <div class="modal-actions" style="justify-content:flex-start">
+      <button class="btn success" id="btnSavePayrollValues" type="button">Guardar valores</button>
+      <button class="btn secondary" id="pvReload" type="button">Valores efectivos del año</button>
+    </div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="payrollValuesClose" type="button">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="payrollApplyModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Aplicar valores de nómina a empleados" style="max-width:1040px">
+    <h3 id="payrollApplyTitle">Aplicar valores</h3>
+    <div id="payrollApplySummary"></div>
+    <div class="table-wrap" style="max-height:52vh">
+      <table>
+        <thead>
+          <tr>
+            <th>Empleado</th><th>Cargo</th><th class="num">Jornada</th>
+            <th>Sueldo/día</th><th>Auxilio/mes</th><th>Bono/mes</th>
+          </tr>
+        </thead>
+        <tbody id="payrollApplyBody"></tbody>
+      </table>
+    </div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="payrollApplyCancel" type="button">Cancelar</button>
+      <button class="btn success" id="payrollApplyConfirm" type="button">Aplicar a empleados</button>
     </div>
   </div>
 </div>

@@ -224,6 +224,80 @@ def get_conn():
     return conn
 
 
+PAYROLL_VALUES_YEAR_MIN = 2026
+PAYROLL_VALUES_YEAR_MAX = 2040
+
+
+def year_from_dateish(value, default=None):
+    """Ano (int) de una fecha ISO, del mes AAAA-MM o el actual si no llega."""
+    if value not in (None, ""):
+        try:
+            return int(str(value)[:4])
+        except (TypeError, ValueError):
+            pass
+    return default or date.today().year
+
+
+def payroll_values(year=None, conn=None):
+    """Valores vigentes de nomina para un ano (o el ano actual).
+
+    Si el ano pedido no esta configurado en `payroll_values`, se usan los del
+    ultimo ano anterior configurado; si la tabla no existe o esta vacia, los
+    valores base de 2026 definidos en este archivo.
+    """
+    req_year = year_from_dateish(year)
+    own = conn is None
+    row = None
+    try:
+        if own:
+            conn = get_conn()
+        row = conn.execute("SELECT * FROM payroll_values WHERE year=?", (req_year,)).fetchone()
+        if row is None:
+            row = conn.execute(
+                "SELECT * FROM payroll_values WHERE year<? ORDER BY year DESC LIMIT 1",
+                (req_year,),
+            ).fetchone()
+        if row is None:
+            row = conn.execute("SELECT * FROM payroll_values ORDER BY year ASC LIMIT 1").fetchone()
+    except sqlite3.OperationalError:
+        row = None
+    finally:
+        if own and conn is not None:
+            conn.close()
+    if row is not None:
+        source_year = int(row["year"])
+        min_monthly = float(row["min_monthly_salary"])
+        transport_monthly = float(row["transport_monthly"])
+        bonus_monthly = float(row["bonus_monthly"])
+        festive = float(row["festive_bonus_plant"])
+    else:
+        source_year = 2026
+        min_monthly, transport_monthly = MIN_MONTHLY_SALARY, TRANSPORT_MONTHLY
+        bonus_monthly, festive = BONUS_MONTHLY, FESTIVE_BONUS_PLANT
+    min_daily = round(min_monthly / 30.0, 2)
+    transport_daily = round(transport_monthly / 30.0, 2)
+    bonus_daily = round(bonus_monthly / 30.0, 2)
+    health_monthly = round(min_monthly * HEALTH_RATE, 2)
+    pension_monthly = round(min_monthly * PENSION_RATE, 2)
+    return {
+        "year": req_year,
+        "source_year": source_year,
+        "configured": source_year == req_year,
+        "min_monthly_salary": min_monthly,
+        "min_daily_salary": min_daily,
+        "transport_monthly": transport_monthly,
+        "transport_daily": transport_daily,
+        "bonus_monthly": bonus_monthly,
+        "bonus_daily": bonus_daily,
+        "festive_bonus_plant": festive,
+        "plant_daily_total": round(min_daily + transport_daily + bonus_daily, 2),
+        "health_monthly": health_monthly,
+        "pension_monthly": pension_monthly,
+        "health_daily": round(health_monthly / 30.0, 2),
+        "pension_daily": round(pension_monthly / 30.0, 2),
+    }
+
+
 def init_db():
     conn = get_conn()
     c = conn.cursor()
@@ -443,6 +517,21 @@ def init_db():
         name TEXT NOT NULL,
         created_at TEXT NOT NULL
     )""")
+    # Valores de nomina por ano (SMMLV, auxilio, bono y pago festivo de planta).
+    # 2026 se siembra con los valores base; los demas anos se configuran en la app.
+    c.execute("""CREATE TABLE IF NOT EXISTS payroll_values (
+        year INTEGER PRIMARY KEY,
+        min_monthly_salary REAL NOT NULL,
+        transport_monthly REAL NOT NULL,
+        bonus_monthly REAL NOT NULL,
+        festive_bonus_plant REAL NOT NULL,
+        updated_by INTEGER,
+        updated_at TEXT
+    )""")
+    c.execute("""INSERT OR IGNORE INTO payroll_values
+        (year, min_monthly_salary, transport_monthly, bonus_monthly, festive_bonus_plant, updated_at)
+        VALUES (2026,?,?,?,?,?)""",
+              (MIN_MONTHLY_SALARY, TRANSPORT_MONTHLY, BONUS_MONTHLY, FESTIVE_BONUS_PLANT, now_iso()))
 
     # v0.14.0+: Falta justificada se unifica con Remunerado.
     c.execute("UPDATE attendance SET absence_type=?, updated_at=? WHERE absence_type=?",
@@ -775,12 +864,13 @@ def is_driver_employee(emp):
 def employee_daily_package(emp, work_date=None):
     """Valor diario que se deja de pagar por permiso no remunerado o sancion.
 
-    Planta: sueldo minimo + auxilio + bono del empleado ($85.000 por defecto).
-    Periodo de prueba: la tarifa diaria del cargo ($70.000 u $80.000), nunca
-    los $85.000 de planta.
+    Planta: sueldo minimo + auxilio + bono del empleado, con los valores del
+    ano de la fecha (por omision el ano actual). Periodo de prueba: la tarifa
+    diaria del cargo ($70.000 u $80.000), nunca los de planta.
     """
+    pv = payroll_values(work_date)
     if emp is None:
-        return PLANT_DAILY_TOTAL
+        return pv["plant_daily_total"]
     grp = group_for_employee_on_date(emp, work_date)
     if grp == GROUP_PROBATION:
         try:
@@ -793,8 +883,8 @@ def employee_daily_package(emp, work_date=None):
             except (KeyError, IndexError):
                 daily = 0.0
         return round(daily, 2)
-    bonus = round(emp_bonus_monthly(emp) / 30.0, 2)
-    return round(MIN_DAILY_SALARY + TRANSPORT_DAILY + bonus, 2)
+    bonus = round(emp_bonus_monthly(emp, work_date) / 30.0, 2)
+    return round(pv["min_daily_salary"] + pv["transport_daily"] + bonus, 2)
 
 
 def attendance_fixed_discount(absence, emp=None, work_date=None):
@@ -807,12 +897,14 @@ def attendance_fixed_discount(absence, emp=None, work_date=None):
 def employee_hourly_daily(emp, work_date=None):
     """Salario diario base para descuentos por hora segun grupo y fecha.
 
-    Un empleado promovido conserva en promotion_from_daily la tarifa de su
-    periodo de prueba: las fechas anteriores al pase se descuentan con esa
-    tarifa y las posteriores con el sueldo minimo de planta.
+    En planta es el sueldo diario minimo del ano de la fecha. Un empleado
+    promovido conserva en promotion_from_daily la tarifa de su periodo de
+    prueba: las fechas anteriores al pase se descuentan con esa tarifa y las
+    posteriores con el minimo de planta del ano.
     """
+    pv = payroll_values(work_date)
     if emp is None:
-        return MIN_DAILY_SALARY
+        return pv["min_daily_salary"]
     if group_for_employee_on_date(emp, work_date) == GROUP_PROBATION:
         try:
             alt = float(emp["promotion_from_daily"] or 0)
@@ -820,20 +912,21 @@ def employee_hourly_daily(emp, work_date=None):
             alt = 0.0
         if alt:
             return alt
-    try:
-        return float(emp["daily_salary"] or 0)
-    except (KeyError, IndexError, TypeError):
-        return 0.0
+        try:
+            return float(emp["daily_salary"] or 0)
+        except (KeyError, IndexError, TypeError):
+            return 0.0
+    return pv["min_daily_salary"]
 
 
-def festive_bonus_for_row(conn, eid, absence, entry, exit_t):
+def festive_bonus_for_row(conn, eid, absence, entry, exit_t, work_date=None):
     """Pago adicional cuando se labora un domingo/festivo."""
     if absence != "Descanso / Festivo" or not (entry or exit_t):
         return 0.0
     emp = conn.execute("SELECT * FROM employees WHERE id=?", (eid,)).fetchone()
     if not emp:
         return 0.0
-    return festive_pay_for(emp)
+    return festive_pay_for(emp, work_date=work_date)
 
 
 def employee_entry(emp):
@@ -960,13 +1053,20 @@ def norm_time(value):
     return str(value)[:5] if value else None
 
 
-def emp_bonus_monthly(emp):
-    """Bono no prestacional mensual del empleado ($550.000 por defecto; 0 si no aplica)."""
+def emp_bonus_monthly(emp, year=None, conn=None):
+    """Bono no prestacional mensual del empleado para el ano indicado.
+
+    Si la ficha tiene bono 0, no le aplica bono (se conserva la excepcion).
+    Si tiene un valor positivo o nulo, recibe el bono configurado para el ano
+    de la fecha; asi los cambios de ano no alteran meses de anos anteriores.
+    """
     try:
         value = emp["bonus_monthly"]
     except (KeyError, IndexError, TypeError):
         value = None
-    return float(BONUS_MONTHLY if value is None else value)
+    if value is not None and float(value) == 0:
+        return 0.0
+    return float(payroll_values(year, conn)["bonus_monthly"])
 
 
 def holiday_name(work_date, conn=None):
@@ -1104,12 +1204,11 @@ def probation_info(position):
     return None
 
 
-def salary_for_hours(hours):
+def salary_for_hours(hours, year=None):
     h = float(hours or WORKDAY_HOURS)
-    if h == 8:
-        return SALARY_8H, TRANSPORT_8H
-    if h == 12:
-        return SALARY_12H, TRANSPORT_12H
+    pv = payroll_values(year)
+    if h == 8 or h == 12:
+        return pv["min_daily_salary"], pv["transport_monthly"]
     raise ValueError("La jornada debe ser 8 o 12 horas")
 
 
@@ -1118,10 +1217,11 @@ def group_for_position(position):
     return GROUP_PROBATION if probation_info(position) else GROUP_PLANT
 
 
-def pay_for_position(position, hours=None):
+def pay_for_position(position, hours=None, year=None):
     """Jornada, sueldo diario y auxilio mensual segun el cargo elegido.
 
     ``hours`` permite crear personal de planta con jornada de 8 o 12 horas.
+    ``year`` elige los valores de nomina del ano (por omision, el actual).
     En periodo de prueba la tarifa diaria la fija el cargo; la jornada solo
     cambia la base para calcular retardos y horas no trabajadas.
     """
@@ -1130,7 +1230,7 @@ def pay_for_position(position, hours=None):
         h = float(hours or WORKDAY_HOURS)
         return h, cfg["daily"], cfg["transport"]
     h = float(hours or WORKDAY_HOURS)
-    daily, transport = salary_for_hours(h)
+    daily, transport = salary_for_hours(h, year)
     return h, daily, transport
 
 
@@ -1174,36 +1274,41 @@ def group_for_employee_on_date(emp, work_date):
     return grp or group_for_position(emp["position"])
 
 
-def festive_pay_for(emp, group=None):
-    """Pago adicional por laborar domingo/festivo."""
+def festive_pay_for(emp, group=None, work_date=None):
+    """Pago adicional por laborar domingo/festivo (planta: valor del ano)."""
     grp = group or (emp["pay_group"] if "pay_group" in emp.keys() else group_for_position(emp["position"]))
     if grp == GROUP_PROBATION:
         return round(float(emp["daily_salary"] or 0), 2)
-    return FESTIVE_BONUS_PLANT
+    return payroll_values(work_date)["festive_bonus_plant"]
 
 
-def salary_table():
-    """Valores de la calculadora: sueldos, auxilio, bono y aportes por dia."""
+def salary_table(year=None):
+    """Valores de la calculadora: sueldos, auxilio, bono y aportes del ano."""
     rows = []
-    plant_month = round(MIN_MONTHLY_SALARY + TRANSPORT_MONTHLY + BONUS_MONTHLY, 2)
+    pv = payroll_values(year)
+    min_monthly = pv["min_monthly_salary"]
+    transport_monthly = pv["transport_monthly"]
+    bonus_monthly = pv["bonus_monthly"]
+    plant_month = round(min_monthly + transport_monthly + bonus_monthly, 2)
 
     def plant_row(hours):
-        daily = MIN_DAILY_SALARY
+        daily = pv["min_daily_salary"]
         return {
             "key": f"planta_{hours}", "label": f"Personal de planta · jornada {hours} h",
             "hours": f"{hours} h", "hours_num": hours,
             "hourly": round(daily / hours, 2),
             "daily": daily, "quarter": round(daily * 15, 2),
-            "monthly": MIN_MONTHLY_SALARY,
-            "transport_daily": TRANSPORT_DAILY, "transport_quarter": round(TRANSPORT_MONTHLY / 2.0, 2),
-            "transport_monthly": TRANSPORT_MONTHLY,
-            "bonus_daily": BONUS_DAILY, "bonus_quarter": round(BONUS_MONTHLY / 2.0, 2),
-            "bonus_monthly": BONUS_MONTHLY,
-            "health_daily": HEALTH_DAILY, "pension_daily": PENSION_DAILY,
-            "gross_daily": PLANT_DAILY_TOTAL,
+            "monthly": min_monthly,
+            "transport_daily": pv["transport_daily"], "transport_quarter": round(transport_monthly / 2.0, 2),
+            "transport_monthly": transport_monthly,
+            "bonus_daily": pv["bonus_daily"], "bonus_quarter": round(bonus_monthly / 2.0, 2),
+            "bonus_monthly": bonus_monthly,
+            "health_daily": pv["health_daily"], "pension_daily": pv["pension_daily"],
+            "gross_daily": pv["plant_daily_total"],
             "quarter_total": round(plant_month / 2.0, 2), "month_total": plant_month,
-            "net_daily": round(PLANT_DAILY_TOTAL - HEALTH_DAILY - PENSION_DAILY, 2),
-            "net_monthly": round(plant_month - HEALTH_MONTHLY - PENSION_MONTHLY, 2),
+            "net_daily": round(pv["plant_daily_total"] - pv["health_daily"] - pv["pension_daily"], 2),
+            "net_monthly": round(plant_month - pv["health_monthly"] - pv["pension_monthly"], 2),
+            "year": pv["year"], "source_year": pv["source_year"],
         }
 
     rows.append(plant_row(12))
@@ -1399,6 +1504,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response(result)
             elif path == "/api/salary-table":
                 self.json_response(salary_table())
+            elif path == "/api/payroll-values":
+                self.list_payroll_values()
             elif path == "/api/positions":
                 conn = get_conn()
                 db_positions = [r["position"] for r in conn.execute(
@@ -1685,6 +1792,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.pay_probation_week(body)
             elif path == "/api/festive-work":
                 self.save_festive_work(body)
+            elif path == "/api/payroll-values":
+                self.save_payroll_values(body)
+            elif path == "/api/payroll-values/apply":
+                self.apply_payroll_values(body)
             elif path == "/api/holidays":
                 self.create_holiday(body)
             elif path == "/api/holidays/load-co":
@@ -2165,6 +2276,168 @@ class Handler(BaseHTTPRequestHandler):
                     f"Contraseña restablecida: {target['username']}")
         self.json_response({"ok": True, "user": target})
 
+    # ---- valores de nomina por ano ----
+    def list_payroll_values(self):
+        conn = get_conn()
+        try:
+            rows = conn.execute("""
+                SELECT pv.*, u.display_name AS updated_by_name, u.username AS updated_by_username
+                FROM payroll_values pv LEFT JOIN users u ON u.id = pv.updated_by
+                ORDER BY pv.year
+            """).fetchall()
+            today_year = date.today().year
+            current = payroll_values(today_year, conn)
+            values = []
+            for r in rows:
+                item = payroll_values(int(r["year"]), conn)
+                item["updated_at"] = r["updated_at"]
+                item["updated_by_name"] = r["updated_by_name"] or ""
+                values.append(item)
+        finally:
+            conn.close()
+        _, user = self.current_session()
+        self.json_response({
+            "current_year": today_year,
+            "current": current,
+            "values": values,
+            "year_min": PAYROLL_VALUES_YEAR_MIN,
+            "year_max": PAYROLL_VALUES_YEAR_MAX,
+            "can_edit": bool(user and user["role"] == "superadmin"),
+        })
+
+    def save_payroll_values(self, body):
+        actor = self.require_auth(("superadmin",))
+        if not actor:
+            return
+        try:
+            year = int(body.get("year") or 0)
+        except (TypeError, ValueError):
+            raise ValueError("Ano no valido")
+        if year < PAYROLL_VALUES_YEAR_MIN or year > PAYROLL_VALUES_YEAR_MAX:
+            raise ValueError(
+                f"El ano debe estar entre {PAYROLL_VALUES_YEAR_MIN} y {PAYROLL_VALUES_YEAR_MAX}"
+            )
+        def amount(key, label, allow_zero=True):
+            if body.get(key) in (None, ""):
+                raise ValueError(f"{label} es obligatorio")
+            value = money_field(body, key, 0)
+            if not allow_zero and value <= 0:
+                raise ValueError(f"{label} debe ser mayor que cero")
+            return value
+        min_monthly = amount("min_monthly_salary", "El salario minimo mensual", allow_zero=False)
+        transport_monthly = amount("transport_monthly", "El auxilio de transporte")
+        bonus_monthly = amount("bonus_monthly", "El bono no prestacional")
+        festive_bonus = amount("festive_bonus_plant", "El pago festivo de planta")
+        conn = get_conn()
+        try:
+            existed = conn.execute("SELECT 1 FROM payroll_values WHERE year=?", (year,)).fetchone()
+            now = now_iso()
+            conn.execute("""
+                INSERT INTO payroll_values
+                    (year, min_monthly_salary, transport_monthly, bonus_monthly, festive_bonus_plant, updated_by, updated_at)
+                VALUES (?,?,?,?,?,?,?)
+                ON CONFLICT(year) DO UPDATE SET
+                    min_monthly_salary=excluded.min_monthly_salary,
+                    transport_monthly=excluded.transport_monthly,
+                    bonus_monthly=excluded.bonus_monthly,
+                    festive_bonus_plant=excluded.festive_bonus_plant,
+                    updated_by=excluded.updated_by,
+                    updated_at=excluded.updated_at
+            """, (year, min_monthly, transport_monthly, bonus_monthly, festive_bonus,
+                  actor["id"], now))
+            conn.commit()
+            result = payroll_values(year, conn)
+        finally:
+            conn.close()
+        log_history("payroll_values", year, "update" if existed else "create",
+                    f"Valores de nomina {year}: SMMLV ${min_monthly:,.2f}/mes, auxilio ${transport_monthly:,.2f}/mes, "
+                    f"bono ${bonus_monthly:,.2f}/mes, festivo planta ${festive_bonus:,.2f}")
+        self.json_response({"ok": True, "created": not existed, "values": result})
+
+    def apply_payroll_values(self, body):
+        actor = self.require_auth(("superadmin",))
+        if not actor:
+            return
+        try:
+            year = int(body.get("year") or 0)
+        except (TypeError, ValueError):
+            raise ValueError("Ano no valido")
+        if year < PAYROLL_VALUES_YEAR_MIN or year > PAYROLL_VALUES_YEAR_MAX:
+            raise ValueError(
+                f"El ano debe estar entre {PAYROLL_VALUES_YEAR_MIN} y {PAYROLL_VALUES_YEAR_MAX}"
+            )
+        preview = bool(body.get("preview"))
+        conn = get_conn()
+        updated = 0
+        try:
+            cfg = conn.execute("SELECT * FROM payroll_values WHERE year=?", (year,)).fetchone()
+            if not cfg:
+                raise ValueError(f"El ano {year} no tiene valores configurados. Guardalos primero.")
+            pv = payroll_values(year, conn)
+            emp_rows = conn.execute("""
+                SELECT id, code, full_name, position, workday_hours, daily_salary,
+                       transport_allowance, bonus_monthly
+                FROM employees WHERE status='Activo' AND pay_group=?
+                ORDER BY full_name
+            """, (GROUP_PLANT,)).fetchall()
+            changes = []
+            for e in emp_rows:
+                old_daily = round(float(e["daily_salary"] or 0), 2)
+                old_transport = round(float(e["transport_allowance"] or 0), 2)
+                old_bonus = (float(e["bonus_monthly"])
+                             if e["bonus_monthly"] is not None else None)
+                new_daily = pv["min_daily_salary"]
+                new_transport = pv["transport_monthly"]
+                if old_bonus is not None and round(old_bonus, 2) == 0:
+                    new_bonus = 0.0
+                    bonus_rule = "Conserva bono 0"
+                else:
+                    new_bonus = pv["bonus_monthly"]
+                    bonus_rule = "Bono del ano" if old_bonus is not None else "Toma el bono del ano"
+                changed = (
+                    abs(old_daily - new_daily) > 0.005
+                    or abs(old_transport - new_transport) > 0.005
+                    or (old_bonus is None and new_bonus != 0)
+                    or (old_bonus is not None and abs(old_bonus - new_bonus) > 0.005)
+                )
+                changes.append({
+                    "employee_id": e["id"], "code": e["code"] or "",
+                    "full_name": e["full_name"], "position": e["position"] or "",
+                    "workday_hours": float(e["workday_hours"] or WORKDAY_HOURS),
+                    "old_daily_salary": old_daily, "new_daily_salary": new_daily,
+                    "old_transport_allowance": old_transport, "new_transport_allowance": new_transport,
+                    "old_bonus_monthly": old_bonus, "new_bonus_monthly": new_bonus,
+                    "bonus_rule": bonus_rule, "changed": changed,
+                })
+            pending = sum(1 for c in changes if c["changed"])
+            if not preview:
+                now = now_iso()
+                for c in changes:
+                    if not c["changed"]:
+                        continue
+                    conn.execute("""UPDATE employees SET daily_salary=?, transport_allowance=?,
+                        bonus_monthly=?, updated_at=? WHERE id=?""",
+                                 (c["new_daily_salary"], c["new_transport_allowance"],
+                                  c["new_bonus_monthly"], now, c["employee_id"]))
+                    updated += 1
+                conn.commit()
+        finally:
+            conn.close()
+        if preview:
+            self.json_response({
+                "ok": True, "preview": True, "year": year, "values": pv,
+                "employees": changes, "count": len(changes), "pending": pending,
+            })
+            return
+        log_history("payroll_values", year, "apply_employees",
+                    f"Valores {year} aplicados a {updated} empleado(s) activo(s) de planta "
+                    f"(de {len(changes)}; bono 0 conservado). Sueldo diario {pv['min_daily_salary']}, "
+                    f"auxilio {pv['transport_monthly']}, bono {pv['bonus_monthly']}")
+        self.json_response({
+            "ok": True, "preview": False, "year": year, "updated": updated,
+            "total": len(changes), "pending": pending, "values": pv,
+        })
+
     # ---- employees ----
     def create_employee(self, body):
         name = (body.get("full_name") or "").strip()
@@ -2175,12 +2448,13 @@ class Handler(BaseHTTPRequestHandler):
             raise ValueError("Selecciona el cargo")
         # El cargo fija el sueldo; la jornada puede ser 8 o 12 horas.
         hours = normalize_workday(body.get("workday_hours"))
-        hours, daily, transport = pay_for_position(position, hours)
+        hire_year = year_from_dateish(body.get("hire_date"), date.today().year)
+        hours, daily, transport = pay_for_position(position, hours, hire_year)
         daily = money_field(body, "daily_salary", daily)
         transport = money_field(body, "transport_allowance", transport)
         entry_time = time_field(body.get("entry_time"))
         exit_time, work_days, meal_minutes = schedule_fields(body)
-        bonus_monthly = money_field(body, "bonus_monthly", BONUS_MONTHLY)
+        bonus_monthly = money_field(body, "bonus_monthly", payroll_values(hire_year)["bonus_monthly"])
         eps = optional_text_field(body, "eps", "La EPS")
         pension_fund = optional_text_field(body, "pension_fund", "El fondo de pensiones")
         conn = get_conn()
@@ -2221,16 +2495,19 @@ class Handler(BaseHTTPRequestHandler):
         if requested_hours in (None, ""):
             requested_hours = existing["workday_hours"] if norm_text(position) == norm_text(existing["position"]) else WORKDAY_HOURS
         hours = normalize_workday(requested_hours)
+        current_year = date.today().year
         if probation_info(position):
-            _, default_daily, default_transport = pay_for_position(position, hours)
+            _, default_daily, default_transport = pay_for_position(position, hours, current_year)
         else:
-            default_daily, default_transport = salary_for_hours(hours)
+            default_daily, default_transport = salary_for_hours(hours, current_year)
         # Sueldo, auxilio y hora de entrada se pueden editar libremente desde la ficha.
         daily = money_field(body, "daily_salary", default_daily)
         transport = money_field(body, "transport_allowance", default_transport)
         entry_time = time_field(body.get("entry_time", existing["entry_time"]), existing["entry_time"] or DEFAULT_ENTRY_TIME)
         exit_time, work_days, meal_minutes = schedule_fields(body, existing)
-        bonus_monthly = money_field(body, "bonus_monthly", existing["bonus_monthly"] if existing["bonus_monthly"] is not None else BONUS_MONTHLY)
+        default_bonus = (existing["bonus_monthly"] if existing["bonus_monthly"] is not None
+                         else payroll_values(current_year)["bonus_monthly"])
+        bonus_monthly = money_field(body, "bonus_monthly", default_bonus)
         eps = optional_text_field(body, "eps", "La EPS", existing["eps"])
         pension_fund = optional_text_field(body, "pension_fund", "El fondo de pensiones", existing["pension_fund"])
         salary_note = ""
@@ -2311,11 +2588,17 @@ class Handler(BaseHTTPRequestHandler):
         promo_date = body.get("promotion_date") or datetime.now().strftime("%Y-%m-%d")
         promo_date = str(promo_date)[:10]
         date.fromisoformat(promo_date)
+        pv = payroll_values(promo_date)
+        new_daily = pv["min_daily_salary"]
+        new_transport = pv["transport_monthly"]
+        # Si el empleado tenia bono 0 (excepcion), se conserva; si no, toma el del ano.
+        stored_bonus = float(emp["bonus_monthly"]) if emp["bonus_monthly"] is not None else None
+        new_bonus = 0.0 if stored_bonus == 0 else pv["bonus_monthly"]
         extra_note = (body.get("notes") or "").strip()
         note = (f"Pase a planta efectivo {promo_date} (registrado {now_iso()[:10]}): "
-                f"{old} -> {position}; minimo ${MIN_DAILY_SALARY:,.2f}/dia + "
-                f"auxilio ${TRANSPORT_MONTHLY:,.2f}/mes + bono no prestacional "
-                f"${BONUS_MONTHLY:,.2f}/mes.")
+                f"{old} -> {position}; minimo ${new_daily:,.2f}/dia + "
+                f"auxilio ${new_transport:,.2f}/mes + bono no prestacional "
+                f"${new_bonus:,.2f}/mes.")
         if extra_note:
             note += f" {extra_note}"
         notes = ((emp["notes"] or "") + " " + note).strip()
@@ -2323,18 +2606,19 @@ class Handler(BaseHTTPRequestHandler):
         conn.execute("""UPDATE employees SET pay_group=?, position=?, daily_salary=?,
             transport_allowance=?, workday_hours=?, promotion_date=?,
             promotion_from_position=?, promotion_from_daily=?, promotion_notes=?,
-            notes=?, updated_at=? WHERE id=?""",
-            (GROUP_PLANT, position, MIN_DAILY_SALARY, TRANSPORT_MONTHLY,
-             hours, promo_date, old, old_daily, extra_note, notes, now_iso(), eid))
+            notes=?, bonus_monthly=?, updated_at=? WHERE id=?""",
+            (GROUP_PLANT, position, new_daily, new_transport,
+             hours, promo_date, old, old_daily, extra_note, notes, new_bonus, now_iso(), eid))
         conn.commit()
         conn.close()
         log_history("employee", eid, "promotion_to_plant",
                     f"{old} -> {position} | efectivo {promo_date} | grupo planta | "
-                    f"sueldo {MIN_DAILY_SALARY} | auxilio {TRANSPORT_MONTHLY} | "
-                    f"bono {BONUS_MONTHLY} | tarifa prueba anterior {old_daily}")
+                    f"sueldo {new_daily} | auxilio {new_transport} | "
+                    f"bono {new_bonus} | tarifa prueba anterior {old_daily}")
         self.json_response({"ok": True, "position": position, "pay_group": GROUP_PLANT,
-                            "daily_salary": MIN_DAILY_SALARY,
-                            "transport_allowance": TRANSPORT_MONTHLY,
+                            "daily_salary": new_daily,
+                            "transport_allowance": new_transport,
+                            "bonus_monthly": new_bonus,
                             "promotion_date": promo_date, "workday_hours": hours})
 
     def pay_probation_week(self, body):
@@ -2631,7 +2915,7 @@ class Handler(BaseHTTPRequestHandler):
             conn.close()
             raise ValueError("Empleado no encontrado")
         group = emp["pay_group"] or group_for_position(emp["position"])
-        bonus = festive_pay_for(emp, group)
+        bonus = festive_pay_for(emp, group, work_date)
         entry = body.get("entry_time") or "07:00"
         exit_t = body.get("exit_time") or "19:00"
         worked = calc_worked(entry, exit_t, 1.0)
@@ -2912,7 +3196,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not has_data:
                     continue
             daily = float(employee_hourly_daily(emp_row, work_date) or 0) if emp_row else 0.0
-            fixed_amount = employee_daily_package(emp_row, work_date) if emp_row else PLANT_DAILY_TOTAL
+            fixed_amount = (employee_daily_package(emp_row, work_date) if emp_row
+                            else payroll_values(work_date)["plant_daily_total"])
             disc = absence_discounts(absence)
             if disc == "Si":
                 discounted_hours, discounted_days, discounted_amount = attendance_money_effect(
@@ -2926,7 +3211,7 @@ class Handler(BaseHTTPRequestHandler):
             # el dia extra por bloque se suma al generar el resumen.
             discounted_amount = attendance_fixed_discount(absence, emp_row, work_date) or discounted_amount
             festive_bonus = festive_bonus_for_row(
-                conn, eid, absence, entry or (origin == "Inicio de jornada"), exit_t
+                conn, eid, absence, entry or (origin == "Inicio de jornada"), exit_t, work_date
             )
             existing = conn.execute("SELECT id FROM attendance WHERE employee_id=? AND work_date=?", (eid, work_date)).fetchone()
             now = now_iso()
@@ -3029,7 +3314,8 @@ class Handler(BaseHTTPRequestHandler):
             worked = calc_worked(entry, exit_t, meal)
             non_worked = round(max(0.0, wh - worked), 4)
         disc = absence_discounts(absence)
-        fixed_amount = employee_daily_package(emp_row, work_date) if emp_row else PLANT_DAILY_TOTAL
+        fixed_amount = (employee_daily_package(emp_row, work_date) if emp_row
+                        else payroll_values(work_date)["plant_daily_total"])
         if disc == "Si":
             discounted_hours, discounted_days, discounted_amount = attendance_money_effect(
                 absence, entry, exit_t, meal, scheduled, daily, wh, fixed_amount=fixed_amount
@@ -3053,7 +3339,7 @@ class Handler(BaseHTTPRequestHandler):
             discounted_amount = round(dh * (daily / wh), 2) if wh else 0.0
         discounted_amount = attendance_fixed_discount(absence, emp_row, work_date) or discounted_amount
         festive_bonus = festive_bonus_for_row(
-            conn, eid, absence, entry or (origin == "Inicio de jornada"), exit_t
+            conn, eid, absence, entry or (origin == "Inicio de jornada"), exit_t, work_date
         )
         old_date = existing["work_date"]
         now = now_iso()
@@ -4114,6 +4400,12 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
         return f"{month}-01", f"{month}-{last:02d}"
 
     start, end = date_range_for_period(month, period)
+    pv = payroll_values(month)
+    min_daily = pv["min_daily_salary"]
+    transport_monthly = pv["transport_monthly"]
+    transport_daily = pv["transport_daily"]
+    health_daily = pv["health_daily"]
+    pension_daily = pv["pension_daily"]
     conn = get_conn()
     emp_sql = "SELECT * FROM employees"
     emp_params = []
@@ -4188,8 +4480,8 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             else:
                 plant_days = min(period_billed_days, (period_end_d - eff_start).days + 1)
             atts = [a for a in atts if a["work_date"] >= eff_start.isoformat()]
-            daily = round(float(emp["daily_salary"] or 0), 2)
-            base_daily = MIN_DAILY_SALARY
+            daily = min_daily
+            base_daily = min_daily
         else:
             prob_end = period_end_d
             if promo:
@@ -4241,7 +4533,7 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             is_festive_work = (atype == "Descanso / Festivo" and (worked > 0 or has_times))
             if is_festive_work:
                 festive_days += 1
-                festive_amount += float(a["festive_bonus"] or festive_pay_for(emp, grp))
+                festive_amount += float(a["festive_bonus"] or festive_pay_for(emp, grp, a["work_date"]))
             elif atype in ("Ninguna", "Retardo", "Salida anticipada") and (worked > 0 or has_times):
                 wd = date.fromisoformat(a["work_date"]).weekday()
                 if grp == GROUP_PROBATION:
@@ -4309,24 +4601,24 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
 
         if grp == GROUP_PLANT:
             billed_days = plant_days
-            discount_day = round(unpaid_days * MIN_DAILY_SALARY, 2)
-            transport_discount = round(non_bonus_days * TRANSPORT_DAILY, 2)
-            emp_bonus = emp_bonus_monthly(emp)
+            discount_day = round(unpaid_days * min_daily, 2)
+            transport_discount = round(non_bonus_days * transport_daily, 2)
+            emp_bonus = emp_bonus_monthly(emp, month)
             bonus_discount = round(non_bonus_days * round(emp_bonus / 30.0, 2), 2)
             discount_money = round(discount_day + transport_discount + bonus_discount + hour_discount + manual_discount, 2)
-            base_salary = round(plant_days * MIN_DAILY_SALARY, 2)
+            base_salary = round(plant_days * min_daily, 2)
             # Auxilio y bono se prorratean por los dias efectivamente facturados
             # como planta (30 dias = mes completo; 15 = quincena).
             transport_total = round(
-                TRANSPORT_MONTHLY * (plant_days / 30.0) - transport_discount, 2)
+                transport_monthly * (plant_days / 30.0) - transport_discount, 2)
             contractual_bonus = round(
                 emp_bonus * (plant_days / 30.0) - bonus_discount, 2)
             manual_bonus = round(float(bonus_map.get(eid, 0) or 0), 2)
             # Salud/pension se descuentan sobre todos los dias facturados de la quincena,
-            # incluso los no pagados, para que el neto baje exactamente $85.000 por dia.
+            # incluso los no pagados, para que el neto baje exactamente el dia completo.
             ibc_days = plant_days
-            health_discount = round(ibc_days * HEALTH_DAILY, 2)
-            pension_discount = round(ibc_days * PENSION_DAILY, 2)
+            health_discount = round(ibc_days * health_daily, 2)
+            pension_discount = round(ibc_days * pension_daily, 2)
             net = round(base_salary - discount_day + transport_total + contractual_bonus +
                         manual_bonus + festive_amount - health_discount - pension_discount -
                         hour_discount - manual_discount, 2)
@@ -4395,13 +4687,14 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
         "month": month, "period": period, "group": group,
         "start": start, "end": end, "pay_rest_day": pay_rest,
         "rules": {
-            "min_daily_salary": MIN_DAILY_SALARY,
-            "transport_daily": TRANSPORT_DAILY,
-            "bonus_daily": BONUS_DAILY,
-            "plant_daily_total": PLANT_DAILY_TOTAL,
-            "health_daily": HEALTH_DAILY,
-            "pension_daily": PENSION_DAILY,
-            "festive_bonus_plant": FESTIVE_BONUS_PLANT,
+            "min_daily_salary": min_daily,
+            "transport_daily": transport_daily,
+            "bonus_daily": pv["bonus_daily"],
+            "plant_daily_total": pv["plant_daily_total"],
+            "health_daily": health_daily,
+            "pension_daily": pension_daily,
+            "festive_bonus_plant": pv["festive_bonus_plant"],
+            "payroll_values_year": pv["source_year"],
             "default_entry_time": DEFAULT_ENTRY_TIME,
             "incapacity_rate": round(INCAPACITY_RATE, 4),
             "remunerado": "Se paga solo el minimo; descuento $26.636,50/dia (auxilio + bono).",
@@ -4478,6 +4771,7 @@ def build_novelties(month, period, include_none=False, employee_id=None):
         no_time = (float(a["worked_hours"] or 0) == 0
                    and not (a["entry_time"] or a["exit_time"]))
         pkg = employee_daily_package(a, a["work_date"])
+        pv = payroll_values(a["work_date"])
         hourly = daily / wh if wh else 0.0
         if atype in SANCTION_TYPES:
             if not no_time:
@@ -4489,8 +4783,8 @@ def build_novelties(month, period, include_none=False, employee_id=None):
             if grp == GROUP_PROBATION:
                 return 0.0
             day_disc = max(disc_days, 1.0 if no_time else 0.0)
-            bonus_daily = round(emp_bonus_monthly(a) / 30.0, 2)
-            return round(day_disc * (TRANSPORT_DAILY + bonus_daily), 2)
+            bonus_daily = round(emp_bonus_monthly(a, a["work_date"]) / 30.0, 2)
+            return round(day_disc * (pv["transport_daily"] + bonus_daily), 2)
         if atype in ("Retardo", "Salida anticipada"):
             return round(disc_hours * hourly, 2)
         return round(float(a["discounted_amount"] or 0), 2)

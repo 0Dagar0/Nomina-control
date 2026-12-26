@@ -27,9 +27,17 @@ const PROBATION_ROLES = {
   "Conductor en periodo de prueba": { pay: 80000, normal: "Conductor", askHours: false }
 };
 const BASE_POSITIONS = ["Auxiliar de Bodega", "Conductor", "Asistente Administrativo", ...Object.keys(PROBATION_ROLES)];
-const MIN_DAILY_SALARY = 58363.5;
-const TRANSPORT_DAILY = 8303.17;
-const BONUS_MONTHLY = 550000;
+// Valores base de respaldo (2026). Los valores reales se cargan del servidor
+// por año desde /api/payroll-values (tabla payroll_values).
+const PAYROLL_FALLBACK = {
+  year: 2026, source_year: 2026,
+  min_monthly_salary: 1750905, min_daily_salary: 58363.5,
+  transport_monthly: 249095, transport_daily: 8303.17,
+  bonus_monthly: 550000, bonus_daily: 18333.33,
+  festive_bonus_plant: 52527, plant_daily_total: 85000,
+  health_monthly: 70036.2, pension_monthly: 70036.2,
+  health_daily: 2334.54, pension_daily: 2334.54
+};
 const CALENDAR_PERM_TYPE = "Permiso no remunerado";
 const DRIVER_LEAVE_TYPES = [
   "Remunerado", "Permiso no remunerado", "Falta injustificada",
@@ -55,23 +63,42 @@ function employeeGroupOnDate(emp, workDate) {
   return grp;
 }
 
+// Valores de nomina efectivos para el ano de una fecha (o el ano actual).
+function payrollValuesFor(workDate) {
+  const info = (typeof state !== "undefined" && state && state.payrollInfo) ? state.payrollInfo : null;
+  if (!info) return Object.assign({}, PAYROLL_FALLBACK);
+  const list = info.values || [];
+  const reqYear = workDate ? Number(String(workDate).slice(0, 4)) : Number(info.current_year || new Date().getFullYear());
+  let chosen = null;
+  for (const row of list) {
+    if (Number(row.year) <= reqYear && (!chosen || Number(row.year) > Number(chosen.year))) chosen = row;
+  }
+  if (!chosen && list.length) chosen = list[0];
+  return Object.assign({}, PAYROLL_FALLBACK, chosen || info.current || {});
+}
+
 function employeeDailyPackage(emp, workDate) {
   /* Valor que se descuenta por un dia de permiso no remunerado o sancion. */
-  if (!emp) return 85000;
+  const pv = payrollValuesFor(workDate);
+  if (!emp) return pv.plant_daily_total;
   if (employeeGroupOnDate(emp, workDate) === "prueba") {
     return Number(emp.promotion_from_daily || emp.daily_salary || 0);
   }
-  const bonus = emp.bonus_monthly == null ? BONUS_MONTHLY : Number(emp.bonus_monthly || 0);
-  return Math.round((MIN_DAILY_SALARY + TRANSPORT_DAILY + bonus / 30) * 100) / 100;
+  // Si la ficha tiene bono 0, conserva la excepcion; si no, usa el bono del ano.
+  const noBonus = emp.bonus_monthly != null && Number(emp.bonus_monthly) === 0;
+  const bonus = noBonus ? 0 : pv.bonus_monthly;
+  return Math.round((pv.min_daily_salary + pv.transport_daily + bonus / 30) * 100) / 100;
 }
 
 function employeeHourlyDaily(emp, workDate) {
   /* Salario diario base para descuentos por hora, segun grupo y fecha. */
-  if (!emp) return MIN_DAILY_SALARY;
-  if (employeeGroupOnDate(emp, workDate) === "prueba" && Number(emp.promotion_from_daily || 0) > 0) {
-    return Number(emp.promotion_from_daily);
+  const pv = payrollValuesFor(workDate);
+  if (!emp) return pv.min_daily_salary;
+  if (employeeGroupOnDate(emp, workDate) === "prueba") {
+    if (Number(emp.promotion_from_daily || 0) > 0) return Number(emp.promotion_from_daily);
+    return Number(emp.daily_salary || 0);
   }
-  return Number(emp.daily_salary || 0);
+  return pv.min_daily_salary;
 }
 
 // Fecha local AAAA-MM-DD (no usar toISOString: en Colombia a partir de las 19:00
@@ -92,6 +119,8 @@ const state = {
   probationPeriod: null,
   probationEmployees: [],
   salaryTable: [],
+  payrollInfo: null,
+  payrollApplyYear: null,
   attendanceRows: [],
   permitRows: [],
   discounts: [],
@@ -302,6 +331,8 @@ function setCurrentUser(user) {
   if (chip) chip.textContent = user ? `${user.display_name} · ${ROLE_LABELS[user.role] || user.role}` : "";
   const adminCard = $("#adminAccountsCard");
   if (adminCard) adminCard.classList.toggle("hidden", !user || user.role !== "superadmin");
+  const pvBtn = $("#btnPayrollValues");
+  if (pvBtn) pvBtn.classList.toggle("hidden", !user || user.role !== "superadmin");
   if (user && user.role === "superadmin") loadAdminUsers();
 }
 
@@ -356,6 +387,7 @@ async function startAppData() {
   startClock();
   setDefaults();
   await checkHealth();
+  await loadPayrollValues();
   await loadAbsenceTypes();
   await loadHolidays();
   await loadEmployees();
@@ -859,6 +891,240 @@ function renderSalaryTable(rows) {
   </tr>`).join("");
 }
 
+async function loadPayrollValues() {
+  try {
+    state.payrollInfo = await api("/api/payroll-values");
+  } catch (e) { /* silencioso */ }
+  updatePayrollLabels();
+  return state.payrollInfo;
+}
+
+function updatePayrollLabels() {
+  const pv = payrollValuesFor();
+  const empHint = $("#empBonusHint");
+  if (empHint) empHint.textContent = `El bono de ${fmtMoney(pv.bonus_monthly)}/mes se asigna según la ficha de cada empleado; si no aplica, deja 0 en el bono (valores de ${pv.source_year}).`;
+  const calcHint = $("#salaryCalcHint");
+  if (calcHint) {
+    calcHint.innerHTML = `Planta = mínimo legal (${fmtMoney2(pv.min_monthly_salary)}/mes) + auxilio de transporte (${fmtMoney2(pv.transport_monthly)}/mes) + bono no prestacional (${fmtMoney2(pv.bonus_monthly)}/mes). Salud y pensión (4% + 4%) se calculan solo sobre el mínimo (${fmtMoney2(pv.health_monthly + pv.pension_monthly)}/mes). Periodo de prueba = tarifa diaria del cargo, sin auxilio, sin bono y sin aportes. Valores del año ${pv.source_year}.`;
+  }
+  const plantHint = $("#plantPayHint");
+  if (plantHint) {
+    plantHint.innerHTML = `Personal de planta: <b>${fmtMoney2(pv.plant_daily_total)}/día</b> con bono (${fmtMoney2(pv.min_daily_salary)} + ${fmtMoney2(pv.transport_daily)} + bono ${fmtMoney2(pv.bonus_daily)}) o <b>${fmtMoney2(pv.min_daily_salary + pv.transport_daily)}/día</b> sin bono. En periodo de prueba se descuenta la tarifa diaria del cargo ($70.000 / $80.000). Salud y pensión (4% + 4%) se descuentan solo sobre el mínimo. El bono no es prestacional. Valores del año ${pv.source_year}.`;
+  }
+  const chip = $("#chipPlantDaily");
+  if (chip) chip.textContent = `Planta ${fmtMoney2(pv.plant_daily_total)}/día c/ bono · ${fmtMoney2(pv.min_daily_salary + pv.transport_daily)} sin bono`;
+  const festiveChip = $("#chipFestive");
+  if (festiveChip) festiveChip.textContent = `Dominical ${fmtMoney2(pv.festive_bonus_plant)}`;
+}
+
+function setPvNotice(msg, isError) {
+  const el = $("#pvNotice");
+  if (!el) return;
+  if (!msg) {
+    el.classList.add("hidden");
+    el.textContent = "";
+    return;
+  }
+  el.textContent = msg;
+  el.classList.remove("hidden");
+  el.classList.toggle("error", !!isError);
+}
+
+function renderPayrollValuesTable() {
+  const tbody = $("#payrollValuesBody");
+  if (!tbody) return;
+  const info = state.payrollInfo || { values: [], current_year: new Date().getFullYear(), current: payrollValuesFor() };
+  const rows = (info.values || []).slice().sort((a, b) => Number(a.year) - Number(b.year));
+  const cur = Number(info.current_year || 0);
+  const curSource = (info.current || {}).source_year || cur;
+  const hint = $("#payrollValuesHint");
+  if (hint) {
+    hint.innerHTML = `Los valores se usan automáticamente en la nómina y descuentos de los meses del año configurado. Si un año no está configurado, se usan los del último año anterior configurado. Hoy es ${cur} y se usan los valores de ${curSource}. Cambiar valores de un año ya usado recalcula los resúmenes de ese año. Para 2027: configura el año, guarda y luego pulsa <b>Aplicar a empleados</b>.`;
+  }
+  const can = state.currentUser && state.currentUser.role === "superadmin";
+  tbody.innerHTML = rows.map(r => `<tr>
+    <td><b>${r.year}</b>${Number(r.year) === cur ? ' <span class="badge active">Año actual</span>' : ''}${Number(r.year) > cur ? ' <span class="badge gold">Próximo</span>' : ''}</td>
+    <td class="num">${fmtMoney2(r.min_monthly_salary)}</td>
+    <td class="num">${fmtMoney2(r.transport_monthly)}</td>
+    <td class="num">${fmtMoney2(r.bonus_monthly)}</td>
+    <td class="num">${fmtMoney2(r.festive_bonus_plant)}</td>
+    <td>${r.updated_at ? esc(String(r.updated_at).slice(0, 16)) : "—"}${r.updated_by_name ? `<div class="hint" style="margin:0">${esc(r.updated_by_name)}</div>` : ""}</td>
+    <td><button class="btn small secondary" type="button" onclick="editPayrollYear(${r.year})">Editar</button>${can ? ` <button class="btn small success" type="button" onclick="openPayrollApply(${r.year})">Aplicar a empleados</button>` : ""}</td>
+  </tr>`).join("") || `<tr><td colspan="7" class="empty">Sin valores configurados.</td></tr>`;
+}
+
+function fillPayrollYearForm(year) {
+  const info = state.payrollInfo || {};
+  const row = (info.values || []).find(r => Number(r.year) === Number(year));
+  const eff = payrollValuesFor(`${year}-01-01`);
+  $("#pvMinMonthly").value = row ? row.min_monthly_salary : eff.min_monthly_salary;
+  $("#pvTransport").value = row ? row.transport_monthly : eff.transport_monthly;
+  $("#pvBonus").value = row ? row.bonus_monthly : eff.bonus_monthly;
+  $("#pvFestive").value = row ? row.festive_bonus_plant : eff.festive_bonus_plant;
+  const hint = $("#pvFormHint");
+  if (hint) {
+    hint.innerHTML = row
+      ? `El año ${year} ya está configurado${row.updated_by_name ? " (última edición: " + esc(row.updated_by_name) + " · " + esc(String(row.updated_at || "").slice(0, 16)) + ")" : ""}. Cambiar sus valores recalcula los resúmenes de ese año.`
+      : `El año ${year} no está configurado. Se muestran los valores efectivos heredados de ${eff.source_year}; guarda para dejarlos propios de ${year}.`;
+  }
+}
+
+function openPayrollValuesModal() {
+  if (!state.currentUser || state.currentUser.role !== "superadmin") {
+    showAlert("Solo el Administrador puede configurar los valores de nómina.", "error");
+    return;
+  }
+  const modal = $("#payrollValuesModal");
+  if (!modal) return;
+  const info = state.payrollInfo || { year_min: 2026, year_max: 2040, current_year: new Date().getFullYear(), values: [] };
+  const sel = $("#pvYear");
+  if (sel && !sel.options.length) {
+    for (let y = info.year_min; y <= info.year_max; y++) {
+      const opt = document.createElement("option");
+      opt.value = String(y);
+      opt.textContent = String(y);
+      sel.appendChild(opt);
+    }
+  }
+  const currentYear = Number(info.current_year || new Date().getFullYear());
+  const nextYear = currentYear + 1 <= info.year_max ? currentYear + 1 : currentYear;
+  if (sel) sel.value = String(nextYear);
+  renderPayrollValuesTable();
+  fillPayrollYearForm(nextYear);
+  setPvNotice("");
+  modal.classList.remove("hidden");
+}
+
+function closePayrollValuesModal() {
+  const modal = $("#payrollValuesModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+function editPayrollYear(year) {
+  const sel = $("#pvYear");
+  if (sel) sel.value = String(year);
+  fillPayrollYearForm(year);
+  setPvNotice("");
+  const f = $("#pvMinMonthly");
+  if (f) f.focus();
+}
+
+async function savePayrollValuesFromForm() {
+  const year = Number($("#pvYear").value);
+  const payload = {
+    year: year,
+    min_monthly_salary: Number($("#pvMinMonthly").value || 0),
+    transport_monthly: Number($("#pvTransport").value || 0),
+    bonus_monthly: Number($("#pvBonus").value || 0),
+    festive_bonus_plant: Number($("#pvFestive").value || 0)
+  };
+  if (!(payload.min_monthly_salary > 0)) {
+    setPvNotice("El SMLMV mensual debe ser mayor que cero.", true);
+    return;
+  }
+  if ([payload.transport_monthly, payload.bonus_monthly, payload.festive_bonus_plant].some(v => !(v >= 0))) {
+    setPvNotice("Los valores no pueden ser negativos.", true);
+    return;
+  }
+  const exists = (state.payrollInfo && state.payrollInfo.values || []).some(r => Number(r.year) === year);
+  if (exists) {
+    const ok = await askConfirm({
+      title: "Reemplazar valores del año",
+      html: `<p>El año <b>${year}</b> ya tiene valores configurados. ¿Deseas reemplazarlos?</p>`,
+      okText: "Sí, guardar"
+    });
+    if (!ok) return;
+  }
+  const btn = $("#btnSavePayrollValues");
+  btn.disabled = true;
+  btn.textContent = "Guardando…";
+  try {
+    await api("/api/payroll-values", { method: "POST", body: payload });
+    await loadPayrollValues();
+    await loadSalaryTable();
+    renderPayrollValuesTable();
+    fillPayrollYearForm(year);
+    setPvNotice(`Valores de ${year} guardados. Pulsa "Aplicar a empleados" en la tabla para actualizar las fichas de los empleados activos de planta.`, false);
+    showAlert(`Valores de nómina de ${year} guardados.`, "success");
+    updatePayrollLabels();
+    if (state.currentTab === "reports") await loadSummary();
+  } catch (err) {
+    setPvNotice(err.message, "error");
+    showAlert(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Guardar valores";
+  }
+}
+
+async function openPayrollApply(year) {
+  try {
+    const res = await api("/api/payroll-values/apply", { method: "POST", body: { year: year, preview: true } });
+    state.payrollApplyYear = year;
+    const pv = res.values;
+    const pending = Number(res.pending || 0);
+    $("#payrollApplyTitle").textContent = `Aplicar valores ${year} a empleados activos`;
+    $("#payrollApplySummary").innerHTML = `<div class="hint" style="margin-bottom:8px">
+      Se actualizarán <b>${pending}</b> de ${res.count} empleados activos de planta con: sueldo diario <b>${fmtMoney2(pv.min_daily_salary)}</b>,
+      auxilio <b>${fmtMoney2(pv.transport_monthly)}</b> y bono <b>${fmtMoney2(pv.bonus_monthly)}</b>.
+      Los empleados con bono 0 lo conservan; el personal en periodo de prueba no cambia.
+      Los meses de años anteriores siguen usando los valores y bonos de su propio año.
+    </div>`;
+    const cell = (oldv, newv) => oldv == null
+      ? "— → <b>" + fmtMoney2(newv) + "</b>"
+      : (Math.abs(Number(oldv) - Number(newv)) < 0.005 ? fmtMoney2(oldv) : fmtMoney2(oldv) + " → <b>" + fmtMoney2(newv) + "</b>");
+    $("#payrollApplyBody").innerHTML = (res.employees || []).map(c => {
+      const bonusCell = (Number(c.new_bonus_monthly) === 0 && c.old_bonus_monthly != null && Number(c.old_bonus_monthly) === 0)
+        ? fmtMoney2(0) + ' <span class="hint">(conserva)</span>'
+        : cell(c.old_bonus_monthly, c.new_bonus_monthly);
+      return `<tr>
+        <td><b>${esc(c.full_name)}</b><div class="hint" style="margin:0">${esc(c.code)}</div></td>
+        <td>${esc(c.position)}</td>
+        <td class="num">${fmtNum(c.workday_hours)} h</td>
+        <td>${cell(c.old_daily_salary, c.new_daily_salary)}</td>
+        <td>${cell(c.old_transport_allowance, c.new_transport_allowance)}</td>
+        <td>${bonusCell}</td>
+      </tr>`;
+    }).join("") || `<tr><td colspan="6" class="empty">No hay empleados activos de planta.</td></tr>`;
+    const btn = $("#payrollApplyConfirm");
+    btn.disabled = pending === 0;
+    btn.textContent = pending ? `Aplicar a ${pending} empleado(s)` : "Sin cambios por aplicar";
+    $("#payrollApplyModal").classList.remove("hidden");
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
+}
+
+function closePayrollApply() {
+  const modal = $("#payrollApplyModal");
+  if (modal) modal.classList.add("hidden");
+  state.payrollApplyYear = null;
+}
+
+async function confirmPayrollApply() {
+  const year = state.payrollApplyYear;
+  if (!year) return;
+  const btn = $("#payrollApplyConfirm");
+  btn.disabled = true;
+  btn.textContent = "Aplicando…";
+  try {
+    const res = await api("/api/payroll-values/apply", { method: "POST", body: { year: year, preview: false } });
+    closePayrollApply();
+    showAlert(`Valores ${year} aplicados a ${res.updated} empleado(s) activo(s) de planta.`, "success");
+    await loadPayrollValues();
+    await loadSalaryTable();
+    await loadEmployees();
+    await loadDashboard();
+    if (state.currentTab === "reports") await loadSummary();
+    if (state.currentTab === "probation") await loadProbationTab();
+  } catch (err) {
+    showAlert(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Aplicar a empleados";
+  }
+}
+
 async function loadActiveEmployeesForSelects() {
   try {
     const all = await api("/api/employees?status=Activo");
@@ -895,7 +1161,8 @@ function openEmployeeForm(emp) {
   $("#empExit").value = emp ? (emp.exit_time || "") : "";
   $("#empWorkDays").value = emp ? (emp.work_days || "L-S") : "L-S";
   $("#empMeal").value = emp ? (emp.meal_minutes ?? 60) : 60;
-  $("#empBonus").value = emp ? (emp.bonus_monthly ?? 550000) : 550000;
+  const hirePv = payrollValuesFor(emp ? (emp.hire_date || state.today) : state.today);
+  $("#empBonus").value = emp ? (emp.bonus_monthly ?? hirePv.bonus_monthly) : hirePv.bonus_monthly;
   applyRoleSalary();
   $("#empHours").value = emp && emp.workday_hours
     ? String(Math.round(Number(emp.workday_hours))) : $("#empHours").value;
@@ -3841,6 +4108,8 @@ document.addEventListener("keydown", (e) => {
   if (isConfirmOpen()) { resolveConfirm(false); return; }
   if (state.employeeMenuId != null) { closeEmployeeMenu(); return; }
   if (!$("#attendanceEditModal").classList.contains("hidden")) closeAttendanceEdit();
+  if (!$("#payrollValuesModal").classList.contains("hidden")) closePayrollValuesModal();
+  if (!$("#payrollApplyModal").classList.contains("hidden")) closePayrollApply();
   if (!$("#attSummaryModal").classList.contains("hidden")) closeAttSummary();
   if (!$("#novEmployeeModal").classList.contains("hidden")) closeNovEmployee();
   if (!$("#complianceDetailModal").classList.contains("hidden")) closeComplianceDetail();
@@ -3937,6 +4206,26 @@ $("#btnAutoPostulate").addEventListener("click", autoPostulateTop5);
 $("#btnAssignPosition").addEventListener("click", assignBonusPosition);
 
 $("#btnLoadSummary").addEventListener("click", loadSummary);
+const pvOpenBtn = $("#btnPayrollValues");
+if (pvOpenBtn) pvOpenBtn.addEventListener("click", openPayrollValuesModal);
+$("#payrollValuesClose").addEventListener("click", closePayrollValuesModal);
+$("#payrollValuesModal").addEventListener("click", (e) => {
+  if (e.target.id === "payrollValuesModal") closePayrollValuesModal();
+});
+$("#pvYear").addEventListener("change", () => {
+  fillPayrollYearForm(Number($("#pvYear").value));
+  setPvNotice("");
+});
+$("#pvReload").addEventListener("click", () => {
+  fillPayrollYearForm(Number($("#pvYear").value));
+  setPvNotice("");
+});
+$("#btnSavePayrollValues").addEventListener("click", savePayrollValuesFromForm);
+$("#payrollApplyCancel").addEventListener("click", closePayrollApply);
+$("#payrollApplyConfirm").addEventListener("click", confirmPayrollApply);
+$("#payrollApplyModal").addEventListener("click", (e) => {
+  if (e.target.id === "payrollApplyModal") closePayrollApply();
+});
 $("#sumMonth").addEventListener("change", () => {
   const def = currentQuincena($("#sumMonth").value);
   if (def) setReportPeriod(def);

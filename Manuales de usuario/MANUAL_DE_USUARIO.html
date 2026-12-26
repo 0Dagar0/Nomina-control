@@ -31,7 +31,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <h2>Sistema de Control Horario y Nómina</h2>
 <div class="brand">Huevos El Granjero</div>
 <table class="meta">
-<tr><td>Versión del manual</td><td>1.10</td></tr>
+<tr><td>Versión del manual</td><td>1.11</td></tr>
 <tr><td>Versión del sistema</td><td>0.18.0</td></tr>
 <tr><td>Fecha</td><td>26 de diciembre de 2026</td></tr>
 <tr><td>Dirigido a</td><td>Personal nuevo, cuentas de Usuarios y Administrador</td></tr>
@@ -95,7 +95,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Permisos</td><td>Registrar permisos por rango de fechas, editar novedades y subir soportes.</td></tr>
 <tr><td>Bonos y cumplimiento</td><td>Ranking de puntualidad, postulación del top 5 y bonos individuales.</td></tr>
 <tr><td>Descuentos</td><td>Registrar descuentos manuales por motivo (préstamos, rotura, compras, vales u otro).</td></tr>
-<tr><td>Nómina - Planta</td><td>Resumen quincenal, exportaciones y cierre.</td></tr>
+<tr><td>Nómina - Planta</td><td>Resumen quincenal, exportaciones, cierre y <b>Valores de nómina por año</b>.</td></tr>
 <tr><td>Nómina - Periodo de prueba</td><td>Resumen, pago semanal, pagos y pase a planta.</td></tr>
 <tr><td>Domingos y festivos</td><td>Cargar, agregar o quitar festivos de Colombia y registrar domingos o festivos trabajados con pago adicional.</td></tr>
 <tr><td>Historial</td><td>Auditoría de cambios y eventos, con el usuario que los realizó.</td></tr>
@@ -355,6 +355,10 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <li>Use Cerrar quincena solo después de revisar novedades y soportes.</li>
 </ul>
 <p>El botón <b>Actualizar resumen</b> vuelve a calcular la quincena seleccionada con los datos actuales. El <b>PDF resumen</b> de la nómina (también el de Periodo de prueba) se genera en hoja horizontal para aprovechar el ancho e incluye las columnas <b>EPS</b> y <b>Fondo de pensiones</b> por empleado; si un dato está vacío se muestra un guion (<code>-</code>) y los nombres largos se ajustan hasta en dos líneas.</p>
+<h2>7.1 Valores de nómina por año (SMLMV, auxilio, bono y festivo)</h2>
+<p>La app guarda los valores de nómina de cada año en una tabla y los usa automáticamente en los meses de ese año. El año <b>2026</b> viene cargado con SMMLV $1.750.905/mes, auxilio $249.095/mes, bono no prestacional $550.000/mes y festivo trabajado de planta $52.527. El botón <b>Valores de nómina</b> de la pestaña <b>Nómina - Planta</b> (solo visible para el rol <b>Administrador</b>) abre la configuración:</p>
+<p>1. En la tabla se ven los años configurados. Al abrir se propone el año siguiente (por ejemplo 2027). 2. En <b>Configurar año</b> elija el año y revise los cuatro valores. Si el año aún no existe, se precargan los valores efectivos heredados del último año configurado; si ya existe, se cargan los suyos. 3. Escriba <b>SMLMV mensual</b>, <b>Auxilio transporte/mes</b>, <b>Bono no prestacional/mes</b> y <b>Festivo trabajado planta</b>, y pulse <b>Guardar valores</b>. La app calcula sola: sueldo diario (SMLMV ÷ 30), auxilio diario, bono diario ($/30), salud y pensión (4% + 4% sobre el SMLMV), total del día y neto. 4. Pulse <b>Aplicar a empleados</b> en la fila del año para actualizar las fichas. Se abre una <b>vista previa</b> con cada empleado activo de planta y el cambio de sueldo diario, auxilio y bono (valor actual → nuevo). Al confirmar se actualizan solo los empleados <b>activos de planta</b>; el <b>periodo de prueba</b> conserva su tarifa diaria ($70.000 / $80.000) y quien tenga <b>bono 0</b> lo conserva (no se le asigna bono). 5. La nómina, los descuentos y las novedades usan el año del mes que se está liquidando: enero de 2027 toma los valores de 2027; diciembre de 2026 sigue usando los de 2026 aunque 2027 ya esté configurado. Si un año no está configurado, se heredan los valores del último año anterior configurado. 6. Los empleados nuevos toman por defecto el sueldo, auxilio y bono del año de su fecha de ingreso. El pase a planta toma los valores del año de la fecha efectiva del pase. 7. Si cambia los valores de un año que ya se usó, los resúmenes de ese año se recalculan con los nuevos valores; revise antes de cerrar nómina. La calculadora de Empleados y las ayudas de montos muestran los valores del año actual (las tablas de este manual resumen 2026 como referencia).</p>
+<p>Solo el <b>Administrador</b> puede guardar valores o aplicarlos a empleados; el rol <b>Usuarios</b> no ve el botón.</p>
 <h1 class="pagebreak">8. Nómina de periodo de prueba</h1>
 <p>Vaya a Nómina - Periodo de prueba para ver el resumen quincenal, los empleados activos en prueba y los pagos semanales.</p>
 <h2>8.1 Generar pago de 7 días</h2>
@@ -377,6 +381,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <li>Si la fecha no es inicio de quincena, el sistema avisa y prorratea los días: los anteriores al pase se pagan como prueba y los posteriores como planta.</li>
 <li>Agregue una observación si lo necesita y pulse Confirmar pase.</li>
 <li>El evento queda registrado en Historial y el empleado deja de aparecer en el grupo de prueba.</li>
+<li>El nuevo sueldo, auxilio y bono se toman de <b>Valores de nómina</b> del año de la fecha efectiva del pase (sección 7.1).</li>
 </ul>
 <h1 class="pagebreak">10. Cierre de quincena</h1>
 <p>El cierre revisa las novedades de la quincena. Si un Remunerado no tiene soporte, se reclasifica a Permiso no remunerado. Por eso debe adjuntar los anexos antes de cerrar.</p>
@@ -450,7 +455,8 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Sanción</td><td>Falta injustificada o Suspensión con día adicional por bloque.</td></tr>
 <tr><td>Bloque</td><td>Días consecutivos de sanción; genera un día adicional.</td></tr>
 </table>
-<h1 class="pagebreak">15. Anexo A: valores vigentes</h1>
+<h1 class="pagebreak">15. Anexo A: valores vigentes 2026 (referencia)</h1>
+<p>&gt; Los valores de cada año se configuran en <b>Nómina - Planta → Valores de nómina</b> (sección 7.1). Esta tabla resume los valores de 2026; la app usa los del año del periodo que se liquida.</p>
 <table>
 <tr><th>Concepto</th><th>Valor</th></tr>
 <tr><td>SMMLV 2026 mensual</td><td>$1.750.905,00</td></tr>
@@ -516,6 +522,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>1.8</td><td>2026-12-26</td><td>Festivos de Colombia 2026–2027 con aviso y confirmación, conflicto con vacaciones y faltas automáticas; asistencia diaria con pendientes arriba/registrados abajo, resumen del personal y autoguardado; resumen mensual de cumplimiento con detalle diario; conductores con hora de inicio visible y menú completo informativo de marcas; columna Editado por y tarjetas de Novedades clicables.</td></tr>
 <tr><td>1.9</td><td>2026-12-26</td><td>Festivos de Colombia ampliados de 2026 a 2040 (18 fechas por año, 268 fechas únicas; se unen las celebraciones que coinciden el mismo lunes).</td></tr>
 <tr><td>1.10</td><td>2026-12-26</td><td>Ley 2578 de 2026: Nuestra Señora del Rosario de Chiquinquirá (9 de julio trasladable; 19 fechas por año y 283 únicas). Tarjetas del resumen del día clicables con detalle por empleado; edición completa desde Asistencia (convertir falta automática en Retardo con horas); Novedades con Horas desc. y Ver detalle por empleado; botones de Inicio y Nómina con etiquetas claras; archivos sin caché.</td></tr>
+<tr><td>1.11</td><td>2026-12-26</td><td>Valores de nómina por año (SMLMV, auxilio, bono y festivo de planta): configuración en Nómina - Planta, cálculo automático de derivados, vista previa y aplicación a empleados activos de planta; la nómina usa los valores del año del periodo.</td></tr>
 </table>
 <p>Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.</p>
 <p><b>Soporte:</b> consulte con el administrador del sistema o el área contable de Huevos El Granjero.</p>

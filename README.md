@@ -91,7 +91,7 @@ Variables de entorno opcionales:
 
 ## Manual de usuario
 El manual completo para una persona nueva está en `Manuales de usuario/MANUAL_DE_USUARIO.docx`
-(también disponible como `.pdf`, `.html` y `.md`), versión 1.10 (26/12/2026). Incluye índice, puesta en marcha, reglas de
+(también disponible como `.pdf`, `.html` y `.md`), versión 1.11 (26/12/2026). Incluye índice, puesta en marcha, reglas de
 nómina, tabla de novedades, flujo quincenal, exportaciones, normas de uso y solución de
 problemas.
 
@@ -165,13 +165,22 @@ problemas.
 - **Nómina - Planta:** una tarjeta por quincena (1-15 o 16-fin de mes), botón **Actualizar resumen** (recalcula la quincena), con totales, exportaciones CSV/Excel/PDF/ZIP y cierre. Detalla día, auxilio, bono, salud, pensión,
   dominical, descuento bruto y neto. El **PDF resumen** (planta y periodo de prueba) se genera
   en hoja horizontal e incluye **EPS** y **Fondo de pensiones** por empleado (guion si están
-  vacíos).
+  vacíos). El botón **Valores de nómina** (solo Administrador) abre la configuración de
+  valores por año (SMLMV, auxilio, bono no prestacional y pago festivo de planta), con vista
+  previa para aplicarlos a los empleados activos de planta.
 - **Nómina - Periodo de prueba:** resumen quincenal, botón **Generar pago 7 días** desde
   los lunes, consulta de pagos, botón **Pasar a nómina** (solo aquí) y registro manual de
   domingo/festivo trabajado.
 - **Historial:** auditoría de cambios.
 
 ## Reglas de nómina
+- **Valores por año:** la tabla `payroll_values` guarda SMLMV mensual, auxilio mensual, bono
+  no prestacional mensual y pago festivo de planta por año (2026 sembrado con los valores
+  base). La nómina, descuentos y novedades usan los valores del año del periodo; si un año no
+  está configurado, hereda el último año anterior. **Aplicar a empleados** actualiza
+  `daily_salary`, `transport_allowance` y `bonus_monthly` de los activos de planta (bono 0 se
+  conserva; periodo de prueba no cambia). El bono del año se aplica a quien tenga bono
+  distinto de 0.
 - Jornada configurable: **8 o 12 h** por empleado. El valor/hora es sueldo diario ÷ jornada.
 - **Planta:** $58.363,50/día de sueldo + $8.303,17/día de auxilio + $18.333,33/día de
   bono no prestacional = **$85.000/día**. Salud 4% y pensión 4% solo sobre el mínimo
