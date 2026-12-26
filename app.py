@@ -103,46 +103,74 @@ SANCTION_EXTRA_DAYS = 1
 # segunda quincena del mes, cuando ya se puede calcular el ranking completo.
 BONUS_POSITION_AMOUNTS = {1: 170000.0, 2: 130000.0, 3: 90000.0, 4: 70000.0, 5: 40000.0}
 
-# Festivos de Colombia (Ley 51 de 1983 y Ley Emiliani) para 2026 y 2027.
-# El administrador puede cargarlos con un boton y agregar o quitar fechas.
-COLOMBIA_HOLIDAYS = [
-    ("2026-01-01", "Año Nuevo"),
-    ("2026-01-12", "Reyes Magos"),
-    ("2026-03-23", "San José"),
-    ("2026-04-02", "Jueves Santo"),
-    ("2026-04-03", "Viernes Santo"),
-    ("2026-05-01", "Día del Trabajo"),
-    ("2026-05-18", "Ascensión del Señor"),
-    ("2026-06-08", "Corpus Christi"),
-    ("2026-06-15", "Sagrado Corazón"),
-    ("2026-06-29", "San Pedro y San Pablo"),
-    ("2026-07-20", "Independencia de Colombia"),
-    ("2026-08-07", "Batalla de Boyacá"),
-    ("2026-08-17", "Asunción de la Virgen"),
-    ("2026-10-12", "Día de la Raza"),
-    ("2026-11-02", "Todos los Santos"),
-    ("2026-11-16", "Independencia de Cartagena"),
-    ("2026-12-08", "Inmaculada Concepción"),
-    ("2026-12-25", "Navidad"),
-    ("2027-01-01", "Año Nuevo"),
-    ("2027-01-11", "Reyes Magos"),
-    ("2027-03-22", "San José"),
-    ("2027-03-25", "Jueves Santo"),
-    ("2027-03-26", "Viernes Santo"),
-    ("2027-05-01", "Día del Trabajo"),
-    ("2027-05-10", "Ascensión del Señor"),
-    ("2027-05-31", "Corpus Christi"),
-    ("2027-06-07", "Sagrado Corazón"),
-    ("2027-07-05", "San Pedro y San Pablo"),
-    ("2027-07-20", "Independencia de Colombia"),
-    ("2027-08-07", "Batalla de Boyacá"),
-    ("2027-08-16", "Asunción de la Virgen"),
-    ("2027-10-18", "Día de la Raza"),
-    ("2027-11-01", "Todos los Santos"),
-    ("2027-11-15", "Independencia de Cartagena"),
-    ("2027-12-08", "Inmaculada Concepción"),
-    ("2027-12-25", "Navidad"),
-]
+# Festivos de Colombia (Ley 51 de 1983 y Ley Emiliani) de 2026 a 2040.
+# Se calculan por año: los fijos quedan en su fecha, los de Ley Emiliani se
+# trasladan al lunes siguiente y los de Semana Santa dependen del Domingo de
+# Resurrección. El administrador puede cargarlos y agregar o quitar fechas.
+HOLIDAY_YEAR_START = 2026
+HOLIDAY_YEAR_END = 2040
+
+
+def easter_sunday(year):
+    """Domingo de Resurrección (algoritmo gregoriano anónimo de Butcher)."""
+    a = year % 19
+    b = year // 100
+    c = year % 100
+    d = b // 4
+    e = b % 4
+    f = (b + 8) // 25
+    g = (b - f + 1) // 3
+    h = (19 * a + b - d - g + 15) % 30
+    i = c // 4
+    k = c % 4
+    l = (32 + 2 * e + 2 * i - h - k) % 7
+    m = (a + 11 * h + 22 * l) // 451
+    month = (h + l - 7 * m + 114) // 31
+    day = ((h + l - 7 * m + 114) % 31) + 1
+    return date(year, month, day)
+
+
+def following_monday(day):
+    """Lunes siguiente (o el mismo día si ya es lunes), Ley Emiliani."""
+    return day + timedelta(days=(7 - day.weekday()) % 7)
+
+
+def colombia_holidays(start_year=HOLIDAY_YEAR_START, end_year=HOLIDAY_YEAR_END):
+    """Lista cronológica de (AAAA-MM-DD, nombre) de festivos de Colombia."""
+    result = []
+    for year in range(start_year, end_year + 1):
+        easter = easter_sunday(year)
+        entries = [
+            (date(year, 1, 1), "Año Nuevo"),
+            (following_monday(date(year, 1, 6)), "Reyes Magos"),
+            (following_monday(date(year, 3, 19)), "San José"),
+            (easter - timedelta(days=3), "Jueves Santo"),
+            (easter - timedelta(days=2), "Viernes Santo"),
+            (date(year, 5, 1), "Día del Trabajo"),
+            (easter + timedelta(days=43), "Ascensión del Señor"),
+            (easter + timedelta(days=64), "Corpus Christi"),
+            (easter + timedelta(days=71), "Sagrado Corazón"),
+            (following_monday(date(year, 6, 29)), "San Pedro y San Pablo"),
+            (date(year, 7, 20), "Independencia de Colombia"),
+            (date(year, 8, 7), "Batalla de Boyacá"),
+            (following_monday(date(year, 8, 15)), "Asunción de la Virgen"),
+            (following_monday(date(year, 10, 12)), "Día de la Raza"),
+            (following_monday(date(year, 11, 1)), "Todos los Santos"),
+            (following_monday(date(year, 11, 11)), "Independencia de Cartagena"),
+            (date(year, 12, 8), "Inmaculada Concepción"),
+            (date(year, 12, 25), "Navidad"),
+        ]
+        for day, name in entries:
+            result.append((day.isoformat(), name))
+    # Si dos celebraciones caen el mismo lunes (p. ej. Sagrado Corazón y San
+    # Pedro y San Pablo en 2030 y 2038), se unen en una sola fecha.
+    merged = {}
+    for ds, name in result:
+        merged[ds] = f"{merged[ds]} / {name}" if ds in merged else name
+    return sorted(merged.items())
+
+
+COLOMBIA_HOLIDAYS = colombia_holidays()
 
 # Descuentos manuales por motivo (pestaña "Descuentos").
 DISCOUNT_REASONS = ["Préstamos", "Rotura", "Compra de huevo", "Vales", "Otro"]
@@ -2521,12 +2549,16 @@ class Handler(BaseHTTPRequestHandler):
         })
 
     def load_colombia_holidays(self, body):
-        years = body.get("years") or ["2026", "2027"]
-        try:
-            years = {str(y) for y in years}
-        except TypeError:
-            years = {"2026", "2027"}
-        entries = [(ds, name) for ds, name in COLOMBIA_HOLIDAYS if ds[:4] in years]
+        raw_years = body.get("years")
+        entries = list(COLOMBIA_HOLIDAYS)
+        if raw_years:
+            try:
+                if isinstance(raw_years, (str, int)):
+                    raw_years = [raw_years]
+                years = {str(y) for y in raw_years}
+            except TypeError:
+                raise ValueError("Años de festivos no válidos.")
+            entries = [(ds, name) for ds, name in COLOMBIA_HOLIDAYS if ds[:4] in years]
         if not entries:
             raise ValueError("No hay festivos de Colombia para los años indicados.")
         dates = [ds for ds, _ in entries]
@@ -2556,6 +2588,8 @@ class Handler(BaseHTTPRequestHandler):
         log_history("holiday", None, "load_co", detail)
         self.json_response({
             "ok": True, "added": added, "total": len(entries),
+            "year_start": min(ds[:4] for ds, _ in entries),
+            "year_end": max(ds[:4] for ds, _ in entries),
             "removed": removed, "removed_rows": removed_info,
         })
 

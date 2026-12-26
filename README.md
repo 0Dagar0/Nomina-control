@@ -91,7 +91,7 @@ Variables de entorno opcionales:
 
 ## Manual de usuario
 El manual completo para una persona nueva está en `Manuales de usuario/MANUAL_DE_USUARIO.docx`
-(también disponible como `.pdf`, `.html` y `.md`), versión 1.8 (26/12/2026). Incluye índice, puesta en marcha, reglas de
+(también disponible como `.pdf`, `.html` y `.md`), versión 1.9 (26/12/2026). Incluye índice, puesta en marcha, reglas de
 nómina, tabla de novedades, flujo quincenal, exportaciones, normas de uso y solución de
 problemas.
 
@@ -146,8 +146,10 @@ problemas.
   soporte que faltaba (por ejemplo, para que un Remunerado no quede como no remunerado).
   El **calendario** de días permite seleccionar varios días y marca como omitidos domingos,
   días no laborales y **festivos**.
-- **Domingos y festivos:** carga los festivos de Colombia 2026 y 2027 (18 fechas por año),
-  permite agregar o quitar festivos manualmente y registrar domingos/festivos trabajados.
+- **Domingos y festivos:** carga los festivos de Colombia de 2026 a 2040 (Ley 51 de 1983 y
+  Ley Emiliani; se calculan por año con Semana Santa, 18 fechas por año y 268 fechas únicas
+  porque las celebraciones que coinciden el mismo lunes se unen), permite agregar o quitar
+  festivos manualmente y registrar domingos/festivos trabajados.
   En festivo no se generan faltas automáticas; cualquier acción sobre un festivo pide
   confirmación. Si un festivo cae en vacaciones o permisos ya programados, avisa y tras
   confirmar quita las filas de ese día (se comporta como domingo).

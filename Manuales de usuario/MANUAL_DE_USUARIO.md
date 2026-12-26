@@ -1,7 +1,7 @@
 # MANUAL DE USUARIO
 ## Sistema de Control Horario y Nómina — Huevos El Granjero
 
-**Versión del manual:** 1.8  
+**Versión del manual:** 1.9  
 **Versión del sistema:** 0.18.0  
 **Fecha:** 26 de diciembre de 2026  
 **Dirigido a:** Personal nuevo, cuentas de Usuarios y Administrador
@@ -231,7 +231,7 @@ Si el empleado se da de baja, su acceso se desactiva automáticamente; al reacti
 
 La pestaña **Domingos y festivos** gestiona el calendario de festivos no laborados de Colombia:
 
-- **Cargar festivos de Colombia (2026–2027):** carga las 18 fechas de cada año (Ley 51 de 1983 y Ley Emiliani).
+- **Cargar festivos de Colombia (2026–2040):** carga los festivos de 2026 a 2040 (Ley 51 de 1983 y Ley Emiliani): 18 fechas por año, 268 fechas únicas. El cálculo es automático por año (fijos, traslado al lunes siguiente y Semana Santa). Si dos celebraciones coinciden el mismo lunes (por ejemplo, Sagrado Corazón y San Pedro y San Pablo en 2030 y 2038), quedan unidas en una sola fecha.
 - **Agregar festivo:** registra una fecha y un nombre manualmente.
 - **Quitar:** elimina el festivo de la lista.
 - En los festivos no se generan faltas automáticas ni se programan permisos o vacaciones; el calendario de permisos los marca como omitidos y el resumen de nómina los cuenta como descanso.
@@ -333,7 +333,7 @@ El personal de planta ya tiene incluido el domingo en los 30 días. Solo se gene
 
 Registro: en Asistencia diaria use Descanso / Festivo con entrada y salida. En periodo de prueba también puede usar el botón Registrar domingo/festivo trabajado.
 
-Los festivos se administran en la pestaña **Domingos y festivos** (ver sección 5.7). Se pueden cargar los de Colombia 2026 y 2027, agregar uno manual o quitar fechas. En un festivo no laborado no se generan faltas automáticas y cualquier acción pide confirmación.
+Los festivos se administran en la pestaña **Domingos y festivos** (ver sección 5.7). Se pueden cargar los de Colombia de 2026 a 2040, agregar uno manual o quitar fechas. En un festivo no laborado no se generan faltas automáticas y cualquier acción pide confirmación.
 
 ### 6.7 Retardo y salida anticipada
 
@@ -566,6 +566,7 @@ Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobant
 | 1.6 | 2026-12-19 | Roles visibles Administrador y Usuarios; restablecimiento de contraseña por el Administrador (clave por defecto 12345678); modal de baja con motivo y fecha editable; accesos de empleados, portal móvil, estación QR, marcación y alertas. |
 | 1.7 | 2026-12-19 | Datos de EPS y fondo de pensiones por empleado en la ficha, la tabla y el PDF resumen horizontal; columna Acciones con botón ⋮ (Editar, Acceso, Dar de baja o Reactivar) fija a la derecha. |
 | 1.8 | 2026-12-26 | Festivos de Colombia 2026–2027 con aviso y confirmación, conflicto con vacaciones y faltas automáticas; asistencia diaria con pendientes arriba/registrados abajo, resumen del personal y autoguardado; resumen mensual de cumplimiento con detalle diario; conductores con hora de inicio visible y menú completo informativo de marcas; columna Editado por y tarjetas de Novedades clicables. |
+| 1.9 | 2026-12-26 | Festivos de Colombia ampliados de 2026 a 2040 (18 fechas por año, 268 fechas únicas; se unen las celebraciones que coinciden el mismo lunes). |
 
 Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.
 

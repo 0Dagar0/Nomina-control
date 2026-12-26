@@ -31,7 +31,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <h2>Sistema de Control Horario y Nómina</h2>
 <div class="brand">Huevos El Granjero</div>
 <table class="meta">
-<tr><td>Versión del manual</td><td>1.8</td></tr>
+<tr><td>Versión del manual</td><td>1.9</td></tr>
 <tr><td>Versión del sistema</td><td>0.18.0</td></tr>
 <tr><td>Fecha</td><td>26 de diciembre de 2026</td></tr>
 <tr><td>Dirigido a</td><td>Personal nuevo, cuentas de Usuarios y Administrador</td></tr>
@@ -221,7 +221,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <h2>5.7 Domingos y festivos (festivos de Colombia)</h2>
 <p>La pestaña <b>Domingos y festivos</b> gestiona el calendario de festivos no laborados de Colombia:</p>
 <ul>
-<li><b>Cargar festivos de Colombia (2026–2027):</b> carga las 18 fechas de cada año (Ley 51 de 1983 y Ley Emiliani).</li>
+<li><b>Cargar festivos de Colombia (2026–2040):</b> carga los festivos de 2026 a 2040 (Ley 51 de 1983 y Ley Emiliani): 18 fechas por año, 268 fechas únicas. El cálculo es automático por año (fijos, traslado al lunes siguiente y Semana Santa). Si dos celebraciones coinciden el mismo lunes (por ejemplo, Sagrado Corazón y San Pedro y San Pablo en 2030 y 2038), quedan unidas en una sola fecha.</li>
 <li><b>Agregar festivo:</b> registra una fecha y un nombre manualmente.</li>
 <li><b>Quitar:</b> elimina el festivo de la lista.</li>
 <li>En los festivos no se generan faltas automáticas ni se programan permisos o vacaciones; el calendario de permisos los marca como omitidos y el resumen de nómina los cuenta como descanso.</li>
@@ -304,7 +304,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Periodo de prueba</td><td>Un día del cargo: $70.000 o $80.000</td></tr>
 </table>
 <p>Registro: en Asistencia diaria use Descanso / Festivo con entrada y salida. En periodo de prueba también puede usar el botón Registrar domingo/festivo trabajado.</p>
-<p>Los festivos se administran en la pestaña <b>Domingos y festivos</b> (ver sección 5.7). Se pueden cargar los de Colombia 2026 y 2027, agregar uno manual o quitar fechas. En un festivo no laborado no se generan faltas automáticas y cualquier acción pide confirmación.</p>
+<p>Los festivos se administran en la pestaña <b>Domingos y festivos</b> (ver sección 5.7). Se pueden cargar los de Colombia de 2026 a 2040, agregar uno manual o quitar fechas. En un festivo no laborado no se generan faltas automáticas y cualquier acción pide confirmación.</p>
 <h2>6.7 Retardo y salida anticipada</h2>
 <p>Se descuentan por horas. La tarifa horaria de planta es $4.863,63 (mínimo ÷ 12) o $7.295,44 (mínimo ÷ 8), según la jornada del empleado. Ejemplo: 2 horas de retardo en jornada de 12 h = $9.727,25; en jornada de 8 h = $14.590,88.</p>
 <p>Para registrarlos use Permisos (rango de fechas), seleccione Retardo o Salida anticipada y complete Horas de retardo y Horas a descontar. El sistema guarda las horas y las resta del neto en el resumen y en Novedades. Si el retardo se tolera o se autoriza sin descuento, deje Horas a descontar en 0.</p>
@@ -507,6 +507,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>1.6</td><td>2026-12-19</td><td>Roles visibles Administrador y Usuarios; restablecimiento de contraseña por el Administrador (clave por defecto 12345678); modal de baja con motivo y fecha editable; accesos de empleados, portal móvil, estación QR, marcación y alertas.</td></tr>
 <tr><td>1.7</td><td>2026-12-19</td><td>Datos de EPS y fondo de pensiones por empleado en la ficha, la tabla y el PDF resumen horizontal; columna Acciones con botón ⋮ (Editar, Acceso, Dar de baja o Reactivar) fija a la derecha.</td></tr>
 <tr><td>1.8</td><td>2026-12-26</td><td>Festivos de Colombia 2026–2027 con aviso y confirmación, conflicto con vacaciones y faltas automáticas; asistencia diaria con pendientes arriba/registrados abajo, resumen del personal y autoguardado; resumen mensual de cumplimiento con detalle diario; conductores con hora de inicio visible y menú completo informativo de marcas; columna Editado por y tarjetas de Novedades clicables.</td></tr>
+<tr><td>1.9</td><td>2026-12-26</td><td>Festivos de Colombia ampliados de 2026 a 2040 (18 fechas por año, 268 fechas únicas; se unen las celebraciones que coinciden el mismo lunes).</td></tr>
 </table>
 <p>Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.</p>
 <p><b>Soporte:</b> consulte con el administrador del sistema o el área contable de Huevos El Granjero.</p>

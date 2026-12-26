@@ -3413,10 +3413,12 @@ async function afterHolidayChange() {
 async function loadColombiaHolidays() {
   try {
     const res = await apiWithConflictConfirm("/api/holidays/load-co", {
-      method: "POST", body: { years: [2026, 2027] }
+      method: "POST", body: {}
     });
     if (res && res.cancelled) return;
-    let msg = `Festivos de Colombia cargados: ${res.added} nuevo(s) de ${res.total} en 2026–2027.`;
+    const y1 = res.year_start || "2026";
+    const y2 = res.year_end || "2040";
+    let msg = `Festivos de Colombia cargados: ${res.added} nuevo(s) de ${res.total} en ${y1}–${y2}.`;
     if (res.removed) msg += ` Se quitaron ${res.removed} fila(s) de vacaciones/falta automática de días festivos.`;
     showAlert(msg, "success");
     await afterHolidayChange();
