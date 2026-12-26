@@ -91,12 +91,12 @@ Variables de entorno opcionales:
 
 ## Manual de usuario
 El manual completo para una persona nueva está en `Manuales de usuario/MANUAL_DE_USUARIO.docx`
-(también disponible como `.pdf`, `.html` y `.md`), versión 1.9 (26/12/2026). Incluye índice, puesta en marcha, reglas de
+(también disponible como `.pdf`, `.html` y `.md`), versión 1.10 (26/12/2026). Incluye índice, puesta en marcha, reglas de
 nómina, tabla de novedades, flujo quincenal, exportaciones, normas de uso y solución de
 problemas.
 
 ## Módulos de la interfaz
-- **Inicio:** indicadores del mes, manual rápido y accesos directos a ambas nóminas.
+- **Inicio:** indicadores del mes, botones **Actualizar resumen** (recalcula las cifras del mes), **Ir a Asistencia y llegada**, **Ver nómina planta** y **Ver nómina prueba**, manual rápido y accesos directos.
 - **Empleados:** alta, edición, baja lógica (Inactivo), reactivación, filtro por cargo,
   botón "Asignar salarios automáticos", datos **EPS** y **Fondo de pensiones** (texto libre
   opcional, máximo 80 caracteres) en la ficha y en la tabla (EPS 200 px y Fondo 150 px; los
@@ -115,12 +115,13 @@ problemas.
   de prueba se registran con su tarifa diaria.
 - **Asistencia y llegada:** grilla única por fecha con **pendientes arriba** (orden alfabético)
   y **ya registrados abajo** (por hora de registro), contador de pendientes y **Resumen del
-  personal del día**. Entrada programada (07:00 por omisión), tolerancia (15 min por omisión),
+  personal del día** (tarjetas clicables que abren el detalle de empleados de cada grupo; son
+  del día seleccionado). Entrada programada (07:00 por omisión), tolerancia (15 min por omisión),
   comida individual (min), tipos de ausencia, minutos tarde y resultado (✅ Cumple, ⚠️ Medio,
   ❌ No cumple). **Autoguardado** al cambiar o salir de un campo, con indicador **Guardando… /
   Guardado / Error, reintentando**; refresco silencioso cada 30 s y aviso al salir con filas
   sin guardar. Solo se guardan filas con datos. Retardo y salida anticipada se descuentan por
-  horas según la jornada. Cada fila tiene **Editar** y **Eliminar**. Los **conductores**
+  horas según la jornada. Cada fila tiene **Editar** (modal completo: permite cambiar el tipo de novedad, por ejemplo una Falta injustificada automática a Retardo o Salida anticipada, con horas a descontar, observación y soporte) y **Eliminar**. Los **conductores**
   tienen la casilla **Inició jornada** (hora visible en la fila `Inicio: HH:MM`, cuenta para
   el cumplimiento); su almuerzo y salida final son solo informativos. Si se trabaja un
   domingo/festivo, elige `Descanso / Festivo` con entrada y salida.
@@ -136,7 +137,9 @@ problemas.
   y Descuento total) son clicables y abren un modal con el detalle que suma su total
   (excluyendo filas «Sin novedad»). Las tablas «Detalle de novedades» y «Novedades
   registradas» incluyen la columna **Editado por** (usuario y fecha/hora de la última edición
-  manual, con recuperación desde el historial).
+  manual, con recuperación desde el historial). La tabla **Validación por empleado** agrega
+  la columna **Horas desc.** y el botón **Ver detalle** por empleado (novedades del periodo
+  con horas/días descontados, valor, anexo y observación).
 - **Permisos (rango de fechas):** permisos de varios días con soporte opcional, tabla de
   reglas de descuento y campo **Entrada programada** para autorizar llegar tarde. Con el tipo
   **Retardo** o **Salida anticipada** aparecen **Horas de retardo** y **Horas a descontar**;
@@ -146,10 +149,11 @@ problemas.
   soporte que faltaba (por ejemplo, para que un Remunerado no quede como no remunerado).
   El **calendario** de días permite seleccionar varios días y marca como omitidos domingos,
   días no laborales y **festivos**.
-- **Domingos y festivos:** carga los festivos de Colombia de 2026 a 2040 (Ley 51 de 1983 y
-  Ley Emiliani; se calculan por año con Semana Santa, 18 fechas por año y 268 fechas únicas
-  porque las celebraciones que coinciden el mismo lunes se unen), permite agregar o quitar
-  festivos manualmente y registrar domingos/festivos trabajados.
+- **Domingos y festivos:** carga los festivos de Colombia de 2026 a 2040 (Ley 51 de 1983,
+  Ley Emiliani y Ley 2578 de 2026: Nuestra Señora del Rosario de Chiquinquirá, 9 de julio
+  trasladable; 19 fechas por año, 283 fechas únicas porque en 2030 y 2038 Sagrado Corazón y
+  San Pedro y San Pablo coinciden el mismo lunes), permite agregar o quitar festivos
+  manualmente y registrar domingos/festivos trabajados.
   En festivo no se generan faltas automáticas; cualquier acción sobre un festivo pide
   confirmación. Si un festivo cae en vacaciones o permisos ya programados, avisa y tras
   confirmar quita las filas de ese día (se comporta como domingo).
@@ -158,8 +162,7 @@ problemas.
   ($170.000, $130.000, $90.000, $70.000 y $40.000). El bono es **solo postulación**: no se
   suma a la nómina ni al total de bonos de Inicio. También permite el ajuste manual de
   puestos y el registro de bonos individuales.
-- **Nómina - Planta:** una tarjeta por quincena (1-15 o 16-fin de mes), con totales,
-  exportaciones CSV/Excel/PDF/ZIP y cierre. Detalla día, auxilio, bono, salud, pensión,
+- **Nómina - Planta:** una tarjeta por quincena (1-15 o 16-fin de mes), botón **Actualizar resumen** (recalcula la quincena), con totales, exportaciones CSV/Excel/PDF/ZIP y cierre. Detalla día, auxilio, bono, salud, pensión,
   dominical, descuento bruto y neto. El **PDF resumen** (planta y periodo de prueba) se genera
   en hoja horizontal e incluye **EPS** y **Fondo de pensiones** por empleado (guion si están
   vacíos).

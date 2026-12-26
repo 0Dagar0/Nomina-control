@@ -103,10 +103,12 @@ SANCTION_EXTRA_DAYS = 1
 # segunda quincena del mes, cuando ya se puede calcular el ranking completo.
 BONUS_POSITION_AMOUNTS = {1: 170000.0, 2: 130000.0, 3: 90000.0, 4: 70000.0, 5: 40000.0}
 
-# Festivos de Colombia (Ley 51 de 1983 y Ley Emiliani) de 2026 a 2040.
-# Se calculan por año: los fijos quedan en su fecha, los de Ley Emiliani se
-# trasladan al lunes siguiente y los de Semana Santa dependen del Domingo de
-# Resurrección. El administrador puede cargarlos y agregar o quitar fechas.
+# Festivos de Colombia (Ley 51 de 1983, Ley Emiliani y Ley 2578 de 2026) de
+# 2026 a 2040. Se calculan por año: los fijos quedan en su fecha, los de Ley
+# Emiliani se trasladan al lunes siguiente y los de Semana Santa dependen del
+# Domingo de Resurrección. La Ley 2578 de 2026 agregó el 9 de julio (Nuestra
+# Señora del Rosario de Chiquinquirá), también trasladable al lunes siguiente.
+# El administrador puede cargarlos y agregar o quitar fechas.
 HOLIDAY_YEAR_START = 2026
 HOLIDAY_YEAR_END = 2040
 
@@ -151,6 +153,7 @@ def colombia_holidays(start_year=HOLIDAY_YEAR_START, end_year=HOLIDAY_YEAR_END):
             (easter + timedelta(days=64), "Corpus Christi"),
             (easter + timedelta(days=71), "Sagrado Corazón"),
             (following_monday(date(year, 6, 29)), "San Pedro y San Pablo"),
+            (following_monday(date(year, 7, 9)), "Nuestra Señora del Rosario de Chiquinquirá"),
             (date(year, 7, 20), "Independencia de Colombia"),
             (date(year, 8, 7), "Batalla de Boyacá"),
             (following_monday(date(year, 8, 15)), "Asunción de la Virgen"),
@@ -1829,6 +1832,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
+        # Sin caché: tras desplegar, el navegador debe cargar el HTML/JS/CSS nuevos.
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(data)
 
@@ -4449,6 +4454,7 @@ def build_novelties(month, period, include_none=False, employee_id=None):
             "position": e["position"], "status": e["status"],
             "pay_group": e["pay_group"] or group_for_position(e["position"]),
             "novelties": 0, "with_document": 0, "missing_document": 0, "discount_money": 0.0,
+            "discounted_hours": 0.0, "discounted_days": 0.0,
             "counts": {}, "sanction_dates": [],
         }
 
@@ -4543,14 +4549,17 @@ def build_novelties(month, period, include_none=False, employee_id=None):
             "full_name": a["full_name"], "position": a["position"],
             "status": a["status"], "pay_group": grp,
             "novelties": 0, "with_document": 0,
-            "missing_document": 0, "discount_money": 0.0, "counts": {},
-            "sanction_dates": [],
+            "missing_document": 0, "discount_money": 0.0,
+            "discounted_hours": 0.0, "discounted_days": 0.0,
+            "counts": {}, "sanction_dates": [],
         })
         s["novelties"] += 1
         s["counts"][atype] = s["counts"].get(atype, 0) + 1
         s["with_document"] += 1 if has_doc else 0
         s["missing_document"] += 1 if needs_doc and not has_doc else 0
         s["discount_money"] += disc_money
+        s["discounted_hours"] += float(a["discounted_hours"] or 0)
+        s["discounted_days"] += float(a["discounted_days"] or 0)
         if atype in SANCTION_TYPES and a["work_date"]:
             s["sanction_dates"].append(a["work_date"])
 
@@ -4584,8 +4593,9 @@ def build_novelties(month, period, include_none=False, employee_id=None):
             "full_name": e["full_name"], "position": e["position"],
             "status": e["status"], "pay_group": grp,
             "novelties": 0, "with_document": 0,
-            "missing_document": 0, "discount_money": 0.0, "counts": {},
-            "sanction_dates": [],
+            "missing_document": 0, "discount_money": 0.0,
+            "discounted_hours": 0.0, "discounted_days": 0.0,
+            "counts": {}, "sanction_dates": [],
         })
         s["novelties"] += 1
         s["counts"][ttype] = s["counts"].get(ttype, 0) + 1
@@ -4620,6 +4630,8 @@ def build_novelties(month, period, include_none=False, employee_id=None):
         s["suspension_days_total"] = len(dates) + blocks
         s["validation"] = ("Falta anexo" if s["missing_document"] else
                            "Con novedades" if s["novelties"] else "Sin novedad")
+        s["discounted_hours"] = round(float(s.get("discounted_hours") or 0), 2)
+        s["discounted_days"] = round(float(s.get("discounted_days") or 0), 2)
         by_employee.append(s)
         totals["suspension_extra_days"] += blocks
 

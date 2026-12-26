@@ -1,7 +1,7 @@
 # MANUAL DE USUARIO
 ## Sistema de Control Horario y Nómina — Huevos El Granjero
 
-**Versión del manual:** 1.9  
+**Versión del manual:** 1.10  
 **Versión del sistema:** 0.18.0  
 **Fecha:** 26 de diciembre de 2026  
 **Dirigido a:** Personal nuevo, cuentas de Usuarios y Administrador
@@ -86,6 +86,8 @@ En la cabecera están los botones **Cambiar contraseña** y **Cerrar sesión**. 
 
 También puede abrir una pestaña directamente con el hash de la dirección, por ejemplo `/#reports` o `/#payroll`.
 
+En **Inicio**, el botón **Actualizar resumen** recalcula las cifras del mes y **Ir a Asistencia y llegada** abre esa pestaña. Los botones **Ver nómina planta** y **Ver nómina prueba** llevan a sus respectivas nóminas.
+
 ### 3.1 Roles y nombres visibles
 
 | Rol visible en pantalla | Rol interno | Qué puede hacer |
@@ -150,7 +152,8 @@ El menú se cierra al elegir una opción, al hacer clic fuera o con la tecla **E
 - La tabla tiene arriba los **pendientes por registrar** (en orden alfabético) y abajo los **ya registrados** (ordenados por la hora de registro). La cabecera muestra el contador **Pendientes** y el **Resumen del personal del día**: pendientes, ya registrados, con novedad, descanso/festivo y horas trabajadas.
 - Registre entrada, salida, comida (minutos de comida individual del empleado; puede ajustarla para ese día) y la entrada programada (07:00 por omisión).
 - Elija el tipo de novedad: Ninguna, Remunerado, Permiso no remunerado, Falta injustificada, Vacaciones, Incapacidad, Retardo, Salida anticipada, Descanso/Festivo o Suspensión.
-- Adjunte el soporte cuando la novedad lo requiera (se hace con **Editar** o desde los modales de Novedades y Permisos).
+- Adjunte el soporte cuando la novedad lo requiera (se hace con **Editar**, que abre el formulario completo).
+- Las cinco tarjetas del **Resumen del personal del día** son clicables: al hacer clic en **Pendientes por registrar**, **Ya registrados**, **Con novedad**, **Descanso / festivo** u **Horas trabajadas** se abre un detalle con los empleados que forman ese grupo. Los contadores son del día seleccionado; el acumulado del mes está en **Resumen mensual de cumplimiento** (sección 5.8).
 - **Autoguardado:** al cambiar de campo o salir de un campo con datos, la fila se guarda sola. En la fila aparece **Guardando…**, luego **Guardado** o, si falla la conexión, **Error, reintentando** (reintenta automáticamente). Solo se guardan las filas que tienen datos. No hay botones de guardado masivo; los modales conservan **Guardar cambios**.
 - La tabla se refresca sola cada 30 segundos (sin pisar un campo que estés editando ni filas con cambios pendientes). Si sales de la página con filas sin guardar, el navegador pide confirmación.
 - La misma tabla calcula minutos tarde y resultado: ✅ Cumple, ⚠️ Medio o ❌ No cumple. Cada fila con registro guardado muestra los botones **Editar** y **Eliminar**.
@@ -189,6 +192,8 @@ En Novedades seleccione el mes y la quincena (1–15 o 16–fin de mes). Pulse A
 
 Las **tarjetas KPI** de Novedades son clicables: **Novedades registradas**, **Con anexo**, **Faltan anexo**, **Empleados con novedad** y **Descuento total** abren un modal con el detalle que suma ese total (por ejemplo, los empleados con al menos una novedad o los descuentos que suman el total). Las filas «Sin novedad», aunque se incluyan en la tabla con el filtro correspondiente, no se suman en esas tarjetas.
 
+En la tabla **Validación por empleado** la columna **Horas desc.** suma las horas descontadas del periodo (por ejemplo, las 2 horas de un retardo) y el botón **Ver detalle** abre las novedades de ese empleado (fecha, tipo, horas descontadas, días descontados, valor, anexo, estado y observación).
+
 La columna **Editado por** (en «Detalle de novedades» y en «Novedades registradas» de Permisos) muestra el usuario y la fecha/hora de la última edición manual del registro. Las marcas automáticas (como el inicio de jornada de un conductor o las faltas automáticas) no cuentan como edición manual; cuando el dato existe en el historial, se recupera de allí.
 
 Renuncias y bajas: se registran en Empleados con el botón **⋮** de la columna **Acciones** (opción **Dar de baja**); el modal pide el motivo y la fecha de baja (editable, sin fechas futuras). La fecha y el motivo quedan guardados y la novedad aparece automáticamente en la quincena de la fecha de baja como Renuncia o Baja, con estado Registrado y sin descuento. No es necesario registrarla otra vez en Permisos.
@@ -197,7 +202,9 @@ Si un valor no coincide, primero pulse Actualizar y luego Ctrl+F5. Las novedades
 
 ### 5.4 Editar o eliminar registros
 
-Los botones Editar y Eliminar están disponibles en Asistencia y llegada, en el detalle de Novedades y en la tabla Novedades registradas de Permisos. Al editar se abre un formulario con la fecha, el tipo, la entrada programada, la entrada, la salida, la comida, la observación y el soporte.
+Los botones Editar y Eliminar están disponibles en Asistencia y llegada, en el detalle de Novedades y en la tabla Novedades registradas de Permisos. Al editar se abre un formulario con la fecha, el tipo, la entrada programada, la entrada, la salida, la comida, la observación y el soporte (en Asistencia la comida se escribe en minutos).
+
+**Empleado que sí trabajó pero no marcó:** si el sistema generó una **Falta injustificada** automática, en Asistencia y llegada busque la fila del empleado, pulse **Editar**, cambie el **Tipo** a **Retardo** (llegó tarde) o **Salida anticipada**, escriba la **Entrada** y la **Salida** reales y, si aplica, las **Horas a descontar** (por ejemplo 2). Pulse **Guardar cambios**: la falta automática se reemplaza y la nómina se recalcula. Solo el rol **Administrador** puede corregir las horas; el rol **Usuarios** puede editar el tipo y la observación.
 
 - Para subir el soporte que faltaba, pulse Editar, seleccione el archivo y guarde. Si el registro era Permiso no remunerado, cámbielo a Remunerado para que la nómina vuelva a pagar el mínimo ($58.363,50/día) en lugar de descontar $85.000.
 - Puede corregir las horas a descontar de un Retardo o Salida anticipada sin cambiar la hora de entrada.
@@ -231,7 +238,7 @@ Si el empleado se da de baja, su acceso se desactiva automáticamente; al reacti
 
 La pestaña **Domingos y festivos** gestiona el calendario de festivos no laborados de Colombia:
 
-- **Cargar festivos de Colombia (2026–2040):** carga los festivos de 2026 a 2040 (Ley 51 de 1983 y Ley Emiliani): 18 fechas por año, 268 fechas únicas. El cálculo es automático por año (fijos, traslado al lunes siguiente y Semana Santa). Si dos celebraciones coinciden el mismo lunes (por ejemplo, Sagrado Corazón y San Pedro y San Pablo en 2030 y 2038), quedan unidas en una sola fecha.
+- **Cargar festivos de Colombia (2026–2040):** carga los festivos de 2026 a 2040 según la Ley 51 de 1983, la Ley Emiliani y la **Ley 2578 de 2026** (que agregó el 9 de julio, Nuestra Señora del Rosario de Chiquinquirá, trasladable al lunes siguiente: 13/07/2026, 12/07/2027, 10/07/2028…). Son **19 fechas por año** y **283 fechas únicas** en total (2030 y 2038 tienen 18 porque Sagrado Corazón y San Pedro y San Pablo coinciden el mismo lunes y se unen en una sola fecha). Ejemplos: Reyes Magos de 2027 es el **lunes 11 de enero** y Chiquinquirá de 2027 el **lunes 12 de julio**. El cálculo es automático por año (fijos, traslado al lunes siguiente y Semana Santa).
 - **Agregar festivo:** registra una fecha y un nombre manualmente.
 - **Quitar:** elimina el festivo de la lista.
 - En los festivos no se generan faltas automáticas ni se programan permisos o vacaciones; el calendario de permisos los marca como omitidos y el resumen de nómina los cuenta como descanso.
@@ -387,7 +394,7 @@ Vaya a Nómina - Planta, seleccione el mes y la quincena. La pestaña muestra un
 - Use Exportar para CSV, Excel, PDF o ZIP.
 - Use Cerrar quincena solo después de revisar novedades y soportes.
 
-El **PDF resumen** de la nómina (también el de Periodo de prueba) se genera en hoja horizontal para aprovechar el ancho e incluye las columnas **EPS** y **Fondo de pensiones** por empleado; si un dato está vacío se muestra un guion (`-`) y los nombres largos se ajustan hasta en dos líneas.
+El botón **Actualizar resumen** vuelve a calcular la quincena seleccionada con los datos actuales. El **PDF resumen** de la nómina (también el de Periodo de prueba) se genera en hoja horizontal para aprovechar el ancho e incluye las columnas **EPS** y **Fondo de pensiones** por empleado; si un dato está vacío se muestra un guion (`-`) y los nombres largos se ajustan hasta en dos líneas.
 
 ## 8. Nómina de periodo de prueba
 
@@ -474,6 +481,9 @@ Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobant
 | Una fecha aparece como festivo y no deja guardar sin preguntar | La fecha está en la lista de festivos no laborados. | Confirme el aviso si realmente se trabajó o quite el festivo en **Domingos y festivos**. |
 | No aparece el detalle al hacer clic en una tarjeta de Novedades | Los datos de la pestaña están desactualizados. | Pulse **Actualizar** en Novedades y vuelva a hacer clic en la tarjeta. |
 | El % de cumplimiento no coincide con lo esperado | Hay novedades sin hora de llegada o días sin registro que no suman a los días evaluados. | Revise **Ver días** en la tabla de cumplimiento para ver el estado de cada día. |
+| El botón «Ver resumen» no muestra datos | El mes seleccionado no tiene registros o la pestaña está desactualizada. | Elija el mes, pulse **Ver resumen**; si sigue vacío, pulse **Cargar día** o Ctrl+F5. |
+| Una falta injustificada automática aparece para alguien que sí trabajó | El empleado no marcó con el QR o el portal. | En Asistencia y llegada, **Editar** la fila, cambiar **Tipo** a **Retardo** o **Salida anticipada**, escribir entrada, salida y horas a descontar, y **Guardar cambios**. |
+| No se ven los cambios nuevos aunque ya se actualizó el programa | Caché antigua del navegador. | Pulse **Ctrl+F5** una vez; la app ya envía los archivos sin caché. |
 
 ## 14. Glosario
 
@@ -567,6 +577,7 @@ Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobant
 | 1.7 | 2026-12-19 | Datos de EPS y fondo de pensiones por empleado en la ficha, la tabla y el PDF resumen horizontal; columna Acciones con botón ⋮ (Editar, Acceso, Dar de baja o Reactivar) fija a la derecha. |
 | 1.8 | 2026-12-26 | Festivos de Colombia 2026–2027 con aviso y confirmación, conflicto con vacaciones y faltas automáticas; asistencia diaria con pendientes arriba/registrados abajo, resumen del personal y autoguardado; resumen mensual de cumplimiento con detalle diario; conductores con hora de inicio visible y menú completo informativo de marcas; columna Editado por y tarjetas de Novedades clicables. |
 | 1.9 | 2026-12-26 | Festivos de Colombia ampliados de 2026 a 2040 (18 fechas por año, 268 fechas únicas; se unen las celebraciones que coinciden el mismo lunes). |
+| 1.10 | 2026-12-26 | Ley 2578 de 2026: Nuestra Señora del Rosario de Chiquinquirá (9 de julio trasladable; 19 fechas por año y 283 únicas). Tarjetas del resumen del día clicables con detalle por empleado; edición completa desde Asistencia (convertir falta automática en Retardo con horas); Novedades con Horas desc. y Ver detalle por empleado; botones de Inicio y Nómina con etiquetas claras; archivos sin caché. |
 
 Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.
 

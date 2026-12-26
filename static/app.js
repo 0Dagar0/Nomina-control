@@ -74,11 +74,18 @@ function employeeHourlyDaily(emp, workDate) {
   return Number(emp.daily_salary || 0);
 }
 
+// Fecha local AAAA-MM-DD (no usar toISOString: en Colombia a partir de las 19:00
+// ya devolvería el día siguiente en UTC).
+function localIsoDate(d) {
+  const x = d || new Date();
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+}
+
 const state = {
   employees: [],
   absenceTypes: [],
-  today: new Date().toISOString().slice(0, 10),
-  month: new Date().toISOString().slice(0, 7),
+  today: localIsoDate(),
+  month: localIsoDate().slice(0, 7),
   reportPeriod: null,
   novPeriod: null,
   novelties: null,
@@ -435,8 +442,7 @@ $$("[data-goto]").forEach(btn => {
 
 /* ---------------- inicializacion ---------------- */
 function setDefaults() {
-  const today = new Date();
-  const iso = today.toISOString().slice(0, 10);
+  const iso = localIsoDate();
   const month = iso.slice(0, 7);
 
   ["attDate", "bonusDate", "permStart", "permEnd", "discDate", "marksDate"].forEach(id => {
@@ -454,7 +460,7 @@ function setDefaults() {
   const monday = new Date(iso + "T00:00:00");
   const delta = (monday.getDay() + 6) % 7;
   monday.setDate(monday.getDate() - delta);
-  const mondayIso = monday.toISOString().slice(0, 10);
+  const mondayIso = localIsoDate(monday);
   ["probWeekStart", "festiveDate"].forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.value) el.value = id === "probWeekStart" ? mondayIso : iso;
@@ -1005,7 +1011,7 @@ function openDeactivateModal(id) {
   $("#deactivateReason").value = "Retiro voluntario";
   $("#deactivateOther").value = "";
   $("#deactivateOtherWrap").classList.add("hidden");
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localIsoDate();
   const dateInput = $("#deactivateDate");
   dateInput.max = today;
   dateInput.value = state.today || today;
@@ -1032,7 +1038,7 @@ async function confirmDeactivateEmployee() {
   const other = $("#deactivateOther").value.trim();
   const reason = selected === "Otro" ? other : selected;
   const date = $("#deactivateDate").value;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localIsoDate();
   if (!reason) {
     notice.textContent = "Escribe el motivo de la baja.";
     notice.classList.remove("hidden");
@@ -1598,43 +1604,68 @@ function attApplySavedRow(row) {
   return row;
 }
 
-function updateAttendanceSummary() {
-  const tbody = $("#attendanceTable");
-  if (!tbody) return;
+// Clasifica cada fila de la tabla de asistencia según el estado visible
+// (pendiente, registrado, novedad, descanso/festivo). Lo usan el resumen y su detalle.
+function attClassifyRows() {
   const rows = $$("#attendanceTable tr[data-emp]");
   const byEmp = {};
   (state.attendanceRows || []).forEach(a => { byEmp[a.employee_id] = a; });
   const d = ($("#attDate") || {}).value || "";
-  const isHolidayDay = !!holidayName(d);
+  const hname = holidayName(d);
+  const isHolidayDay = !!hname;
   const wd = d ? new Date(d + "T12:00:00").getDay() : -1;
   const restTypes = ["Descanso autorizado", "Descanso / Festivo"];
-  let pending = 0, registered = 0, novelty = 0, rest = 0, hours = 0;
-  rows.forEach(tr => {
+  const items = rows.map(tr => {
     const eid = Number(tr.dataset.emp);
     const emp = (state.activeEmployees || []).find(e => Number(e.id) === eid) || {};
     const a = byEmp[eid] || {};
     const absence = a.absence_type || "Ninguna";
-    let isReg = false, worked = 0, isRest = false, isNov = false;
-    if (tr.dataset.driver === "1") {
+    const driver = tr.dataset.driver === "1";
+    let isReg = false, worked = 0, isRest = false, isNov = false, reason = "";
+    let entry = "", exit = "", meal = "";
+    if (driver) {
       const box = tr.querySelector(".in-start");
       const leave = tr.dataset.drvLeave === "1";
       isReg = !leave && !!(box && box.checked);
       if (!isReg && DRIVER_LEAVE_TYPES.includes(absence)) isNov = true;
+      entry = a.entry_time || (a.mark_start_time ? String(a.mark_start_time).slice(11, 16) : "") || "";
     } else {
-      const entry = (tr.querySelector(".in-entry") || {}).value || "";
-      const exit = (tr.querySelector(".in-exit") || {}).value || "";
+      entry = (tr.querySelector(".in-entry") || {}).value || "";
+      exit = (tr.querySelector(".in-exit") || {}).value || "";
+      meal = (tr.querySelector(".in-meal") || {}).value || "";
       isReg = !!(entry || exit);
-      worked = entry && exit ? hoursBetween(entry, exit, (tr.querySelector(".in-meal") || {}).value || 0) : 0;
+      worked = entry && exit ? hoursBetween(entry, exit, meal || 0) : 0;
     }
     if (!isReg) {
-      if (restTypes.includes(absence)) isRest = true;
-      else if (isHolidayDay || wd === 0 || (wd === 6 && (emp.work_days || "L-S") === "L-V")) {
-        if (absence === "Ninguna") isRest = true; else isNov = true;
-      } else if (absence !== "Ninguna") isNov = true;
+      if (restTypes.includes(absence)) {
+        isRest = true;
+        reason = absence;
+      } else if (isHolidayDay || wd === 0 || (wd === 6 && (emp.work_days || "L-S") === "L-V")) {
+        if (absence === "Ninguna") {
+          isRest = true;
+          if (hname) reason = "Festivo: " + hname;
+          else if (wd === 0) reason = "Domingo";
+          else reason = "Sábado no laboral";
+        } else isNov = true;
+      } else if (absence !== "Ninguna") {
+        isNov = true;
+      }
     }
-    if (isReg) { registered++; hours += worked; }
-    else if (isNov) novelty++;
-    else if (isRest) rest++;
+    const category = isReg ? "registered" : isNov ? "novelty" : isRest ? "rest" : "pending";
+    return { eid, emp, a, absence, driver, category, worked, entry, exit, meal, reason, origin: a.origin || "" };
+  });
+  return { items, d };
+}
+
+function updateAttendanceSummary() {
+  const tbody = $("#attendanceTable");
+  if (!tbody) return;
+  const { items: rows, d } = attClassifyRows();
+  let pending = 0, registered = 0, novelty = 0, rest = 0, hours = 0;
+  rows.forEach(x => {
+    if (x.category === "registered") { registered++; hours += x.worked; }
+    else if (x.category === "novelty") novelty++;
+    else if (x.category === "rest") rest++;
     else pending++;
   });
   const set = (id, val) => { const el = $(id); if (el) el.textContent = val; };
@@ -1652,6 +1683,71 @@ function updateAttendanceSummary() {
   if (hint) {
     hint.textContent = `Total activos: ${rows.length}${d ? " · " + fmtDateShort(d) : ""} · Actualizado ${new Date().toLocaleTimeString("es-CO", { hour12: false })}`;
   }
+}
+
+// Detalle de cada tarjeta del resumen diario (empleados que suman ese contador).
+function openAttSummary(kind) {
+  const modal = $("#attSummaryModal");
+  if (!modal) return;
+  const { items, d } = attClassifyRows();
+  const head = $("#attSummaryHead");
+  const body = $("#attSummaryBody");
+  const title = $("#attSummaryTitle");
+  const info = $("#attSummaryInfo");
+  const eName = x => `<b>${esc(x.emp.full_name || x.a.full_name || "")}</b><div class="hint" style="margin:0">${esc(x.emp.code || x.a.code || "")}</div>`;
+  const base = fmtDateShort(d) + (holidayName(d) ? " · Festivo: " + esc(holidayName(d)) : "");
+  let list = [], cols = [], rowFn = null, heading = "", note = "";
+  if (kind === "pending") {
+    heading = "Pendientes por registrar";
+    list = items.filter(x => x.category === "pending");
+    cols = ["Empleado", "Cargo", "Jornada"];
+    rowFn = x => `<tr><td>${eName(x)}</td><td>${esc(x.emp.position || "")}</td><td class="num">${x.emp.workday_hours ? fmtNum(x.emp.workday_hours) + " h" : "—"}</td></tr>`;
+    note = `${list.length} empleado(s) sin registro todavía.`;
+  } else if (kind === "registered") {
+    heading = "Ya registrados";
+    list = items.filter(x => x.category === "registered");
+    cols = ["Empleado", "Cargo", "Entrada", "Salida", "Comida (min)", "Horas", "Resultado"];
+    rowFn = x => {
+      if (x.driver) {
+        return `<tr><td>${eName(x)}</td><td>${esc(x.emp.position || "")}</td><td>${x.entry ? "Inicio: <b>" + esc(x.entry) + "</b>" : "Inicio: sin hora"}</td><td>—</td><td>—</td><td>—</td><td>Inicio registrado</td></tr>`;
+      }
+      const scheduled = x.a.scheduled_entry || x.emp.entry_time || "07:00";
+      const tol = Number(($("#attTolerance") || {}).value || 15);
+      const st = x.entry ? arrStatus(minutesLate(scheduled, x.entry), tol) : { label: "—", cls: "" };
+      return `<tr><td>${eName(x)}</td><td>${esc(x.emp.position || "")}</td><td>${esc(x.entry || "—")}</td><td>${esc(x.exit || "—")}</td><td class="num">${x.meal === "" ? "—" : fmtNum(x.meal)}</td><td class="num">${x.entry && x.exit ? fmtNum(x.worked) : "—"}</td><td class="${st.cls}">${st.label}</td></tr>`;
+    };
+    note = `${list.length} empleado(s) con registro.`;
+  } else if (kind === "novelty") {
+    heading = "Con novedad";
+    list = items.filter(x => x.category === "novelty");
+    cols = ["Empleado", "Cargo", "Novedad", "Origen", "Observación"];
+    rowFn = x => `<tr><td>${eName(x)}</td><td>${esc(x.emp.position || "")}</td><td><b>${esc(x.absence)}</b></td><td>${x.origin === "Automática" ? '<span class="badge inactive">Automática</span>' : esc(x.origin || "Manual")}</td><td class="hint" style="white-space:normal;margin:0">${esc(x.a.observation || "—")}</td></tr>`;
+    note = `${list.length} empleado(s) con novedad registrada.`;
+  } else if (kind === "rest") {
+    heading = "Descanso / festivo";
+    list = items.filter(x => x.category === "rest");
+    cols = ["Empleado", "Cargo", "Motivo"];
+    rowFn = x => `<tr><td>${eName(x)}</td><td>${esc(x.emp.position || "")}</td><td>${esc(x.reason || "Descanso / festivo")}</td></tr>`;
+    note = `${list.length} empleado(s) en descanso o festivo.`;
+  } else if (kind === "hours") {
+    heading = "Horas trabajadas";
+    list = items.filter(x => x.category === "registered" && !x.driver && x.worked > 0);
+    cols = ["Empleado", "Cargo", "Entrada", "Salida", "Comida (min)", "Horas"];
+    rowFn = x => `<tr><td>${eName(x)}</td><td>${esc(x.emp.position || "")}</td><td>${esc(x.entry || "—")}</td><td>${esc(x.exit || "—")}</td><td class="num">${x.meal === "" ? "—" : fmtNum(x.meal)}</td><td class="num"><b>${fmtNum(x.worked)}</b></td></tr>`;
+    const total = list.reduce((s, x) => s + x.worked, 0);
+    note = `${list.length} empleado(s) con entrada y salida · Total: <b>${fmtNum(Math.round(total * 100) / 100)} h</b>.`;
+  }
+  title.textContent = heading;
+  info.innerHTML = `<div class="hint" style="margin-bottom:8px">${base} · ${note}</div>`;
+  head.innerHTML = cols.map(c => `<th>${esc(c)}</th>`).join("");
+  body.innerHTML = list.map(rowFn).join("") ||
+    `<tr><td colspan="${cols.length}" class="empty">No hay empleados en este grupo.</td></tr>`;
+  modal.classList.remove("hidden");
+}
+
+function closeAttSummary() {
+  const modal = $("#attSummaryModal");
+  if (modal) modal.classList.add("hidden");
 }
 
 async function loadAttendanceDay(opts) {
@@ -1981,7 +2077,7 @@ async function attSaveRowNow(tr) {
 
 function attCanAutoRefresh() {
   if (document.hidden) return false;
-  const modalIds = ["attendanceEditModal", "noveltyConfirmModal", "confirmActionModal", "complianceDetailModal", "noveltyKpiModal"];
+  const modalIds = ["attendanceEditModal", "noveltyConfirmModal", "confirmActionModal", "complianceDetailModal", "noveltyKpiModal", "attSummaryModal"];
   for (const id of modalIds) {
     const el = document.getElementById(id);
     if (el && !el.classList.contains("hidden")) return false;
@@ -2055,14 +2151,15 @@ function updateAttendanceEditTimed() {
   row.style.display = isTimedPermType($("#attEditType").value) ? "" : "none";
 }
 
-// El modal se comparte con Novedades y Permisos. Desde Asistencia solo se editan
-// fecha, entrada, salida y comida; el resto de campos se oculta y se conserva.
+// El modal se comparte con Novedades y Permisos. Desde Asistencia se editan
+// fecha, tipo de novedad, horas, comida, observación y soporte; solo cambia
+// la unidad de comida (minutos en la tabla diaria, horas en Novedades/Permisos).
 function setAttendanceEditMode(source, driver) {
   const simple = source === "attendance";
   const isDriver = !!driver;
   ["attEditTypeWrap", "attEditScheduledWrap", "attEditObservationWrap", "attEditSupportRow"].forEach(id => {
     const el = $("#" + id);
-    if (el) el.style.display = simple ? "none" : "";
+    if (el) el.style.display = "";
   });
   const scheduledWrap = $("#attEditScheduledWrap");
   if (scheduledWrap && isDriver) scheduledWrap.style.display = "none";
@@ -2080,12 +2177,7 @@ function setAttendanceEditMode(source, driver) {
   if (mealLabel) mealLabel.textContent = simple ? "Comida (min)" : "Comida (h)";
   const mealInput = $("#attEditMeal");
   if (mealInput) mealInput.step = simple ? "1" : "0.5";
-  if (simple) {
-    const timed = $("#attEditTimedRow");
-    if (timed) timed.style.display = "none";
-  } else {
-    updateAttendanceEditTimed();
-  }
+  updateAttendanceEditTimed();
 }
 
 // En conductores, una novedad de dia completo (permiso, sancion, vacaciones...)
@@ -2149,7 +2241,7 @@ function openAttendanceEdit(id, source) {
     ? `📎 ${String(a.attachment_path).split("/").pop()}`
     : "Sin soporte";
   const warn = $("#attEditWarning");
-  if (state.editingSource !== "attendance" && a.absence_type === "Remunerado" && !a.attachment_path) {
+  if (a.absence_type === "Remunerado" && !a.attachment_path) {
     warn.textContent = "Sin soporte, al cierre de quincena se convierte en Permiso no remunerado (se descuenta el día completo según el grupo del empleado).";
     warn.classList.remove("hidden");
   } else {
@@ -2170,7 +2262,8 @@ async function saveAttendanceEdit() {
   if (!a) return;
   const simple = state.editingSource === "attendance";
   const driver = !!state.editingDriver;
-  const type = simple ? (a.absence_type || "Ninguna") : $("#attEditType").value;
+  const type = $("#attEditType").value || "Ninguna";
+  const obs = $("#attEditObservation").value.trim();
   const btn = $("#attEditSave");
   btn.disabled = true;
   btn.textContent = "Guardando…";
@@ -2178,7 +2271,7 @@ async function saveAttendanceEdit() {
     let path = a.attachment_path || null;
     const workDate = $("#attEditDate").value || a.work_date;
     const fileInput = $("#attEditFile");
-    if (!simple && fileInput.files && fileInput.files.length) {
+    if (fileInput.files && fileInput.files.length) {
       path = await uploadIfAny(fileInput, workDate, workDate + "_" + a.employee_id);
     }
     const mealHours = simple
@@ -2193,25 +2286,23 @@ async function saveAttendanceEdit() {
         entry_time: null,
         exit_time: null,
         absence_type: type,
-        observation: simple ? (a.observation || "") : $("#attEditObservation").value.trim(),
+        observation: obs,
         attachment_path: path,
         start_only: $("#attEditStartOnly").checked
       };
     } else {
       body = {
         work_date: workDate,
-        scheduled_entry: simple ? (a.scheduled_entry || "07:00") : ($("#attEditScheduled").value || "07:00"),
+        scheduled_entry: $("#attEditScheduled").value || "07:00",
         entry_time: $("#attEditEntry").value || null,
         exit_time: $("#attEditExit").value || null,
         meal_hours: mealHours,
         absence_type: type,
-        observation: simple ? (a.observation || "") : $("#attEditObservation").value.trim(),
+        observation: obs,
         attachment_path: path
       };
-      if (!simple && isTimedPermType(type)) {
+      if (isTimedPermType(type)) {
         body.discount_hours = Number($("#attEditDiscountHours").value || 0);
-      } else if (simple && isTimedPermType(type) && a.discounted_hours != null) {
-        body.discount_hours = a.discounted_hours;
       }
     }
     await apiWithHolidayConfirm("/api/attendance/" + a.id, { method: "PUT", body });
@@ -2290,7 +2381,7 @@ function permNonWorkingReason(iso, emp) {
 
 function ensureCalendarMonth() {
   if (!state.calendarMonth) {
-    const base = ($("#permStart") && $("#permStart").value) || state.today || new Date().toISOString().slice(0, 10);
+    const base = ($("#permStart") && $("#permStart").value) || state.today || localIsoDate();
     state.calendarMonth = String(base).slice(0, 7);
   }
 }
@@ -2348,7 +2439,7 @@ function renderPermCalendar() {
   const dows = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
   let html = dows.map(d => `<div class="cal-dow">${d}</div>`).join("");
   for (let i = 0; i < startOffset; i++) html += `<div class="cal-empty"></div>`;
-  const today = state.today || new Date().toISOString().slice(0, 10);
+  const today = state.today || localIsoDate();
   for (let day = 1; day <= daysInMonth; day++) {
     const iso = `${y}-${String(m).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     const off = permRestDay(iso, emp);
@@ -3245,14 +3336,16 @@ function renderNovelties(data) {
       <td class="num">${permits}</td>
       <td class="num">${falls}</td>
       <td class="num">${late}</td>
+      <td class="num">${fmtNum(e.discounted_hours || 0)}</td>
       <td class="num">${resignations}</td>
       <td class="num"><b>${e.novelties}</b></td>
       <td class="num">${e.missing_document ? `<span class="badge inactive">${e.missing_document}</span>` : "0"}</td>
       <td><span class="badge ${badge}">${esc(e.validation)}</span></td>
+      <td><button class="btn small secondary" type="button" onclick="openNovEmployeeDetail(${e.employee_id})">Ver detalle</button></td>
     </tr>`;
   }).join("");
   $("#novEmployeeTable").innerHTML = empRows ||
-    `<tr><td colspan="12" class="empty">No hay empleados para este periodo.</td></tr>`;
+    `<tr><td colspan="14" class="empty">No hay empleados para este periodo.</td></tr>`;
 
   let details = data.details.slice();
   if ($("#novOnlyIssues").checked) {
@@ -3307,7 +3400,7 @@ function openNoveltyKpi(kind) {
     const emps = (data.by_employee || []).filter(e => Number(e.novelties) > 0);
     title.textContent = "Empleados con novedad";
     summary.innerHTML = `<div class="hint" style="margin-bottom:8px">${baseInfo} · ${emps.length} empleado(s) con al menos una novedad.</div>`;
-    head.innerHTML = "<th>Empleado</th><th>Cargo</th><th class=\"num\">Total nov.</th><th class=\"num\">Con anexo</th><th class=\"num\">Faltan anexo</th><th class=\"num\">Descuento $</th><th>Tipos</th>";
+    head.innerHTML = "<th>Empleado</th><th>Cargo</th><th class=\"num\">Total nov.</th><th class=\"num\">Con anexo</th><th class=\"num\">Faltan anexo</th><th class=\"num\">Horas desc.</th><th class=\"num\">Descuento $</th><th>Tipos</th>";
     rowsHtml = emps.map(e => {
       const types = Object.entries(e.counts || {}).map(([k, v]) => `${k}: ${v}`).join(", ");
       return `<tr>
@@ -3316,6 +3409,7 @@ function openNoveltyKpi(kind) {
         <td class="num"><b>${e.novelties}</b></td>
         <td class="num">${e.with_document || 0}</td>
         <td class="num">${e.missing_document || 0}</td>
+        <td class="num">${fmtNum(e.discounted_hours || 0)}</td>
         <td class="num">${fmtMoney(e.discount_money || 0)}</td>
         <td class="hint" style="white-space:normal;margin:0">${esc(types)}</td>
       </tr>`;
@@ -3358,6 +3452,50 @@ function openNoveltyKpi(kind) {
 
 function closeNoveltyKpi() {
   const modal = $("#noveltyKpiModal");
+  if (modal) modal.classList.add("hidden");
+}
+
+/* Detalle de todas las novedades de un empleado en el periodo (mes o quincena). */
+function openNovEmployeeDetail(employeeId) {
+  const data = state.novelties;
+  const modal = $("#novEmployeeModal");
+  if (!data || !modal) return;
+  const emp = (data.by_employee || []).find(e => Number(e.employee_id) === Number(employeeId));
+  if (!emp) return;
+  const periodLabel = data.period === "q1" ? "1.ª quincena" : data.period === "q2" ? "2.ª quincena" : "Mes completo";
+  const list = (data.details || []).filter(r => Number(r.employee_id) === Number(employeeId) && r.type && r.type !== "Ninguna");
+  $("#novEmployeeTitle").textContent = "Novedades de " + emp.full_name;
+  const totalHours = list.reduce((s, r) => s + Number(r.discounted_hours || 0), 0);
+  const totalDays = list.reduce((s, r) => s + Number(r.discounted_days || 0), 0);
+  const totalMoney = list.reduce((s, r) => s + Number(r.discount_money || 0), 0);
+  $("#novEmployeeSummary").innerHTML = `<div class="hint" style="margin-bottom:8px">
+    ${esc(data.month || "")} · ${periodLabel} · ${esc(data.start || "")} a ${esc(data.end || "")} ·
+    ${esc(emp.position || "")} · ${list.length} novedad(es) · Horas desc.: <b>${fmtNum(Math.round(totalHours * 100) / 100)}</b> ·
+    Días desc.: <b>${fmtNum(Math.round(totalDays * 100) / 100)}</b> · Descuento: <b>${fmtMoney(totalMoney)}</b>
+  </div>`;
+  $("#novEmployeeHead").innerHTML = "<th>Fecha</th><th>Tipo</th><th>Entrada</th><th>Salida</th><th class=\"num\">Horas desc.</th><th class=\"num\">Días desc.</th><th class=\"num\">Descuento $</th><th>Anexo</th><th>Estado</th><th>Observación</th>";
+  $("#novEmployeeBody").innerHTML = list.map(r => {
+    const anexo = r.has_document
+      ? `<a href="/api/file?path=${encodeURIComponent(r.attachment_path)}" target="_blank" rel="noopener">📎 ${esc(r.attachment_name || "Ver archivo")}</a>`
+      : (r.requires_document ? '<span class="badge inactive">Falta</span>' : '<span class="badge neutral">—</span>');
+    return `<tr>
+      <td>${esc(r.date)}</td>
+      <td><b>${esc(r.type)}</b></td>
+      <td>${esc(r.entry || r.scheduled_entry || "—")}</td>
+      <td>${esc(r.exit || "—")}</td>
+      <td class="num">${fmtNum(r.discounted_hours)}</td>
+      <td class="num">${fmtNum(r.discounted_days)}</td>
+      <td class="num">${fmtMoney(r.discount_money)}</td>
+      <td>${anexo}</td>
+      <td><span class="badge ${r.status_key}">${esc(r.status)}</span></td>
+      <td class="hint" style="white-space:normal;margin:0">${esc(r.observation || "—")}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="10" class="empty">Sin novedades para este empleado en el periodo.</td></tr>`;
+  modal.classList.remove("hidden");
+}
+
+function closeNovEmployee() {
+  const modal = $("#novEmployeeModal");
   if (modal) modal.classList.add("hidden");
 }
 
@@ -3703,6 +3841,8 @@ document.addEventListener("keydown", (e) => {
   if (isConfirmOpen()) { resolveConfirm(false); return; }
   if (state.employeeMenuId != null) { closeEmployeeMenu(); return; }
   if (!$("#attendanceEditModal").classList.contains("hidden")) closeAttendanceEdit();
+  if (!$("#attSummaryModal").classList.contains("hidden")) closeAttSummary();
+  if (!$("#novEmployeeModal").classList.contains("hidden")) closeNovEmployee();
   if (!$("#complianceDetailModal").classList.contains("hidden")) closeComplianceDetail();
   if (!$("#noveltyKpiModal").classList.contains("hidden")) closeNoveltyKpi();
   if (!$("#promotionModal").classList.contains("hidden")) closePromotion();
@@ -3754,6 +3894,9 @@ $("#attEditType").addEventListener("change", () => {
   updateAttendanceEditTimed();
   syncDriverStartFromType();
 });
+$("#attEditLateHours").addEventListener("input", () => {
+  $("#attEditDiscountHours").value = $("#attEditLateHours").value;
+});
 $("#attendanceEditModal").addEventListener("click", (e) => {
   if (e.target.id === "attendanceEditModal") closeAttendanceEdit();
 });
@@ -3770,6 +3913,14 @@ $("#complianceDetailClose").addEventListener("click", closeComplianceDetail);
 $("#noveltyKpiClose").addEventListener("click", closeNoveltyKpi);
 $("#noveltyKpiModal").addEventListener("click", (e) => {
   if (e.target.id === "noveltyKpiModal") closeNoveltyKpi();
+});
+$("#attSummaryClose").addEventListener("click", closeAttSummary);
+$("#attSummaryModal").addEventListener("click", (e) => {
+  if (e.target.id === "attSummaryModal") closeAttSummary();
+});
+$("#novEmployeeClose").addEventListener("click", closeNovEmployee);
+$("#novEmployeeModal").addEventListener("click", (e) => {
+  if (e.target.id === "novEmployeeModal") closeNovEmployee();
 });
 $("#complianceDetailModal").addEventListener("click", (e) => {
   if (e.target.id === "complianceDetailModal") closeComplianceDetail();

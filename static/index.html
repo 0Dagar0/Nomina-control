@@ -89,8 +89,8 @@
           <label>Mes</label>
           <input type="month" id="dashMonth">
         </div>
-        <div class="fit"><button class="btn secondary" id="btnDashRefresh">Actualizar</button></div>
-        <div class="fit"><button class="btn" data-goto="attendance">Registrar asistencia</button></div>
+        <div class="fit"><button class="btn secondary" id="btnDashRefresh" title="Recalcula las cifras del mes">Actualizar resumen</button></div>
+        <div class="fit"><button class="btn" data-goto="attendance" title="Abre la pestaña Asistencia y llegada">Ir a Asistencia y llegada</button></div>
         <div class="fit"><button class="btn gold" data-goto="reports">Ver nómina planta</button></div>
         <div class="fit"><button class="btn gold" data-goto="payroll">Ver nómina prueba</button></div>
       </div>
@@ -312,12 +312,13 @@
         <span class="badge inactive" id="attPendingBadge" style="margin-left:8px">Pendientes: —</span>
         <span class="hint" id="attSummaryHint" style="margin:0 0 0 8px;font-weight:400"></span>
       </h3>
+      <div class="hint" style="margin:0 0 6px">Estos contadores son del día seleccionado arriba. Haz clic en una tarjeta para ver los empleados de ese grupo; el acumulado del mes está en <b>Resumen mensual de cumplimiento</b>.</div>
       <div class="kpi" style="margin-top:0; margin-bottom:4px">
-        <div class="box orange"><div class="label">Pendientes por registrar</div><div class="value" id="attSumPending">—</div></div>
-        <div class="box green"><div class="label">Ya registrados</div><div class="value" id="attSumRegistered">—</div></div>
-        <div class="box brand"><div class="label">Con novedad</div><div class="value" id="attSumNovelty">—</div></div>
-        <div class="box"><div class="label">Descanso / festivo</div><div class="value" id="attSumRest">—</div></div>
-        <div class="box"><div class="label">Horas trabajadas</div><div class="value" id="attSumHours">—</div></div>
+        <div class="box orange kpi-click" role="button" tabindex="0" title="Ver empleados pendientes por registrar" onclick="openAttSummary('pending')"><div class="label">Pendientes por registrar</div><div class="value" id="attSumPending">—</div></div>
+        <div class="box green kpi-click" role="button" tabindex="0" title="Ver empleados ya registrados" onclick="openAttSummary('registered')"><div class="label">Ya registrados</div><div class="value" id="attSumRegistered">—</div></div>
+        <div class="box brand kpi-click" role="button" tabindex="0" title="Ver empleados con novedad" onclick="openAttSummary('novelty')"><div class="label">Con novedad</div><div class="value" id="attSumNovelty">—</div></div>
+        <div class="box kpi-click" role="button" tabindex="0" title="Ver empleados en descanso o festivo" onclick="openAttSummary('rest')"><div class="label">Descanso / festivo</div><div class="value" id="attSumRest">—</div></div>
+        <div class="box kpi-click" role="button" tabindex="0" title="Ver horas trabajadas por empleado" onclick="openAttSummary('hours')"><div class="label">Horas trabajadas</div><div class="value" id="attSumHours">—</div></div>
       </div>
       <div class="table-wrap" style="max-height:65vh">
         <table>
@@ -458,8 +459,9 @@
             <tr>
               <th>Empleado</th><th>Cargo</th><th class="num">Vac.</th><th class="num">Incap.</th>
               <th class="num">Susp. (días)</th><th class="num">Permisos</th><th class="num">Fallas</th>
-              <th class="num">Ret./Sal.</th><th class="num">Renunc.</th><th class="num">Total nov.</th>
-              <th class="num">Sin anexo</th><th>Validación</th>
+              <th class="num">Ret./Sal.</th><th class="num" title="Horas descontadas por retardos o salidas anticipadas">Horas desc.</th>
+              <th class="num">Renunc.</th><th class="num">Total nov.</th>
+              <th class="num">Sin anexo</th><th>Validación</th><th>Detalle</th>
             </tr>
           </thead>
           <tbody id="novEmployeeTable"></tbody>
@@ -601,7 +603,7 @@
         <div class="fit"><button class="btn secondary" id="btnLoadCoHolidays" type="button">Cargar festivos de Colombia (2026–2040)</button></div>
       </div>
       <div class="hint" style="margin-top:10px">
-        El botón <b>Cargar festivos de Colombia</b> registra los festivos de 2026 a 2040 (Ley 51 de 1983 y Ley Emiliani).
+        El botón <b>Cargar festivos de Colombia</b> registra los festivos de 2026 a 2040 (Ley 51 de 1983, Ley Emiliani y Ley 2578 de 2026).
         En los días festivos no se generan faltas automáticas ni se programan permisos o vacaciones.
         Si un festivo cae dentro de unas vacaciones ya programadas, la app avisa y, tras confirmar, quita
         esas filas de vacaciones (o faltas automáticas) de ese día para que se comporte como domingo.
@@ -708,7 +710,7 @@
             <button type="button" data-period="q2">2.ª quincena (16–fin de mes)</button>
           </div>
         </div>
-        <div class="fit"><button class="btn secondary" id="btnLoadSummary">Recargar</button></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadSummary" title="Vuelve a calcular el resumen de la quincena">Actualizar resumen</button></div>
       </div>
       <div class="hint">
         Personal de planta: <b>$85.000/día</b> con bono ($58.363,50 + $8.303,17 + bono $18.333,33) o
@@ -752,7 +754,7 @@
             <button type="button" data-period="q2">2.ª quincena (16–fin de mes)</button>
           </div>
         </div>
-        <div class="fit"><button class="btn secondary" id="btnLoadProbation">Recargar</button></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadProbation" title="Vuelve a calcular el resumen de la quincena">Actualizar resumen</button></div>
       </div>
       <div id="probationReports"></div>
     </div>
@@ -1094,6 +1096,38 @@
     </div>
     <div class="modal-actions">
       <button class="btn secondary" id="complianceDetailClose" type="button">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="attSummaryModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Detalle del resumen del personal" style="max-width:920px">
+    <h3 id="attSummaryTitle">Detalle del resumen</h3>
+    <div id="attSummaryInfo"></div>
+    <div class="table-wrap" style="max-height:60vh">
+      <table>
+        <thead><tr id="attSummaryHead"></tr></thead>
+        <tbody id="attSummaryBody"></tbody>
+      </table>
+    </div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="attSummaryClose" type="button">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="novEmployeeModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Detalle de novedades del empleado" style="max-width:980px">
+    <h3 id="novEmployeeTitle">Novedades del empleado</h3>
+    <div id="novEmployeeSummary"></div>
+    <div class="table-wrap" style="max-height:60vh">
+      <table>
+        <thead><tr id="novEmployeeHead"></tr></thead>
+        <tbody id="novEmployeeBody"></tbody>
+      </table>
+    </div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="novEmployeeClose" type="button">Cerrar</button>
     </div>
   </div>
 </div>
