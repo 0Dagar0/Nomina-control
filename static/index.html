@@ -1134,7 +1134,7 @@
 </div>
 
 <div class="modal-overlay hidden" id="payrollValuesModal">
-  <div class="modal" role="dialog" aria-modal="true" aria-label="Valores de nómina por año" style="max-width:1060px">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Valores de nómina por año" style="max-width:1240px">
     <h3>Valores de nómina por año</h3>
     <div class="hint" id="payrollValuesHint">—</div>
     <div class="table-wrap" style="max-height:36vh; margin-top:10px">
@@ -1142,7 +1142,9 @@
         <thead>
           <tr>
             <th>Año</th><th class="num">SMLMV/mes</th><th class="num">Auxilio/mes</th>
-            <th class="num">Bono/mes</th><th class="num">Festivo planta</th><th>Actualizado</th><th>Acciones</th>
+            <th class="num">Bono/mes</th><th class="num">Festivo planta</th>
+            <th class="num">Aux. prueba/día</th><th class="num">Cond. prueba/día</th>
+            <th>Actualizado</th><th>Acciones</th>
           </tr>
         </thead>
         <tbody id="payrollValuesBody"></tbody>
@@ -1154,8 +1156,13 @@
       <div><label>SMLMV mensual</label><input type="number" id="pvMinMonthly" min="1" step="1"></div>
       <div><label>Auxilio transporte/mes</label><input type="number" id="pvTransport" min="0" step="1"></div>
       <div><label>Bono no prestacional/mes</label><input type="number" id="pvBonus" min="0" step="1"></div>
-      <div><label>Festivo trabajado planta</label><input type="number" id="pvFestive" min="0" step="1"></div>
     </div>
+    <div class="row tight">
+      <div><label>Festivo trabajado planta</label><input type="number" id="pvFestive" min="0" step="1"></div>
+      <div><label>Auxiliar prueba ($/día)</label><input type="number" id="pvProbAux" min="1" step="1"></div>
+      <div><label>Conductor prueba ($/día)</label><input type="number" id="pvProbDriver" min="1" step="1"></div>
+    </div>
+    <div class="hint" style="margin-top:6px">Periodo de prueba: se paga por día laborado la tarifa del cargo, sin auxilio ni bono. Al aplicar el año se actualiza la tarifa diaria de los empleados activos en prueba.</div>
     <div class="hint" id="pvFormHint" style="margin-top:8px">—</div>
     <div class="modal-warning hidden" id="pvNotice"></div>
     <div class="modal-actions" style="justify-content:flex-start">

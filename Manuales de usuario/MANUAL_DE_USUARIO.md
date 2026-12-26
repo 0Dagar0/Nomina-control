@@ -1,7 +1,7 @@
 # MANUAL DE USUARIO
 ## Sistema de Control Horario y Nómina — Huevos El Granjero
 
-**Versión del manual:** 1.11  
+**Versión del manual:** 1.12  
 **Versión del sistema:** 0.18.0  
 **Fecha:** 26 de diciembre de 2026  
 **Dirigido a:** Personal nuevo, cuentas de Usuarios y Administrador
@@ -77,7 +77,7 @@ La barra superior contiene las pestañas de trabajo. Cada pestaña tiene una fun
 | Permisos | Registrar permisos por rango de fechas, editar novedades y subir soportes. |
 | Bonos y cumplimiento | Ranking de puntualidad, postulación del top 5 y bonos individuales. |
 | Descuentos | Registrar descuentos manuales por motivo (préstamos, rotura, compras, vales u otro). |
-| Nómina - Planta | Resumen quincenal, exportaciones, cierre y **Valores de nómina por año**. |
+| Nómina - Planta | Resumen quincenal, exportaciones, cierre y **Valores de nómina por año** (planta y periodo de prueba). |
 | Nómina - Periodo de prueba | Resumen, pago semanal, pagos y pase a planta. |
 | Domingos y festivos | Cargar, agregar o quitar festivos de Colombia y registrar domingos o festivos trabajados con pago adicional. |
 | Historial | Auditoría de cambios y eventos, con el usuario que los realizó. |
@@ -396,23 +396,26 @@ Vaya a Nómina - Planta, seleccione el mes y la quincena. La pestaña muestra un
 
 El botón **Actualizar resumen** vuelve a calcular la quincena seleccionada con los datos actuales. El **PDF resumen** de la nómina (también el de Periodo de prueba) se genera en hoja horizontal para aprovechar el ancho e incluye las columnas **EPS** y **Fondo de pensiones** por empleado; si un dato está vacío se muestra un guion (`-`) y los nombres largos se ajustan hasta en dos líneas.
 
-### 7.1 Valores de nómina por año (SMLMV, auxilio, bono y festivo)
+### 7.1 Valores de nómina por año (SMLMV, auxilio, bono, festivo y periodo de prueba)
 
-La app guarda los valores de nómina de cada año en una tabla y los usa automáticamente en los meses de ese año. El año **2026** viene cargado con SMMLV $1.750.905/mes, auxilio $249.095/mes, bono no prestacional $550.000/mes y festivo trabajado de planta $52.527. El botón **Valores de nómina** de la pestaña **Nómina - Planta** (solo visible para el rol **Administrador**) abre la configuración:
+La app guarda los valores de nómina de cada año en una tabla y los usa automáticamente en los meses de ese año. El año **2026** viene cargado con SMMLV $1.750.905/mes, auxilio $249.095/mes, bono no prestacional $550.000/mes, festivo trabajado de planta $52.527, auxiliar en periodo de prueba $70.000/día y conductor en periodo de prueba $80.000/día. El botón **Valores de nómina** de la pestaña **Nómina - Planta** (solo visible para el rol **Administrador**) abre la configuración:
 
-1. En la tabla se ven los años configurados. Al abrir se propone el año siguiente (por ejemplo 2027).
-2. En **Configurar año** elija el año y revise los cuatro valores. Si el año aún no existe, se precargan los valores efectivos heredados del último año configurado; si ya existe, se cargan los suyos.
-3. Escriba **SMLMV mensual**, **Auxilio transporte/mes**, **Bono no prestacional/mes** y **Festivo trabajado planta**, y pulse **Guardar valores**. La app calcula sola: sueldo diario (SMLMV ÷ 30), auxilio diario, bono diario ($/30), salud y pensión (4% + 4% sobre el SMLMV), total del día y neto.
-4. Pulse **Aplicar a empleados** en la fila del año para actualizar las fichas. Se abre una **vista previa** con cada empleado activo de planta y el cambio de sueldo diario, auxilio y bono (valor actual → nuevo). Al confirmar se actualizan solo los empleados **activos de planta**; el **periodo de prueba** conserva su tarifa diaria ($70.000 / $80.000) y quien tenga **bono 0** lo conserva (no se le asigna bono).
-5. La nómina, los descuentos y las novedades usan el año del mes que se está liquidando: enero de 2027 toma los valores de 2027; diciembre de 2026 sigue usando los de 2026 aunque 2027 ya esté configurado. Si un año no está configurado, se heredan los valores del último año anterior configurado.
-6. Los empleados nuevos toman por defecto el sueldo, auxilio y bono del año de su fecha de ingreso. El pase a planta toma los valores del año de la fecha efectiva del pase.
+1. En la tabla se ven los años configurados con sus seis valores. Al abrir se propone el año siguiente (por ejemplo 2027).
+2. En **Configurar año** elija el año y revise los valores. Si el año aún no existe, se precargan los valores efectivos heredados del último año configurado; si ya existe, se cargan los suyos.
+3. Escriba **SMLMV mensual**, **Auxilio transporte/mes**, **Bono no prestacional/mes**, **Festivo trabajado planta**, **Auxiliar prueba ($/día)** y **Conductor prueba ($/día)**, y pulse **Guardar valores**. La app calcula sola: sueldo diario (SMLMV ÷ 30), auxilio diario, bono diario ($/30), salud y pensión (4 % + 4 % sobre el SMLMV), total del día y neto. Las dos tarifas de prueba son el pago diario del cargo en periodo de prueba (sin auxilio ni bono).
+4. Pulse **Aplicar a empleados** en la fila del año para actualizar las fichas. Se abre una **vista previa** con cada empleado activo (planta y periodo de prueba) y el cambio de su tarifa o sueldo (valor actual → nuevo). Al confirmar:
+   - **Planta:** actualiza sueldo diario, auxilio y bono; quien tenga **bono 0** lo conserva.
+   - **Periodo de prueba:** actualiza la tarifa diaria del cargo (auxiliar o conductor); sigue sin auxilio ni bono.
+   - Los empleados inactivos no se tocan.
+5. La nómina, los descuentos, las novedades y los pagos de prueba usan el año del mes que se está liquidando: enero de 2027 toma los valores de 2027; diciembre de 2026 sigue usando los de 2026 aunque 2027 ya esté configurado. Si un año no está configurado, se heredan los valores del último año anterior configurado.
+6. Los empleados nuevos toman por defecto el sueldo, auxilio, bono o tarifa de prueba del año de su fecha de ingreso. El pase a planta toma los valores de planta del año de la fecha efectiva del pase.
 7. Si cambia los valores de un año que ya se usó, los resúmenes de ese año se recalculan con los nuevos valores; revise antes de cerrar nómina. La calculadora de Empleados y las ayudas de montos muestran los valores del año actual (las tablas de este manual resumen 2026 como referencia).
 
 Solo el **Administrador** puede guardar valores o aplicarlos a empleados; el rol **Usuarios** no ve el botón.
 
 ## 8. Nómina de periodo de prueba
 
-Vaya a Nómina - Periodo de prueba para ver el resumen quincenal, los empleados activos en prueba y los pagos semanales.
+Vaya a Nómina - Periodo de prueba para ver el resumen quincenal, los empleados activos en prueba y los pagos semanales. Las tarifas diarias del cargo (auxiliar y conductor) se configuran por año en **Nómina - Planta → Valores de nómina** (sección 7.1); los pagos semanales y el pase a planta usan la tarifa del año correspondiente.
 
 ### 8.1 Generar pago de 7 días
 
@@ -596,6 +599,7 @@ Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobant
 | 1.9 | 2026-12-26 | Festivos de Colombia ampliados de 2026 a 2040 (18 fechas por año, 268 fechas únicas; se unen las celebraciones que coinciden el mismo lunes). |
 | 1.10 | 2026-12-26 | Ley 2578 de 2026: Nuestra Señora del Rosario de Chiquinquirá (9 de julio trasladable; 19 fechas por año y 283 únicas). Tarjetas del resumen del día clicables con detalle por empleado; edición completa desde Asistencia (convertir falta automática en Retardo con horas); Novedades con Horas desc. y Ver detalle por empleado; botones de Inicio y Nómina con etiquetas claras; archivos sin caché. |
 | 1.11 | 2026-12-26 | Valores de nómina por año (SMLMV, auxilio, bono y festivo de planta): configuración en Nómina - Planta, cálculo automático de derivados, vista previa y aplicación a empleados activos de planta; la nómina usa los valores del año del periodo. |
+| 1.12 | 2026-12-26 | Tarifas diarias de periodo de prueba (auxiliar y conductor) configurables por año en Valores de nómina; la vista previa y Aplicar a empleados incluyen a los activos de prueba; cálculos, pagos semanales y alta de empleados usan la tarifa del año. |
 
 Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.
 

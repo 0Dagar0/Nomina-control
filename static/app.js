@@ -23,8 +23,8 @@ const ABSENCE_ORDER = [
 const DISCOUNT_REASONS = ["Préstamos", "Rotura", "Compra de huevo", "Vales", "Otro"];
 
 const PROBATION_ROLES = {
-  "Auxiliar de bodega en periodo de prueba": { pay: 70000, normal: "Auxiliar de Bodega", askHours: true },
-  "Conductor en periodo de prueba": { pay: 80000, normal: "Conductor", askHours: false }
+  "Auxiliar de bodega en periodo de prueba": { pay: 70000, fallback: 70000, key: "probation_aux_daily", normal: "Auxiliar de Bodega", askHours: true },
+  "Conductor en periodo de prueba": { pay: 80000, fallback: 80000, key: "probation_driver_daily", normal: "Conductor", askHours: false }
 };
 const BASE_POSITIONS = ["Auxiliar de Bodega", "Conductor", "Asistente Administrativo", ...Object.keys(PROBATION_ROLES)];
 // Valores base de respaldo (2026). Los valores reales se cargan del servidor
@@ -36,7 +36,8 @@ const PAYROLL_FALLBACK = {
   bonus_monthly: 550000, bonus_daily: 18333.33,
   festive_bonus_plant: 52527, plant_daily_total: 85000,
   health_monthly: 70036.2, pension_monthly: 70036.2,
-  health_daily: 2334.54, pension_daily: 2334.54
+  health_daily: 2334.54, pension_daily: 2334.54,
+  probation_aux_daily: 70000, probation_driver_daily: 80000
 };
 const CALENDAR_PERM_TYPE = "Permiso no remunerado";
 const DRIVER_LEAVE_TYPES = [
@@ -77,12 +78,28 @@ function payrollValuesFor(workDate) {
   return Object.assign({}, PAYROLL_FALLBACK, chosen || info.current || {});
 }
 
+function probationRateFor(role, workDate) {
+  if (!role) return 0;
+  const cfg = PROBATION_ROLES[role];
+  const pv = payrollValuesFor(workDate);
+  return Number(pv[cfg.key] || cfg.fallback || cfg.pay || 0);
+}
+
+function probationEmployeeDaily(emp, workDate) {
+  if (!emp) return 0;
+  const promoDaily = Number(emp.promotion_from_daily || 0);
+  if (promoDaily > 0 && emp.promotion_date) return promoDaily;
+  const role = probationRoleFor(emp.position);
+  if (role) return probationRateFor(role, workDate);
+  return Number(emp.daily_salary || 0);
+}
+
 function employeeDailyPackage(emp, workDate) {
   /* Valor que se descuenta por un dia de permiso no remunerado o sancion. */
   const pv = payrollValuesFor(workDate);
   if (!emp) return pv.plant_daily_total;
   if (employeeGroupOnDate(emp, workDate) === "prueba") {
-    return Number(emp.promotion_from_daily || emp.daily_salary || 0);
+    return probationEmployeeDaily(emp, workDate);
   }
   // Si la ficha tiene bono 0, conserva la excepcion; si no, usa el bono del ano.
   const noBonus = emp.bonus_monthly != null && Number(emp.bonus_monthly) === 0;
@@ -95,8 +112,7 @@ function employeeHourlyDaily(emp, workDate) {
   const pv = payrollValuesFor(workDate);
   if (!emp) return pv.min_daily_salary;
   if (employeeGroupOnDate(emp, workDate) === "prueba") {
-    if (Number(emp.promotion_from_daily || 0) > 0) return Number(emp.promotion_from_daily);
-    return Number(emp.daily_salary || 0);
+    return probationEmployeeDaily(emp, workDate);
   }
   return pv.min_daily_salary;
 }
@@ -905,7 +921,7 @@ function updatePayrollLabels() {
   if (empHint) empHint.textContent = `El bono de ${fmtMoney(pv.bonus_monthly)}/mes se asigna según la ficha de cada empleado; si no aplica, deja 0 en el bono (valores de ${pv.source_year}).`;
   const calcHint = $("#salaryCalcHint");
   if (calcHint) {
-    calcHint.innerHTML = `Planta = mínimo legal (${fmtMoney2(pv.min_monthly_salary)}/mes) + auxilio de transporte (${fmtMoney2(pv.transport_monthly)}/mes) + bono no prestacional (${fmtMoney2(pv.bonus_monthly)}/mes). Salud y pensión (4% + 4%) se calculan solo sobre el mínimo (${fmtMoney2(pv.health_monthly + pv.pension_monthly)}/mes). Periodo de prueba = tarifa diaria del cargo, sin auxilio, sin bono y sin aportes. Valores del año ${pv.source_year}.`;
+    calcHint.innerHTML = `Planta = mínimo legal (${fmtMoney2(pv.min_monthly_salary)}/mes) + auxilio de transporte (${fmtMoney2(pv.transport_monthly)}/mes) + bono no prestacional (${fmtMoney2(pv.bonus_monthly)}/mes). Salud y pensión (4% + 4%) se calculan solo sobre el mínimo (${fmtMoney2(pv.health_monthly + pv.pension_monthly)}/mes). Periodo de prueba = tarifa diaria del cargo (auxiliar ${fmtMoney2(pv.probation_aux_daily)}, conductor ${fmtMoney2(pv.probation_driver_daily)}), sin auxilio, sin bono y sin aportes. Valores del año ${pv.source_year}.`;
   }
   const plantHint = $("#plantPayHint");
   if (plantHint) {
@@ -939,7 +955,7 @@ function renderPayrollValuesTable() {
   const curSource = (info.current || {}).source_year || cur;
   const hint = $("#payrollValuesHint");
   if (hint) {
-    hint.innerHTML = `Los valores se usan automáticamente en la nómina y descuentos de los meses del año configurado. Si un año no está configurado, se usan los del último año anterior configurado. Hoy es ${cur} y se usan los valores de ${curSource}. Cambiar valores de un año ya usado recalcula los resúmenes de ese año. Para 2027: configura el año, guarda y luego pulsa <b>Aplicar a empleados</b>.`;
+    hint.innerHTML = `Los valores se usan automáticamente en la nómina y descuentos de los meses del año configurado. Si un año no está configurado, se usan los del último año anterior configurado. Hoy es ${cur} y se usan los valores de ${curSource}. Cambiar valores de un año ya usado recalcula los resúmenes de ese año. Para 2027: configura el año, guarda y luego pulsa <b>Aplicar a empleados</b> (actualiza planta y periodo de prueba).`;
   }
   const can = state.currentUser && state.currentUser.role === "superadmin";
   tbody.innerHTML = rows.map(r => `<tr>
@@ -948,9 +964,11 @@ function renderPayrollValuesTable() {
     <td class="num">${fmtMoney2(r.transport_monthly)}</td>
     <td class="num">${fmtMoney2(r.bonus_monthly)}</td>
     <td class="num">${fmtMoney2(r.festive_bonus_plant)}</td>
+    <td class="num">${fmtMoney2(r.probation_aux_daily)}</td>
+    <td class="num">${fmtMoney2(r.probation_driver_daily)}</td>
     <td>${r.updated_at ? esc(String(r.updated_at).slice(0, 16)) : "—"}${r.updated_by_name ? `<div class="hint" style="margin:0">${esc(r.updated_by_name)}</div>` : ""}</td>
     <td><button class="btn small secondary" type="button" onclick="editPayrollYear(${r.year})">Editar</button>${can ? ` <button class="btn small success" type="button" onclick="openPayrollApply(${r.year})">Aplicar a empleados</button>` : ""}</td>
-  </tr>`).join("") || `<tr><td colspan="7" class="empty">Sin valores configurados.</td></tr>`;
+  </tr>`).join("") || `<tr><td colspan="9" class="empty">Sin valores configurados.</td></tr>`;
 }
 
 function fillPayrollYearForm(year) {
@@ -961,6 +979,8 @@ function fillPayrollYearForm(year) {
   $("#pvTransport").value = row ? row.transport_monthly : eff.transport_monthly;
   $("#pvBonus").value = row ? row.bonus_monthly : eff.bonus_monthly;
   $("#pvFestive").value = row ? row.festive_bonus_plant : eff.festive_bonus_plant;
+  $("#pvProbAux").value = row ? row.probation_aux_daily : eff.probation_aux_daily;
+  $("#pvProbDriver").value = row ? row.probation_driver_daily : eff.probation_driver_daily;
   const hint = $("#pvFormHint");
   if (hint) {
     hint.innerHTML = row
@@ -1016,10 +1036,16 @@ async function savePayrollValuesFromForm() {
     min_monthly_salary: Number($("#pvMinMonthly").value || 0),
     transport_monthly: Number($("#pvTransport").value || 0),
     bonus_monthly: Number($("#pvBonus").value || 0),
-    festive_bonus_plant: Number($("#pvFestive").value || 0)
+    festive_bonus_plant: Number($("#pvFestive").value || 0),
+    probation_aux_daily: Number($("#pvProbAux").value || 0),
+    probation_driver_daily: Number($("#pvProbDriver").value || 0)
   };
   if (!(payload.min_monthly_salary > 0)) {
     setPvNotice("El SMLMV mensual debe ser mayor que cero.", true);
+    return;
+  }
+  if (!(payload.probation_aux_daily > 0) || !(payload.probation_driver_daily > 0)) {
+    setPvNotice("Las tarifas diarias de periodo de prueba deben ser mayores que cero.", true);
     return;
   }
   if ([payload.transport_monthly, payload.bonus_monthly, payload.festive_bonus_plant].some(v => !(v >= 0))) {
@@ -1063,29 +1089,34 @@ async function openPayrollApply(year) {
     state.payrollApplyYear = year;
     const pv = res.values;
     const pending = Number(res.pending || 0);
+    const plantCount = (res.employees || []).filter(c => c.group !== "prueba").length;
+    const probCount = (res.employees || []).filter(c => c.group === "prueba").length;
     $("#payrollApplyTitle").textContent = `Aplicar valores ${year} a empleados activos`;
     $("#payrollApplySummary").innerHTML = `<div class="hint" style="margin-bottom:8px">
-      Se actualizarán <b>${pending}</b> de ${res.count} empleados activos de planta con: sueldo diario <b>${fmtMoney2(pv.min_daily_salary)}</b>,
-      auxilio <b>${fmtMoney2(pv.transport_monthly)}</b> y bono <b>${fmtMoney2(pv.bonus_monthly)}</b>.
-      Los empleados con bono 0 lo conservan; el personal en periodo de prueba no cambia.
-      Los meses de años anteriores siguen usando los valores y bonos de su propio año.
+      Se actualizarán <b>${pending}</b> de ${res.count} empleados activos (${plantCount} de planta y ${probCount} de periodo de prueba).
+      Planta: sueldo diario <b>${fmtMoney2(pv.min_daily_salary)}</b>, auxilio <b>${fmtMoney2(pv.transport_monthly)}</b> y bono <b>${fmtMoney2(pv.bonus_monthly)}</b> (los de bono 0 lo conservan).
+      Periodo de prueba: auxiliar <b>${fmtMoney2(pv.probation_aux_daily)}/día</b> y conductor <b>${fmtMoney2(pv.probation_driver_daily)}/día</b> (sin auxilio ni bono).
+      Los meses de años anteriores siguen usando los valores y tarifas de su propio año.
     </div>`;
     const cell = (oldv, newv) => oldv == null
       ? "— → <b>" + fmtMoney2(newv) + "</b>"
       : (Math.abs(Number(oldv) - Number(newv)) < 0.005 ? fmtMoney2(oldv) : fmtMoney2(oldv) + " → <b>" + fmtMoney2(newv) + "</b>");
     $("#payrollApplyBody").innerHTML = (res.employees || []).map(c => {
-      const bonusCell = (Number(c.new_bonus_monthly) === 0 && c.old_bonus_monthly != null && Number(c.old_bonus_monthly) === 0)
-        ? fmtMoney2(0) + ' <span class="hint">(conserva)</span>'
-        : cell(c.old_bonus_monthly, c.new_bonus_monthly);
+      const isProb = c.group === "prueba";
+      const bonusCell = isProb
+        ? '<span class="hint">No aplica</span>'
+        : ((Number(c.new_bonus_monthly) === 0 && c.old_bonus_monthly != null && Number(c.old_bonus_monthly) === 0)
+          ? fmtMoney2(0) + ' <span class="hint">(conserva)</span>'
+          : cell(c.old_bonus_monthly, c.new_bonus_monthly));
       return `<tr>
         <td><b>${esc(c.full_name)}</b><div class="hint" style="margin:0">${esc(c.code)}</div></td>
-        <td>${esc(c.position)}</td>
+        <td>${esc(c.position)}${isProb ? ' <span class="badge gold">Prueba</span>' : ''}</td>
         <td class="num">${fmtNum(c.workday_hours)} h</td>
         <td>${cell(c.old_daily_salary, c.new_daily_salary)}</td>
-        <td>${cell(c.old_transport_allowance, c.new_transport_allowance)}</td>
+        <td>${isProb ? '<span class="hint">—</span>' : cell(c.old_transport_allowance, c.new_transport_allowance)}</td>
         <td>${bonusCell}</td>
       </tr>`;
-    }).join("") || `<tr><td colspan="6" class="empty">No hay empleados activos de planta.</td></tr>`;
+    }).join("") || `<tr><td colspan="6" class="empty">No hay empleados activos.</td></tr>`;
     const btn = $("#payrollApplyConfirm");
     btn.disabled = pending === 0;
     btn.textContent = pending ? `Aplicar a ${pending} empleado(s)` : "Sin cambios por aplicar";
@@ -1200,21 +1231,30 @@ function applyRoleSalary() {
   hoursEl.disabled = !!role;
   if (role) hoursEl.value = "12";
   const hours = Number(hoursEl.value || 12);
-  const info = salaryRowFor(position, hours);
-  if (!info) {
-    hint.classList.add("hidden");
-    hint.textContent = "";
-    return;
+  const hireDate = ($("#empHire") && $("#empHire").value) || state.today;
+  const pv = payrollValuesFor(hireDate);
+  let daily, transportMonthly, hoursText, hourly;
+  if (role) {
+    daily = probationRateFor(role, hireDate);
+    transportMonthly = 0;
+    hoursText = "12 h";
+    hourly = daily / 12;
+  } else {
+    daily = Number(pv.min_daily_salary || 0);
+    transportMonthly = Number(pv.transport_monthly || 0);
+    hoursText = hours + " h";
+    hourly = hours ? daily / hours : 0;
   }
-  const transport = Number(info.transport_monthly || 0) > 0
-    ? ` + auxilio ${fmtMoney2(info.transport_monthly)}/mes`
+  const transport = transportMonthly > 0
+    ? ` + auxilio ${fmtMoney2(transportMonthly)}/mes`
     : " (sin auxilio de transporte)";
-  hint.textContent = `Sueldo sugerido para este cargo: ${fmtMoney2(info.daily)}/día${transport} (puedes cambiarlo arriba). ` +
-    `Jornada ${info.hours} (valor hora ${fmtMoney2(info.hourly)}).` +
+  const yearText = pv.source_year || pv.year || "";
+  hint.textContent = `Sueldo sugerido para este cargo (${yearText}): ${fmtMoney2(daily)}/día${transport} (puedes cambiarlo arriba). ` +
+    `Jornada ${hoursText} (valor hora ${fmtMoney2(hourly)}).` +
     (role ? ` Periodo de prueba: el pase a ${PROBATION_ROLES[role].normal} se hace manualmente en la nómina de prueba.` : "");
   if (!$("#empId").value) {
-    $("#empDaily").value = info.daily;
-    $("#empTransport").value = info.transport_monthly || 0;
+    $("#empDaily").value = daily;
+    $("#empTransport").value = transportMonthly;
   }
   hint.classList.remove("hidden");
 }
@@ -4071,6 +4111,7 @@ window.addEventListener("resize", closeEmployeeMenu);
 $("#empPosition").addEventListener("change", applyRoleSalary);
 $("#empPosition").addEventListener("input", applyRoleSalary);
 $("#empHours").addEventListener("change", applyRoleSalary);
+$("#empHire").addEventListener("change", applyRoleSalary);
 
 $("#btnLoadAttendance").addEventListener("click", () => loadAttendanceDay());
 $("#btnRestDayAll").addEventListener("click", restDayAll);
