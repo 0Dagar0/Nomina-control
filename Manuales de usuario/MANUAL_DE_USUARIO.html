@@ -31,9 +31,9 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <h2>Sistema de Control Horario y Nómina</h2>
 <div class="brand">Huevos El Granjero</div>
 <table class="meta">
-<tr><td>Versión del manual</td><td>1.7</td></tr>
+<tr><td>Versión del manual</td><td>1.8</td></tr>
 <tr><td>Versión del sistema</td><td>0.18.0</td></tr>
-<tr><td>Fecha</td><td>19 de diciembre de 2026</td></tr>
+<tr><td>Fecha</td><td>26 de diciembre de 2026</td></tr>
 <tr><td>Dirigido a</td><td>Personal nuevo, cuentas de Usuarios y Administrador</td></tr>
 </table>
 <p class="small"><em>Documento de uso interno. Léalo completo antes de operar el sistema.</em></p>
@@ -89,7 +89,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><th>Pestaña</th><th>Uso principal</th></tr>
 <tr><td>Inicio</td><td>Resumen general, indicadores y accesos rápidos.</td></tr>
 <tr><td>Empleados</td><td>Crear, editar, activar o desactivar empleados y gestionar sus accesos.</td></tr>
-<tr><td>Asistencia y llegada</td><td>Registrar entrada, salida, comida, novedad y puntualidad del día.</td></tr>
+<tr><td>Asistencia y llegada</td><td>Registrar entrada, salida, comida, novedad y puntualidad del día; resumen del personal, autoguardado y resumen mensual de cumplimiento con detalle diario.</td></tr>
 <tr><td>Marcación QR y alertas</td><td>Configurar sedes, radio permitido, ver marcas del día y alertas de ubicación.</td></tr>
 <tr><td>Novedades</td><td>Revisar novedades, soportes y descuentos por quincena o mes.</td></tr>
 <tr><td>Permisos</td><td>Registrar permisos por rango de fechas, editar novedades y subir soportes.</td></tr>
@@ -97,7 +97,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Descuentos</td><td>Registrar descuentos manuales por motivo (préstamos, rotura, compras, vales u otro).</td></tr>
 <tr><td>Nómina - Planta</td><td>Resumen quincenal, exportaciones y cierre.</td></tr>
 <tr><td>Nómina - Periodo de prueba</td><td>Resumen, pago semanal, pagos y pase a planta.</td></tr>
-<tr><td>Domingos y festivos</td><td>Registrar domingos o festivos trabajados con pago adicional.</td></tr>
+<tr><td>Domingos y festivos</td><td>Cargar, agregar o quitar festivos de Colombia y registrar domingos o festivos trabajados con pago adicional.</td></tr>
 <tr><td>Historial</td><td>Auditoría de cambios y eventos, con el usuario que los realizó.</td></tr>
 </table>
 <p>En la cabecera están los botones <b>Cambiar contraseña</b> y <b>Cerrar sesión</b>. El nombre y el rol visible aparecen junto al reloj.</p>
@@ -152,14 +152,18 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <h1 class="pagebreak">5. Asistencia, permisos y novedades</h1>
 <h2>5.1 Registrar asistencia y llegada</h2>
 <ul>
-<li>Seleccione la fecha en Asistencia y llegada.</li>
-<li>Registre entrada, salida, horas de comida y la entrada programada (07:00 por omisión).</li>
+<li>Seleccione la fecha en Asistencia y llegada. Puede consultar días anteriores cambiando la fecha.</li>
+<li>La tabla tiene arriba los <b>pendientes por registrar</b> (en orden alfabético) y abajo los <b>ya registrados</b> (ordenados por la hora de registro). La cabecera muestra el contador <b>Pendientes</b> y el <b>Resumen del personal del día</b>: pendientes, ya registrados, con novedad, descanso/festivo y horas trabajadas.</li>
+<li>Registre entrada, salida, comida (minutos de comida individual del empleado; puede ajustarla para ese día) y la entrada programada (07:00 por omisión).</li>
 <li>Elija el tipo de novedad: Ninguna, Remunerado, Permiso no remunerado, Falta injustificada, Vacaciones, Incapacidad, Retardo, Salida anticipada, Descanso/Festivo o Suspensión.</li>
-<li>Adjunte el soporte cuando la novedad lo requiera.</li>
-<li>Guarde. La misma tabla registra la llegada del día y calcula minutos tarde y resultado: ✅ Cumple, ⚠️ Medio o ❌ No cumple.</li>
-<li>Cada fila con registro guardado muestra los botones Editar y Eliminar.</li>
+<li>Adjunte el soporte cuando la novedad lo requiera (se hace con <b>Editar</b> o desde los modales de Novedades y Permisos).</li>
+<li><b>Autoguardado:</b> al cambiar de campo o salir de un campo con datos, la fila se guarda sola. En la fila aparece <b>Guardando…</b>, luego <b>Guardado</b> o, si falla la conexión, <b>Error, reintentando</b> (reintenta automáticamente). Solo se guardan las filas que tienen datos. No hay botones de guardado masivo; los modales conservan <b>Guardar cambios</b>.</li>
+<li>La tabla se refresca sola cada 30 segundos (sin pisar un campo que estés editando ni filas con cambios pendientes). Si sales de la página con filas sin guardar, el navegador pide confirmación.</li>
+<li>La misma tabla calcula minutos tarde y resultado: ✅ Cumple, ⚠️ Medio o ❌ No cumple. Cada fila con registro guardado muestra los botones <b>Editar</b> y <b>Eliminar</b>.</li>
+<li><b>Conductores:</b> tienen la casilla <b>Inició jornada</b>, que guarda la hora de inicio (la hora se muestra en la fila como <b>Inicio: HH:MM</b>) y cuenta para el cumplimiento mensual. El almuerzo y la salida final que registran en el portal o la estación son solo informativos: no descuentan ni calculan horas. Una novedad de día completo (permiso, sanción, vacaciones, incapacidad, etc.) reemplaza el inicio de jornada.</li>
 </ul>
-<p>La tolerancia de llegada se define en la parte superior (10 minutos por omisión). Si un permiso autoriza otra hora, registre la entrada programada en Permisos; la fila mostrará la hora autorizada.</p>
+<p>La tolerancia de llegada se define en la parte superior (<b>15 minutos por omisión</b>). Si un permiso autoriza otra hora, registre la entrada programada en Permisos; la fila mostrará la hora autorizada.</p>
+<p>Si la fecha es un <b>festivo no laborado</b> se muestra un aviso; cualquier acción sobre ese día pide confirmación antes de continuar.</p>
 <h2>5.2 Permisos por rango</h2>
 <p>Use Permisos para registrar varios días con un mismo soporte. Puede indicar la entrada programada y una observación. El permiso descuenta los días solicitados según el tipo de novedad.</p>
 <p>Para guardar, pulse Registrar novedad. Antes de registrar aparece un cuadro de confirmación con el empleado, el tipo de novedad, las fechas, los días, las horas (si aplica), el soporte y la observación. Revise los datos y pulse Sí, registrar; si algo está mal, pulse Cancelar.</p>
@@ -170,6 +174,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Horas a descontar</td><td>Horas que se restan del neto. Si se deja en 0, el retardo queda registrado sin descuento.</td></tr>
 <tr><td>Entrada programada</td><td>Hora autorizada de llegada; se usa en el control de llegada.</td></tr>
 </table>
+<p>Los permisos solo se programan en días laborales: el calendario marca como omitidos los domingos, los días no laborales según la jornada del empleado y los <b>festivos</b> registrados. Si eliges un festivo o un rango que lo incluye, la app avisa y solo continúa si confirmas. Si un festivo cae dentro de vacaciones o permisos ya programados, aparece un aviso de conflicto y, tras confirmar, se quitan las filas de ese día (vacaciones o faltas automáticas) para que se comporte como domingo. Las faltas automáticas nunca se generan en festivo.</p>
 <h2>5.3 Revisar Novedades</h2>
 <p>En Novedades seleccione el mes y la quincena (1–15 o 16–fin de mes). Pulse Actualizar después de cualquier cambio. La pestaña muestra:</p>
 <ul>
@@ -180,6 +185,8 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <li>Filtro para incluir filas sin novedad.</li>
 <li>Renuncias y bajas: aparecen como Renuncia o Baja en la fecha de retiro registrada en Empleados, con estado Registrado y sin descuento.</li>
 </ul>
+<p>Las <b>tarjetas KPI</b> de Novedades son clicables: <b>Novedades registradas</b>, <b>Con anexo</b>, <b>Faltan anexo</b>, <b>Empleados con novedad</b> y <b>Descuento total</b> abren un modal con el detalle que suma ese total (por ejemplo, los empleados con al menos una novedad o los descuentos que suman el total). Las filas «Sin novedad», aunque se incluyan en la tabla con el filtro correspondiente, no se suman en esas tarjetas.</p>
+<p>La columna <b>Editado por</b> (en «Detalle de novedades» y en «Novedades registradas» de Permisos) muestra el usuario y la fecha/hora de la última edición manual del registro. Las marcas automáticas (como el inicio de jornada de un conductor o las faltas automáticas) no cuentan como edición manual; cuando el dato existe en el historial, se recupera de allí.</p>
 <p>Renuncias y bajas: se registran en Empleados con el botón <b>⋮</b> de la columna <b>Acciones</b> (opción <b>Dar de baja</b>); el modal pide el motivo y la fecha de baja (editable, sin fechas futuras). La fecha y el motivo quedan guardados y la novedad aparece automáticamente en la quincena de la fecha de baja como Renuncia o Baja, con estado Registrado y sin descuento. No es necesario registrarla otra vez en Permisos.</p>
 <p>Si un valor no coincide, primero pulse Actualizar y luego Ctrl+F5. Las novedades se recalculan con las reglas vigentes.</p>
 <h2>5.4 Editar o eliminar registros</h2>
@@ -190,6 +197,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <li>Si cambia la fecha, el sistema mueve también el registro de llegada de ese día.</li>
 <li>Eliminar pide confirmación y borra la asistencia y su llegada; no se puede deshacer.</li>
 <li>En Permisos, la tabla Novedades registradas permite filtrar por rango de fechas y empleado antes de editar.</li>
+<li>En un <b>conductor</b>, el modal se titula «Inicio de jornada del conductor»: permite marcar <b>Inició jornada</b> y guarda la hora de inicio. Una novedad de día completo reemplaza el inicio; la falta automática sí se puede reemplazar marcando el inicio.</li>
 </ul>
 <h2>5.5 Accesos de empleados</h2>
 <p>En <b>Empleados</b>, la columna <b>Acceso</b> muestra el estado de cada empleado (Sin acceso, Pendiente, Activo, Bloqueado o Inactivo). La opción <b>Acceso</b> del menú <b>⋮</b> (columna <b>Acciones</b>) abre el modal de gestión:</p>
@@ -204,13 +212,33 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <h2>5.6 Portal móvil del empleado y estación QR</h2>
 <ul>
 <li><b>Portal del empleado:</b> <code>https://nomina-granjero.duckdns.org/empleado</code>. Ingresa con su cédula como usuario y su PIN. En el primer ingreso con PIN <code>0000</code> debe crear un PIN personal de 4 dígitos (no <code>0000</code>, no repetido, distinto a la cédula y al año de ingreso).</li>
-<li><b>Marcas disponibles:</b> Entrada, Salida a almuerzo, Regreso de almuerzo y Salida final (puede omitir el almuerzo).</li>
+<li><b>Marcas disponibles:</b> Entrada, Salida a almuerzo, Regreso de almuerzo y Salida final (puede omitir el almuerzo). En los <b>conductores</b>, Entrada se muestra como <b>Inicio de jornada</b> y cuenta para el cumplimiento mensual; el almuerzo y la salida final quedan como registro informativo (no afectan horas ni descuentos).</li>
 <li><b>Estación QR:</b> <code>https://nomina-granjero.duckdns.org/estacion</code>. Debe abrirse en un PC o tableta de la entrada y tener una sesión de administración iniciada en ese navegador. Muestra un QR que cambia cada 15 segundos y un código manual de 6 dígitos por si la cámara del celular no puede escanear.</li>
 <li><b>Escaneo con cámara:</b> requiere HTTPS y un navegador con lector de códigos (Chrome o Edge en Android). Si no está disponible, use el código manual o el respaldo de la estación.</li>
 <li><b>Respaldo en la estación:</b> si el celular no puede escanear, el empleado escribe su cédula y PIN en la estación; la marca queda como «Sin ubicación».</li>
 <li><b>Ubicación (GPS):</b> al marcar desde el celular, el sistema valida la distancia contra la sede activa más cercana. Si está fuera del radio se guarda con alerta «Fuera del perímetro (N m)»; si no hay GPS, «Sin ubicación».</li>
 </ul>
-<h2>5.7 Marcación QR y alertas</h2>
+<h2>5.7 Domingos y festivos (festivos de Colombia)</h2>
+<p>La pestaña <b>Domingos y festivos</b> gestiona el calendario de festivos no laborados de Colombia:</p>
+<ul>
+<li><b>Cargar festivos de Colombia (2026–2027):</b> carga las 18 fechas de cada año (Ley 51 de 1983 y Ley Emiliani).</li>
+<li><b>Agregar festivo:</b> registra una fecha y un nombre manualmente.</li>
+<li><b>Quitar:</b> elimina el festivo de la lista.</li>
+<li>En los festivos no se generan faltas automáticas ni se programan permisos o vacaciones; el calendario de permisos los marca como omitidos y el resumen de nómina los cuenta como descanso.</li>
+<li>Cualquier acción sobre un festivo no laborado pide confirmación. Si un festivo cae dentro de unas vacaciones programadas, la app avisa y, tras confirmar, quita las filas de vacaciones o faltas automáticas de ese día para que se comporte como domingo.</li>
+</ul>
+<h2>5.8 Resumen mensual de cumplimiento</h2>
+<p>En <b>Asistencia y llegada</b>, la tarjeta <b>Resumen mensual de cumplimiento</b> evalúa las llegadas del mes por empleado con la tolerancia de la parte superior (15 minutos por omisión):</p>
+<ul>
+<li>✅ <b>Cumple:</b> llegó dentro de la tolerancia.</li>
+<li>⚠️ <b>Medio:</b> llegó tarde hasta el doble de la tolerancia.</li>
+<li>❌ <b>No cumple:</b> superó el doble de la tolerancia.</li>
+<li><b>📝 Novedad:</b> día con novedad que no tiene hora de llegada (por ejemplo, una novedad de día completo); no cuenta como cumple. Una novedad de día completo prevalece aunque haya marcas previas.</li>
+<li><b>Sin registro:</b> día laboral anterior sin registro.</li>
+<li><b>Descanso/festivo:</b> domingos y festivos.</li>
+</ul>
+<p>La tabla muestra empleado, cargo, cumple, medio, no cumple, días evaluados, <b>% Cumplimiento</b> (cumple ÷ días evaluados × 100), novedades, sin registro y el botón <b>Ver días</b>, que abre el detalle diario del empleado (fecha, día, estado, hora esperada, hora real, minutos tarde, novedad y horas). El bono por cumplimiento (sección 6.9) sigue usando el ranking de puntualidad y la postulación del top 5.</p>
+<h2>5.9 Marcación QR y alertas</h2>
 <p>La pestaña <b>Marcación QR y alertas</b> permite configurar las sedes y revisar las marcas:</p>
 <ul>
 <li><b>Sedes:</b> nombre, latitud, longitud, radio en metros y estado activo/inactivo. El botón <b>Usar mi ubicación</b> toma las coordenadas del navegador. Debe quedar al menos una sede activa. El botón <b>Nueva sede</b> agrega otra sede; <b>Editar</b>, <b>Activar</b> y <b>Desactivar</b> se usan en la tabla de sedes.</li>
@@ -276,6 +304,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Periodo de prueba</td><td>Un día del cargo: $70.000 o $80.000</td></tr>
 </table>
 <p>Registro: en Asistencia diaria use Descanso / Festivo con entrada y salida. En periodo de prueba también puede usar el botón Registrar domingo/festivo trabajado.</p>
+<p>Los festivos se administran en la pestaña <b>Domingos y festivos</b> (ver sección 5.7). Se pueden cargar los de Colombia 2026 y 2027, agregar uno manual o quitar fechas. En un festivo no laborado no se generan faltas automáticas y cualquier acción pide confirmación.</p>
 <h2>6.7 Retardo y salida anticipada</h2>
 <p>Se descuentan por horas. La tarifa horaria de planta es $4.863,63 (mínimo ÷ 12) o $7.295,44 (mínimo ÷ 8), según la jornada del empleado. Ejemplo: 2 horas de retardo en jornada de 12 h = $9.727,25; en jornada de 8 h = $14.590,88.</p>
 <p>Para registrarlos use Permisos (rango de fechas), seleccione Retardo o Salida anticipada y complete Horas de retardo y Horas a descontar. El sistema guarda las horas y las resta del neto en el resumen y en Novedades. Si el retardo se tolera o se autoriza sin descuento, deje Horas a descontar en 0.</p>
@@ -393,6 +422,10 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Olvidé la contraseña de administración</td><td>La cuenta no tiene recuperación por correo.</td><td>Pida al Administrador que use <b>Restablecer clave</b> en <b>Cuentas de administración</b>; la clave por defecto es <code>12345678</code>.</td></tr>
 <tr><td>La cuenta quedó bloqueada</td><td>5 intentos fallidos.</td><td>El Administrador debe desbloquearla o restablecer la clave.</td></tr>
 <tr><td>El empleado no puede marcar</td><td>No ha cambiado el PIN <code>0000</code>, está bloqueado o no tiene acceso.</td><td>Revise <b>Empleados → ⋮ → Acceso</b>; restablezca el PIN a <code>0000</code> o desbloquee la cuenta.</td></tr>
+<tr><td>Una fila dice «Guardando…» o «Error, reintentando»</td><td>La conexión falló o el servidor no responde.</td><td>Espere unos segundos: la fila reintenta sola. Si sigue en error, revise la conexión y pulse Actualizar.</td></tr>
+<tr><td>Una fecha aparece como festivo y no deja guardar sin preguntar</td><td>La fecha está en la lista de festivos no laborados.</td><td>Confirme el aviso si realmente se trabajó o quite el festivo en <b>Domingos y festivos</b>.</td></tr>
+<tr><td>No aparece el detalle al hacer clic en una tarjeta de Novedades</td><td>Los datos de la pestaña están desactualizados.</td><td>Pulse <b>Actualizar</b> en Novedades y vuelva a hacer clic en la tarjeta.</td></tr>
+<tr><td>El % de cumplimiento no coincide con lo esperado</td><td>Hay novedades sin hora de llegada o días sin registro que no suman a los días evaluados.</td><td>Revise <b>Ver días</b> en la tabla de cumplimiento para ver el estado de cada día.</td></tr>
 </table>
 <h1 class="pagebreak">14. Glosario</h1>
 <table>
@@ -473,6 +506,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>1.5</td><td>2026-12-03</td><td>Bonos y cumplimiento unificados, ranking de puntualidad y postulación automática del top 5; el bono es solo un registro y no se suma a la nómina.</td></tr>
 <tr><td>1.6</td><td>2026-12-19</td><td>Roles visibles Administrador y Usuarios; restablecimiento de contraseña por el Administrador (clave por defecto 12345678); modal de baja con motivo y fecha editable; accesos de empleados, portal móvil, estación QR, marcación y alertas.</td></tr>
 <tr><td>1.7</td><td>2026-12-19</td><td>Datos de EPS y fondo de pensiones por empleado en la ficha, la tabla y el PDF resumen horizontal; columna Acciones con botón ⋮ (Editar, Acceso, Dar de baja o Reactivar) fija a la derecha.</td></tr>
+<tr><td>1.8</td><td>2026-12-26</td><td>Festivos de Colombia 2026–2027 con aviso y confirmación, conflicto con vacaciones y faltas automáticas; asistencia diaria con pendientes arriba/registrados abajo, resumen del personal y autoguardado; resumen mensual de cumplimiento con detalle diario; conductores con hora de inicio visible y menú completo informativo de marcas; columna Editado por y tarjetas de Novedades clicables.</td></tr>
 </table>
 <p>Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.</p>
 <p><b>Soporte:</b> consulte con el administrador del sistema o el área contable de Huevos El Granjero.</p>

@@ -61,8 +61,10 @@ Variables de entorno opcionales:
 - **Portal del empleado:** `http://<servidor>/empleado`. Primer ingreso con cédula + PIN
   `0000`; el sistema obliga a crear un PIN personal (4 dígitos, no `0000`, no repetido, no la
   cédula ni el año de ingreso). Luego el empleado registra **Entrada**, **Salida a almuerzo**,
-  **Regreso de almuerzo** y **Salida final** (puede omitir el almuerzo). Para marcar debe
-  escanear el QR de la estación o escribir el código manual de 6 dígitos.
+  **Regreso de almuerzo** y **Salida final** (puede omitir el almuerzo). En los conductores
+  Entrada se muestra como **Inicio de jornada** (su hora cuenta para el cumplimiento) y el
+  almuerzo y la salida final quedan como registro informativo. Para marcar debe escanear el QR
+  de la estación o escribir el código manual de 6 dígitos.
 - **Estación fija:** `http://<servidor>/estacion` (requiere sesión de administración abierta
   en ese navegador). Muestra un QR que cambia cada 15 s y su código manual. El servidor acepta
   la ventana actual y la anterior (máximo 30 s).
@@ -76,8 +78,11 @@ Variables de entorno opcionales:
   `BarcodeDetector` (Chrome/Edge de Android). Sin eso se usa el código manual de 6 dígitos.
 - Al marcar se actualiza la asistencia del día (entrada, salida, almuerzo, horas y alerta)
   sin sobrescribir el tipo de ausencia ni los descuentos manuales.
-- Si un empleado no marca, **no** se crea ninguna falta automáticamente; el administrador
-  debe registrar la novedad (por ejemplo «Falta injustificada») en Asistencia.
+- **Faltas automáticas:** si un empleado activo no marca ni tiene novedad, el vigilante
+  (revisa cada 5 minutos) genera una `Falta injustificada` `Automática` a las 3 horas de su
+  entrada programada, de lunes a sábado y **nunca en día festivo** ni para días anteriores.
+  Se apaga con `ASISTENCIA_FALTAS_AUTO=0`. Al registrar la llegada del día, la falta
+  automática se quita (pasa a `Ninguna` si llega dentro de la tolerancia o a `Retardo`).
 
 ## Datos
 - Base de datos: `programa/control_horario.db` (se crea automáticamente).
@@ -86,7 +91,7 @@ Variables de entorno opcionales:
 
 ## Manual de usuario
 El manual completo para una persona nueva está en `Manuales de usuario/MANUAL_DE_USUARIO.docx`
-(también disponible como `.pdf`, `.html` y `.md`), versión 1.7 (19/12/2026). Incluye índice, puesta en marcha, reglas de
+(también disponible como `.pdf`, `.html` y `.md`), versión 1.8 (26/12/2026). Incluye índice, puesta en marcha, reglas de
 nómina, tabla de novedades, flujo quincenal, exportaciones, normas de uso y solución de
 problemas.
 
@@ -108,16 +113,30 @@ problemas.
   planta se elige **Jornada 8 horas** o **Jornada 12 horas**. Cargos base: Auxiliar de
   Bodega, Conductor y **Asistente Administrativo** (planta); las variantes en periodo
   de prueba se registran con su tarifa diaria.
-- **Asistencia y llegada:** grilla única por fecha, entrada programada (07:00 por omisión),
-  horas de comida, tipos de ausencia, comprobante, minutos tarde y resultado de puntualidad.
-  Al guardar se registran la asistencia y la llegada del día. Retardo y salida anticipada se
-  descuentan por horas según la jornada. Cada fila tiene **Editar** y **Eliminar**.
-  Si se trabaja un domingo/festivo, elige `Descanso / Festivo` con entrada y salida.
+- **Asistencia y llegada:** grilla única por fecha con **pendientes arriba** (orden alfabético)
+  y **ya registrados abajo** (por hora de registro), contador de pendientes y **Resumen del
+  personal del día**. Entrada programada (07:00 por omisión), tolerancia (15 min por omisión),
+  comida individual (min), tipos de ausencia, minutos tarde y resultado (✅ Cumple, ⚠️ Medio,
+  ❌ No cumple). **Autoguardado** al cambiar o salir de un campo, con indicador **Guardando… /
+  Guardado / Error, reintentando**; refresco silencioso cada 30 s y aviso al salir con filas
+  sin guardar. Solo se guardan filas con datos. Retardo y salida anticipada se descuentan por
+  horas según la jornada. Cada fila tiene **Editar** y **Eliminar**. Los **conductores**
+  tienen la casilla **Inició jornada** (hora visible en la fila `Inicio: HH:MM`, cuenta para
+  el cumplimiento); su almuerzo y salida final son solo informativos. Si se trabaja un
+  domingo/festivo, elige `Descanso / Festivo` con entrada y salida.
+  Incluye el **Resumen mensual de cumplimiento** por empleado (cumple/medio/no cumple,
+  novedad, sin registro, descanso/festivo, % de cumplimiento) con **Ver días** y modal de
+  detalle diario.
 - **Novedades (quincena / mes):** resumen por empleado y detalle de cada novedad con estado
   `Con anexo`, `Falta anexo`, `Registrado` o `Sin novedad`. Puedes filtrar solo las que faltan
   anexo, incluir filas sin novedad, abrir el comprobante, editar/eliminar cada registro y
   descargar el Excel. Las **renuncias y bajas** aparecen automáticamente en la quincena de
   la fecha de retiro registrada en Empleados, como `Renuncia` o `Baja`, sin descuento.
+  Las **tarjetas KPI** (Novedades registradas, Con anexo, Faltan anexo, Empleados con novedad
+  y Descuento total) son clicables y abren un modal con el detalle que suma su total
+  (excluyendo filas «Sin novedad»). Las tablas «Detalle de novedades» y «Novedades
+  registradas» incluyen la columna **Editado por** (usuario y fecha/hora de la última edición
+  manual, con recuperación desde el historial).
 - **Permisos (rango de fechas):** permisos de varios días con soporte opcional, tabla de
   reglas de descuento y campo **Entrada programada** para autorizar llegar tarde. Con el tipo
   **Retardo** o **Salida anticipada** aparecen **Horas de retardo** y **Horas a descontar**;
@@ -125,6 +144,13 @@ problemas.
   **Registrar novedad** abre un cuadro de confirmación. La tabla **Novedades registradas**
   permite filtrar por rango/empleado y editar el tipo, las horas, la observación o subir el
   soporte que faltaba (por ejemplo, para que un Remunerado no quede como no remunerado).
+  El **calendario** de días permite seleccionar varios días y marca como omitidos domingos,
+  días no laborales y **festivos**.
+- **Domingos y festivos:** carga los festivos de Colombia 2026 y 2027 (18 fechas por año),
+  permite agregar o quitar festivos manualmente y registrar domingos/festivos trabajados.
+  En festivo no se generan faltas automáticas; cualquier acción sobre un festivo pide
+  confirmación. Si un festivo cae en vacaciones o permisos ya programados, avisa y tras
+  confirmar quita las filas de ese día (se comporta como domingo).
 - **Bonos y cumplimiento:** pestaña única. Calcula el **ranking mensual de puntualidad**
   con los registros de llegada y permite **postular el top 5** a los puestos 1.° a 5.°
   ($170.000, $130.000, $90.000, $70.000 y $40.000). El bono es **solo postulación**: no se
