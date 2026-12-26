@@ -575,6 +575,16 @@ def init_db():
         name TEXT NOT NULL,
         created_at TEXT NOT NULL
     )""")
+    # Fechas en las que el administrador quito o corrigio una falta automatica:
+    # el vigilante no la vuelve a generar para ese empleado y dia.
+    c.execute("""CREATE TABLE IF NOT EXISTS auto_absence_skips (
+        employee_id INTEGER NOT NULL,
+        work_date TEXT NOT NULL,
+        reason TEXT,
+        created_by INTEGER,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (employee_id, work_date)
+    )""")
     # Valores de nomina por ano (SMMLV, auxilio, bono, festivo de planta y
     # tarifas diarias de periodo de prueba). 2026 se siembra con los valores base;
     # los demas anos se configuran en la app.
@@ -768,12 +778,27 @@ def apply_mark_to_attendance(employee_id, work_date):
                 (entry, exit_t, meal, wh, worked, non_worked, alert_text, origin, now, existing["id"]),
             )
         elif clear_auto:
+            # La marca de entrada reemplaza la falta automatica: pasa a normal
+            # dentro de la tolerancia o a Retardo si quedo por fuera del margen.
+            scheduled = existing["scheduled_entry"] or employee_entry(emp)
+            new_absence = auto_absence("Falta injustificada", entry, scheduled, existing["origin"])
+            new_origin = "Automática" if new_absence == "Retardo" else None
+            if absence_discounts(new_absence) == "Si":
+                daily = float(employee_hourly_daily(emp, work_date) or 0)
+                fixed_amount = employee_daily_package(emp, work_date)
+                d_hours, d_days, d_amount = attendance_money_effect(
+                    new_absence, entry, exit_t, meal, scheduled, daily, wh, fixed_amount=fixed_amount
+                )
+            else:
+                d_hours, d_days, d_amount = 0.0, 0.0, 0.0
+            d_amount = attendance_fixed_discount(new_absence, emp, work_date) or d_amount
             conn.execute(
                 """UPDATE attendance SET entry_time=?, exit_time=?, meal_hours=?, workday_hours=?,
-                   worked_hours=?, non_worked_hours=?, absence_type='Ninguna', discounts='No',
-                   discounted_hours=0, discounted_days=0, discounted_amount=0,
+                   worked_hours=?, non_worked_hours=?, absence_type=?, discounts=?,
+                   discounted_hours=?, discounted_days=?, discounted_amount=?, origin=?,
                    alert=?, updated_at=? WHERE id=?""",
-                (entry, exit_t, meal, wh, worked, non_worked, alert_text, now, existing["id"]),
+                (entry, exit_t, meal, wh, worked, non_worked, new_absence, absence_discounts(new_absence),
+                 d_hours, d_days, d_amount, new_origin, alert_text, now, existing["id"]),
             )
         else:
             conn.execute(
@@ -1059,6 +1084,9 @@ def generate_unjustified_absences(conn, work_date, now):
         if emp["hire_date"] and str(emp["hire_date"]) > work_date:
             continue
         if not is_working_day(emp, work_date, conn):
+            continue
+        if conn.execute("SELECT 1 FROM auto_absence_skips WHERE employee_id=? AND work_date=?",
+                        (emp["id"], work_date)).fetchone():
             continue
         if work_date == today and now_min < to_minutes(employee_entry(emp)) + ABSENCE_AFTER_MINUTES:
             continue
@@ -1871,6 +1899,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.save_attendance_batch(body)
             elif path == "/api/attendance/rest-day-all":
                 self.rest_day_all_route(body)
+            elif path == "/api/attendance/auto-absences/clear":
+                self.clear_auto_absences(body)
             elif path == "/api/arrival/batch":
                 self.save_arrival_batch(body)
             elif path == "/api/permissions/range":
@@ -1938,7 +1968,7 @@ class Handler(BaseHTTPRequestHandler):
                 aid = int(path.split("/")[3])
                 conn = get_conn()
                 row = conn.execute(
-                    "SELECT employee_id, work_date, absence_type FROM attendance WHERE id=?",
+                    "SELECT employee_id, work_date, absence_type, origin FROM attendance WHERE id=?",
                     (aid,)
                 ).fetchone()
                 if not row:
@@ -1950,6 +1980,16 @@ class Handler(BaseHTTPRequestHandler):
                 conn.execute(
                     "DELETE FROM arrival_compliance WHERE employee_id=? AND record_date=?",
                     (row["employee_id"], row["work_date"])
+                )
+                # Un registro borrado a mano no debe ser recreado por el vigilante
+                # de faltas automaticas para el mismo empleado y dia.
+                conn.execute(
+                    """INSERT INTO auto_absence_skips (employee_id, work_date, reason, created_by, created_at)
+                       VALUES (?,?,?,?,?)
+                       ON CONFLICT(employee_id, work_date) DO UPDATE SET
+                         reason=excluded.reason, created_by=excluded.created_by, created_at=excluded.created_at""",
+                    (row["employee_id"], row["work_date"], "Registro eliminado manualmente",
+                     current_actor_id(), now_iso())
                 )
                 conn.commit()
                 conn.close()
@@ -2518,6 +2558,45 @@ class Handler(BaseHTTPRequestHandler):
             "ok": True, "preview": False, "year": year, "updated": updated,
             "total": len(changes), "pending": pending, "values": pv,
         })
+
+    def clear_auto_absences(self, body):
+        """Quita las faltas injustificadas automaticas de un dia (p. ej. si la
+        estacion QR no estuvo disponible). No toca marcas ni otros registros y
+        evita que el vigilante las vuelva a generar para esas fechas."""
+        work_date = str(body.get("work_date") or "").strip() or datetime.now().strftime("%Y-%m-%d")
+        date.fromisoformat(work_date)
+        conn = get_conn()
+        rows = []
+        try:
+            rows = conn.execute("""
+                SELECT a.id, a.employee_id, e.full_name
+                FROM attendance a JOIN employees e ON e.id=a.employee_id
+                WHERE a.work_date=? AND a.absence_type='Falta injustificada'
+                  AND COALESCE(a.origin,'')='Automática'
+                  AND a.entry_time IS NULL AND a.exit_time IS NULL
+                ORDER BY e.full_name
+            """, (work_date,)).fetchall()
+            now = now_iso()
+            actor = current_actor_id()
+            for r in rows:
+                conn.execute("DELETE FROM attendance WHERE id=?", (r["id"],))
+                conn.execute("""
+                    INSERT INTO auto_absence_skips (employee_id, work_date, reason, created_by, created_at)
+                    VALUES (?,?,?,?,?)
+                    ON CONFLICT(employee_id, work_date) DO UPDATE SET
+                      reason=excluded.reason, created_by=excluded.created_by, created_at=excluded.created_at
+                """, (r["employee_id"], work_date, "Falta automática retirada por el administrador",
+                      actor, now))
+            conn.commit()
+        finally:
+            conn.close()
+        names = [r["full_name"] for r in rows]
+        if names:
+            detail = ", ".join(names[:12]) + ("..." if len(names) > 12 else "")
+            log_history("attendance", None, "clear_auto_absences",
+                        f"{work_date}: {len(names)} falta(s) automática(s) retirada(s): {detail}")
+        self.json_response({"ok": True, "work_date": work_date, "removed": len(names),
+                            "employees": names})
 
     # ---- employees ----
     def create_employee(self, body):
@@ -3435,6 +3514,18 @@ class Handler(BaseHTTPRequestHandler):
             conn.execute("""UPDATE arrival_compliance SET record_date=?, updated_at=?
                 WHERE employee_id=? AND record_date=?""",
                          (work_date, now_iso(), eid, old_date))
+        # Si se corrigio manualmente una falta automatica, el vigilante no debe
+        # volver a imponerla en el mismo dia.
+        if (existing["absence_type"] == "Falta injustificada"
+                and (existing["origin"] or "") == "Automática"
+                and absence != "Falta injustificada"):
+            conn.execute(
+                """INSERT INTO auto_absence_skips (employee_id, work_date, reason, created_by, created_at)
+                   VALUES (?,?,?,?,?)
+                   ON CONFLICT(employee_id, work_date) DO UPDATE SET
+                     reason=excluded.reason, created_by=excluded.created_by, created_at=excluded.created_at""",
+                (eid, work_date, "Falta automática corregida manualmente", current_actor_id(), now_iso())
+            )
         conn.commit()
         conn.close()
         log_history("attendance", aid, "update",
@@ -4901,7 +4992,8 @@ def build_novelties(month, period, include_none=False, employee_id=None):
             "full_name": a["full_name"], "code": a["code"], "position": a["position"],
             "pay_group": grp,
             "festive_bonus": a["festive_bonus"],
-            "employment_status": a["status"], "type": atype, "entry": a["entry_time"],
+            "employment_status": a["status"], "type": atype, "origin": a["origin"] or "",
+            "entry": a["entry_time"],
             "exit": a["exit_time"], "scheduled_entry": a["scheduled_entry"],
             "meal_hours": a["meal_hours"], "worked_hours": a["worked_hours"],
             "discounted_hours": a["discounted_hours"], "discounted_days": a["discounted_days"],

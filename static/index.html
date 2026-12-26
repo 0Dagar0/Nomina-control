@@ -295,6 +295,7 @@
         <div class="fit"><button class="btn secondary" id="btnLoadAttendance">Cargar día</button></div>
         <div class="fit"><button class="btn secondary" id="btnRestDayAll">Marcar día de descanso para todos</button></div>
         <div class="fit"><button class="btn gold" id="btnExportAttendance">Exportar asistencia del mes (CSV)</button></div>
+        <div class="fit"><button class="btn secondary" id="btnClearAutoAbsences" type="button" title="Quita las faltas injustificadas generadas automáticamente en la fecha seleccionada">Quitar faltas automáticas del día</button></div>
       </div>
       <div class="hint" style="margin-top:10px">
         Los cambios en <b>entrada, salida, comida o la casilla del conductor</b> se guardan automáticamente al cambiar
@@ -334,6 +335,9 @@
       <div class="hint" style="margin-top:10px">
         Arriba quedan los <b>pendientes por registrar</b> (en orden alfabético) y abajo los <b>ya registrados</b>
         (ordenados por la hora de registro). El indicador de cada fila se limpia o reintenta solo.
+        Cuando un empleado marca entrada, su falta automática del día se reemplaza sola por normal o Retardo según la hora.
+        Si la estación no estuvo disponible y el vigilante generó faltas automáticas que no corresponden, usa
+        <b>Quitar faltas automáticas del día</b> antes de corregir manualmente.
       </div>
     </div>
 
@@ -473,7 +477,9 @@
       <h2>Detalle de novedades</h2>
       <div class="hint">
         El estado <b>Falta anexo</b> solo aparece en los tipos que requieren soporte.
-        Puedes abrir el archivo desde la columna <b>Anexo</b>.
+        Puedes abrir el archivo desde la columna <b>Anexo</b>. <b>Editado por</b> muestra la última edición manual;
+        las filas que solo generó el sistema (faltas o retardos automáticos, marcas) dicen <b>Sistema (automática)</b>
+        y los registros antiguos sin ese dato dicen <b>Sin edición manual</b>.
       </div>
       <div class="table-wrap" style="max-height:60vh">
         <table>

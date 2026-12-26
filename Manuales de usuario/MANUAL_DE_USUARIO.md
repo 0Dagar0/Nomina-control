@@ -1,7 +1,7 @@
 # MANUAL DE USUARIO
 ## Sistema de Control Horario y Nómina — Huevos El Granjero
 
-**Versión del manual:** 1.12  
+**Versión del manual:** 1.13  
 **Versión del sistema:** 0.18.0  
 **Fecha:** 26 de diciembre de 2026  
 **Dirigido a:** Personal nuevo, cuentas de Usuarios y Administrador
@@ -163,6 +163,8 @@ La tolerancia de llegada se define en la parte superior (**15 minutos por omisi�
 
 Si la fecha es un **festivo no laborado** se muestra un aviso; cualquier acción sobre ese día pide confirmación antes de continuar.
 
+**Faltas automáticas y estación caída:** el vigilante revisa cada 5 minutos y genera **Falta injustificada Automática** cuando pasan 3 horas desde la entrada programada sin marca ni novedad. Solo aplica en días laborales de la ficha (**L-S** o **L-V**), nunca domingos, festivos ni días anteriores al ingreso; un empleado **L-V** no recibe falta automática los sábados. Si el empleado marca entrada después, la falta automática se reemplaza automáticamente por **normal** (si llegó dentro de la tolerancia) o **Retardo** con su descuento. Si la estación QR no estuvo disponible y el vigilante generó faltas que no corresponden, pulsa **Quitar faltas automáticas del día**: elimina solo las faltas automáticas sin marcas de la fecha seleccionada, no toca marcas ni otros registros y el vigilante no las vuelve a generar para ese día. Si una falta automática se elimina o corrige a mano, tampoco se regenera.
+
 ### 5.2 Permisos por rango
 
 Use Permisos para registrar varios días con un mismo soporte. Puede indicar la entrada programada y una observación. El permiso descuenta los días solicitados según el tipo de novedad.
@@ -194,7 +196,7 @@ Las **tarjetas KPI** de Novedades son clicables: **Novedades registradas**, **Co
 
 En la tabla **Validación por empleado** la columna **Horas desc.** suma las horas descontadas del periodo (por ejemplo, las 2 horas de un retardo) y el botón **Ver detalle** abre las novedades de ese empleado (fecha, tipo, horas descontadas, días descontados, valor, anexo, estado y observación).
 
-La columna **Editado por** (en «Detalle de novedades» y en «Novedades registradas» de Permisos) muestra el usuario y la fecha/hora de la última edición manual del registro. Las marcas automáticas (como el inicio de jornada de un conductor o las faltas automáticas) no cuentan como edición manual; cuando el dato existe en el historial, se recupera de allí.
+La columna **Editado por** (en «Detalle de novedades» y en «Novedades registradas» de Permisos) muestra el usuario y la fecha/hora de la última edición manual del registro. Las marcas automáticas (como el inicio de jornada de un conductor o las faltas automáticas) no cuentan como edición manual; cuando el dato existe en el historial, se recupera de allí. Las filas que solo generó el sistema muestran **Sistema (automática)** y los registros antiguos sin ese dato muestran **Sin edición manual**.
 
 Renuncias y bajas: se registran en Empleados con el botón **⋮** de la columna **Acciones** (opción **Dar de baja**); el modal pide el motivo y la fecha de baja (editable, sin fechas futuras). La fecha y el motivo quedan guardados y la novedad aparece automáticamente en la quincena de la fecha de baja como Renuncia o Baja, con estado Registrado y sin descuento. No es necesario registrarla otra vez en Permisos.
 
@@ -393,6 +395,8 @@ Vaya a Nómina - Planta, seleccione el mes y la quincena. La pestaña muestra un
 - La tabla detalla día, auxilio, bono, salud, pensión, dominical/festivo, descuento bruto y neto.
 - Use Exportar para CSV, Excel, PDF o ZIP.
 - Use Cerrar quincena solo después de revisar novedades y soportes.
+
+**Días a pagar** es la suma de días-empleado de la quincena: cada empleado de planta liquida 15 días (28 empleados × 15 = 420). No es dinero ni días calendario; si alguien entra o pasa a planta a mitad de periodo, sus días se prorratean.
 
 El botón **Actualizar resumen** vuelve a calcular la quincena seleccionada con los datos actuales. El **PDF resumen** de la nómina (también el de Periodo de prueba) se genera en hoja horizontal para aprovechar el ancho e incluye las columnas **EPS** y **Fondo de pensiones** por empleado; si un dato está vacío se muestra un guion (`-`) y los nombres largos se ajustan hasta en dos líneas.
 
@@ -600,6 +604,7 @@ Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobant
 | 1.10 | 2026-12-26 | Ley 2578 de 2026: Nuestra Señora del Rosario de Chiquinquirá (9 de julio trasladable; 19 fechas por año y 283 únicas). Tarjetas del resumen del día clicables con detalle por empleado; edición completa desde Asistencia (convertir falta automática en Retardo con horas); Novedades con Horas desc. y Ver detalle por empleado; botones de Inicio y Nómina con etiquetas claras; archivos sin caché. |
 | 1.11 | 2026-12-26 | Valores de nómina por año (SMLMV, auxilio, bono y festivo de planta): configuración en Nómina - Planta, cálculo automático de derivados, vista previa y aplicación a empleados activos de planta; la nómina usa los valores del año del periodo. |
 | 1.12 | 2026-12-26 | Tarifas diarias de periodo de prueba (auxiliar y conductor) configurables por año en Valores de nómina; la vista previa y Aplicar a empleados incluyen a los activos de prueba; cálculos, pagos semanales y alta de empleados usan la tarifa del año. |
+| 1.13 | 2026-12-26 | Faltas automáticas: al marcar entrada se reemplazan por normal o Retardo; se pueden quitar en bloque las del día si la estación falló y no se regeneran al eliminar o corregir una falta automática. «Editado por» distingue Sistema (automática) y Sin edición manual. Explicación de Días a pagar. |
 
 Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.
 

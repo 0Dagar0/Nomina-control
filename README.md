@@ -80,9 +80,14 @@ Variables de entorno opcionales:
   sin sobrescribir el tipo de ausencia ni los descuentos manuales.
 - **Faltas automáticas:** si un empleado activo no marca ni tiene novedad, el vigilante
   (revisa cada 5 minutos) genera una `Falta injustificada` `Automática` a las 3 horas de su
-  entrada programada, de lunes a sábado y **nunca en día festivo** ni para días anteriores.
-  Se apaga con `ASISTENCIA_FALTAS_AUTO=0`. Al registrar la llegada del día, la falta
-  automática se quita (pasa a `Ninguna` si llega dentro de la tolerancia o a `Retardo`).
+  entrada programada, solo en días laborales de su ficha (`L-V` o `L-S`) y **nunca en festivo,
+  domingo ni días anteriores al ingreso**. Se apaga con `ASISTENCIA_FALTAS_AUTO=0`. Al
+  registrar la marca de entrada del día, la falta automática se reemplaza por `Ninguna` si
+  llegó dentro de la tolerancia o por `Retardo` con su descuento si llegó tarde. Si la
+  estación QR falló, el botón **Quitar faltas automáticas del día** elimina solo las faltas
+  automáticas sin marcas de la fecha seleccionada (sin tocar marcas ni otros registros) y
+  tanto esas fechas como las faltas eliminadas o corregidas a mano quedan bloqueadas en
+  `auto_absence_skips` para que el vigilante no las regenere.
 
 ## Datos
 - Base de datos: `programa/control_horario.db` (se crea automáticamente).
@@ -91,7 +96,7 @@ Variables de entorno opcionales:
 
 ## Manual de usuario
 El manual completo para una persona nueva está en `Manuales de usuario/MANUAL_DE_USUARIO.docx`
-(también disponible como `.pdf`, `.html` y `.md`), versión 1.12 (26/12/2026). Incluye índice, puesta en marcha, reglas de
+(también disponible como `.pdf`, `.html` y `.md`), versión 1.13 (26/12/2026). Incluye índice, puesta en marcha, reglas de
 nómina, tabla de novedades, flujo quincenal, exportaciones, normas de uso y solución de
 problemas.
 
@@ -137,7 +142,8 @@ problemas.
   y Descuento total) son clicables y abren un modal con el detalle que suma su total
   (excluyendo filas «Sin novedad»). Las tablas «Detalle de novedades» y «Novedades
   registradas» incluyen la columna **Editado por** (usuario y fecha/hora de la última edición
-  manual, con recuperación desde el historial). La tabla **Validación por empleado** agrega
+  manual, con recuperación desde el historial; las filas automáticas dicen «Sistema (automática)»
+  y los registros antiguos sin dato «Sin edición manual»). La tabla **Validación por empleado** agrega
   la columna **Horas desc.** y el botón **Ver detalle** por empleado (novedades del periodo
   con horas/días descontados, valor, anexo y observación).
 - **Permisos (rango de fechas):** permisos de varios días con soporte opcional, tabla de

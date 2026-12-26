@@ -989,13 +989,16 @@ function fillPayrollYearForm(year) {
   }
 }
 
-function openPayrollValuesModal() {
+async function openPayrollValuesModal() {
   if (!state.currentUser || state.currentUser.role !== "superadmin") {
     showAlert("Solo el Administrador puede configurar los valores de nómina.", "error");
     return;
   }
   const modal = $("#payrollValuesModal");
   if (!modal) return;
+  // Refresca siempre al abrir: evita mostrar la tabla vacía si se abrió
+  // justo después de iniciar sesión antes de que cargara la configuración.
+  await loadPayrollValues();
   const info = state.payrollInfo || { year_min: 2026, year_max: 2040, current_year: new Date().getFullYear(), values: [] };
   const sel = $("#pvYear");
   if (sel && !sel.options.length) {
@@ -1743,7 +1746,7 @@ async function loadPermitRecords() {
         <td class="num">${fmtMoney(r.discounted_amount)}</td>
         <td>${anexo}</td>
         <td class="hint" style="white-space:normal;margin:0">${esc(r.observation || "")}</td>
-        <td>${r.updated_by_name ? `<b>${esc(r.updated_by_name)}</b>` : '<span class="hint">—</span>'}${r.edited_at ? `<div class="hint" style="margin:0">${esc(String(r.edited_at).slice(0, 16))}</div>` : ""}</td>
+        <td>${r.updated_by_name ? `<b>${esc(r.updated_by_name)}</b>` : `<span class="hint">${r.origin === "Automática" ? "Sistema (automática)" : "Sin edición manual"}</span>`}${r.edited_at ? `<div class="hint" style="margin:0">${esc(String(r.edited_at).slice(0, 16))}</div>` : ""}</td>
         <td>
           <button class="btn small secondary" onclick="openAttendanceEdit(${r.id}, 'novelties')">Editar</button>
           <button class="btn small danger" onclick="deleteAttendance(${r.id})">Eliminar</button>
@@ -2055,6 +2058,37 @@ function openAttSummary(kind) {
 function closeAttSummary() {
   const modal = $("#attSummaryModal");
   if (modal) modal.classList.add("hidden");
+}
+
+// Quita las faltas injustificadas automaticas de la fecha seleccionada (p. ej.
+// si la estacion QR no estuvo disponible). El servidor bloquea ese dia para que
+// el vigilante no las vuelva a generar.
+async function clearAutoAbsencesForDay() {
+  const d = ($("#attDate") || {}).value || state.today;
+  if (!d) return;
+  const rows = (state.attendanceRows || []).filter(a =>
+    a.work_date === d && a.absence_type === "Falta injustificada"
+    && a.origin === "Automática" && !a.entry_time && !a.exit_time
+  );
+  if (!rows.length) {
+    showAlert("No hay faltas injustificadas automáticas para quitar en " + fmtDateShort(d) + ".", "info");
+    return;
+  }
+  const ok = await askConfirm({
+    title: "Quitar faltas automáticas",
+    html: "<p>Se quitarán <b>" + rows.length + "</b> falta(s) injustificada(s) automática(s) del " +
+      esc(fmtDateShort(d)) + ". No se tocan marcas ni otros registros. El vigilante no las volverá a generar para ese día; " +
+      "si el empleado marca o se registra su entrada, quedará como normal o Retardo según la hora.</p>",
+    okText: "Sí, quitar"
+  });
+  if (!ok) return;
+  try {
+    const res = await api("/api/attendance/auto-absences/clear", { method: "POST", body: { work_date: d } });
+    showAlert("Faltas automáticas quitadas: " + res.removed + ".", "success");
+    await Promise.all([loadAttendanceDay(), loadCompliance()]);
+  } catch (err) {
+    showAlert(err.message, "error");
+  }
 }
 
 async function loadAttendanceDay(opts) {
@@ -3678,7 +3712,7 @@ function renderNovelties(data) {
       <td>${anexo}</td>
       <td><span class="badge ${r.status_key}">${esc(r.status)}</span></td>
       <td class="hint" style="white-space:normal;margin:0">${esc(r.observation)}</td>
-      <td>${r.updated_by_name ? `<b>${esc(r.updated_by_name)}</b>` : '<span class="hint">—</span>'}${r.edited_at ? `<div class="hint" style="margin:0">${esc(String(r.edited_at).slice(0, 16))}</div>` : ""}</td>
+      <td>${r.updated_by_name ? `<b>${esc(r.updated_by_name)}</b>` : `<span class="hint">${r.origin === "Automática" ? "Sistema (automática)" : "Sin edición manual"}</span>`}${r.edited_at ? `<div class="hint" style="margin:0">${esc(String(r.edited_at).slice(0, 16))}</div>` : ""}</td>
       <td>${actions}</td>
     </tr>`;
   }).join("");
@@ -4114,6 +4148,7 @@ $("#empHours").addEventListener("change", applyRoleSalary);
 $("#empHire").addEventListener("change", applyRoleSalary);
 
 $("#btnLoadAttendance").addEventListener("click", () => loadAttendanceDay());
+$("#btnClearAutoAbsences").addEventListener("click", clearAutoAbsencesForDay);
 $("#btnRestDayAll").addEventListener("click", restDayAll);
 $("#btnPayslip").addEventListener("click", openPayslip);
 $("#attDate").addEventListener("change", async () => {
