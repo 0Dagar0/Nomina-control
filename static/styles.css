@@ -504,3 +504,70 @@ header .user-chip {
   .kpi .box { padding: 10px 12px; }
   .kpi .box .value { font-size: 19px; }
 }
+
+/* ---------- Préstamos, retirados, domingos y ediciones ---------- */
+.modal .modal-actions { flex-wrap: wrap; margin-top: 14px; }
+.modal .modal-warning + .modal-warning { margin-top: -4px; }
+#loanDetailSummary .modal-info td:first-child { width: 22%; }
+#loanDetailModal .table-wrap { margin-bottom: 6px; }
+#loanDetailModal .modal-actions { margin-top: 14px; }
+#loanPaymentBox.hidden { display: none; }
+#discLoanBox {
+  background: #FFFDF8;
+  border-radius: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+}
+#discLoanBox .row:first-child { margin-top: 0; }
+#discountsTable td, #loansTable td, #retiredTable td, #festiveWorksTable td { vertical-align: top; }
+#retiredTable td .btn + .btn, #discountsTable td .btn + .btn { margin-top: 4px; }
+#loansTable td .btn + .btn { margin-top: 4px; }
+#festiveWorksTable td .btn + .btn { margin-top: 4px; }
+.loans-toolbar-hint { margin-top: 8px; }
+input:disabled, select:disabled { background: #F3EFE7; color: #7A6F6A; cursor: not-allowed; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+td.warn-cell { color: #8A1F1B; font-weight: 800; background: #FBECEA; }
+
+/* ---------- Periodo de prueba: pago individual por calendario ---------- */
+.prob-cal-layout { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+.prob-cal-box { flex: 0 0 380px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: #FFFDF8; }
+.prob-cal-side { flex: 1 1 280px; min-width: 260px; }
+.prob-calendar-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.prob-calendar-head b { min-width: 150px; text-align: center; text-transform: capitalize; color: var(--brand); }
+.prob-calendar { display: grid; grid-template-columns: repeat(7, minmax(40px, 1fr)); gap: 5px; }
+.pc-dow { text-align: center; font-size: 11px; font-weight: 800; color: var(--muted); padding: 2px 0; }
+.pc-empty { min-height: 44px; }
+.pc-day { min-height: 44px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text); font-size: 12.5px; font-weight: 700; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; padding: 2px; }
+.pc-day small { font-size: 10px; font-weight: 800; }
+.pc-day.pc-pend { background: #FFF7E0; border-color: var(--gold); color: #6B4E04; }
+.pc-day.pc-pend:hover { background: #FDEFC4; }
+.pc-day.pc-sel { background: var(--brand); border-color: var(--brand); color: #fff; box-shadow: 0 0 0 2px var(--gold); }
+.pc-day.pc-paid { background: #DFF3E3; border-color: #BFE3C6; color: var(--green-700); cursor: default; }
+.pc-day.pc-off { background: #F6F2EA; border-style: dashed; color: #B8ABA8; cursor: not-allowed; }
+.pc-day.pc-fest { border-width: 2px; }
+.prob-cal-legend { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 9px; font-size: 11px; color: var(--muted); }
+.prob-cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.pc-dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--border); }
+.pc-dot.pc-pend { background: #FFF7E0; border-color: var(--gold); }
+.pc-dot.pc-sel { background: var(--brand); border-color: var(--brand); }
+.pc-dot.pc-paid { background: #DFF3E3; border-color: #BFE3C6; }
+.pc-dot.pc-fest { background: #fff; border-color: var(--brand); border-width: 2px; }
+.pc-dot.pc-off { background: #F6F2EA; border-style: dashed; }
+.prob-pay-summary { margin: 12px 0 10px; padding: 9px 11px; background: var(--cream); border: 1px dashed var(--gold); border-radius: 9px; font-size: 12.5px; line-height: 1.45; }
+.prob-pay-summary b { color: var(--brand); }
+.prob-cal-side .modal-warning { margin-top: 6px; margin-bottom: 10px; }
+
+/* ---------- Historial ---------- */
+.history-table td { vertical-align: top; }
+.history-table .badge { white-space: normal; text-align: left; }
+.hist-detail { min-width: 300px; max-width: 580px; }
+.hist-main { font-weight: 700; color: var(--text); white-space: normal; }
+.hist-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; white-space: normal; }
+.hist-orig { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+.hist-orig summary { cursor: pointer; font-weight: 700; color: var(--brand-700); }
+.hist-orig div { margin-top: 3px; white-space: pre-wrap; }
+.history-original { background: #F6F2EA; border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px; color: #5B4A45; white-space: pre-wrap; margin-top: 4px; }
+#historyEditDetails { font-family: inherit; font-size: 13px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; resize: vertical; background: #fff; color: var(--text); }
+#historyEditDetails:focus { outline: none; border-color: var(--brand); box-shadow: 0 0 0 2px rgba(59,2,16,.12); }
+@media (max-width: 760px) { .prob-cal-box { flex: 1 1 100%; } }
+

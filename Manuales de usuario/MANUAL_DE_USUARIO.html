@@ -31,9 +31,9 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <h2>Sistema de Control Horario y Nómina</h2>
 <div class="brand">Huevos El Granjero</div>
 <table class="meta">
-<tr><td>Versión del manual</td><td>1.13</td></tr>
+<tr><td>Versión del manual</td><td>1.16</td></tr>
 <tr><td>Versión del sistema</td><td>0.18.0</td></tr>
-<tr><td>Fecha</td><td>26 de diciembre de 2026</td></tr>
+<tr><td>Fecha</td><td>29 de diciembre de 2026</td></tr>
 <tr><td>Dirigido a</td><td>Personal nuevo, cuentas de Usuarios y Administrador</td></tr>
 </table>
 <p class="small"><em>Documento de uso interno. Léalo completo antes de operar el sistema.</em></p>
@@ -44,14 +44,14 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>1</td><td>Introducción y alcance</td><td>Para qué sirve el sistema y a quién está dirigido.</td></tr>
 <tr><td>2</td><td>Puesta en marcha</td><td>Cómo iniciar la aplicación y requisitos básicos.</td></tr>
 <tr><td>3</td><td>Navegación general</td><td>Descripción de las pestañas y su uso.</td></tr>
-<tr><td>4</td><td>Empleados y grupos de nómina</td><td>Creación, edición, bajas y grupo planta/prueba.</td></tr>
+<tr><td>4</td><td>Empleados y grupos de nómina</td><td>Creación, edición, bajas, reincorporación y grupo planta/prueba.</td></tr>
 <tr><td>5</td><td>Asistencia, permisos y novedades</td><td>Registro diario, soportes y revisión de novedades.</td></tr>
-<tr><td>6</td><td>Reglas de nómina</td><td>Sueldos, aportes, descuentos y tipos de novedad.</td></tr>
-<tr><td>7</td><td>Nómina de planta</td><td>Resumen quincenal, revisión y exportaciones.</td></tr>
-<tr><td>8</td><td>Nómina de periodo de prueba</td><td>Pago semanal de 7 días y control de pagos.</td></tr>
+<tr><td>6</td><td>Reglas de nómina</td><td>Sueldos, aportes, descuentos, sanción semanal y tipos de novedad.</td></tr>
+<tr><td>7</td><td>Nómina de planta, descuentos y préstamos</td><td>Resumen quincenal, días, exportaciones, descuentos, préstamos y retiro.</td></tr>
+<tr><td>8</td><td>Nómina de periodo de prueba</td><td>Pago individual por días con calendario, cargo Aux. Bodega Antiguo y pase a planta.</td></tr>
 <tr><td>9</td><td>Pase a planta</td><td>Promoción manual y efectos del cambio.</td></tr>
 <tr><td>10</td><td>Cierre de quincena</td><td>Requisitos y reclasificación de Remunerado sin soporte.</td></tr>
-<tr><td>11</td><td>Exportaciones y comprobantes</td><td>CSV, Excel, PDF, ZIP e índice de soportes.</td></tr>
+<tr><td>11</td><td>Exportaciones y comprobantes</td><td>CSV, Excel, PDF, ZIP, índice de soportes e historial de cambios.</td></tr>
 <tr><td>12</td><td>Normas de uso y seguridad</td><td>Responsabilidades, respaldos y protección de datos.</td></tr>
 <tr><td>13</td><td>Solución de problemas</td><td>Casos frecuentes y cómo resolverlos.</td></tr>
 <tr><td>14</td><td>Glosario</td><td>Términos usados en el sistema.</td></tr>
@@ -61,7 +61,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 </table>
 <h1 class="pagebreak">1. Introducción y alcance</h1>
 <p>Este manual explica el uso diario del Sistema de Control Horario y Nómina de Huevos El Granjero. Está dirigido al personal nuevo que registrará asistencia, novedades, pagos y reportes.</p>
-<p>El sistema controla dos grupos de nómina: Planta y Periodo de prueba. Permite registrar empleados, asistencia, permisos, vacaciones, incapacidades, sanciones, bonos y pagos semanales de prueba; también genera reportes en CSV, Excel, PDF y ZIP.</p>
+<p>El sistema controla dos grupos de nómina: Planta y Periodo de prueba. Permite registrar empleados, asistencia, permisos, vacaciones, incapacidades, sanciones, bonos y pagos individuales de prueba por días; también genera reportes en CSV, Excel, PDF y ZIP.</p>
 <p>Alcance: el manual describe la operación del programa. Las decisiones laborales, contables, fiscales y legales deben ser validadas por la administración y el asesor correspondiente.</p>
 <h2>1.1 Antes de empezar</h2>
 <ul>
@@ -88,17 +88,19 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <table>
 <tr><th>Pestaña</th><th>Uso principal</th></tr>
 <tr><td>Inicio</td><td>Resumen general, indicadores y accesos rápidos.</td></tr>
-<tr><td>Empleados</td><td>Crear, editar, activar o desactivar empleados y gestionar sus accesos.</td></tr>
+<tr><td>Empleados</td><td>Crear, editar, activar, dar de baja o reincorporar empleados y gestionar sus accesos.</td></tr>
+<tr><td>Retirados</td><td>Empleados dados de baja con su último retiro, motivo, saldo a liquidación por préstamos y botón Reincorporar.</td></tr>
 <tr><td>Asistencia y llegada</td><td>Registrar entrada, salida, comida, novedad y puntualidad del día; resumen del personal, autoguardado y resumen mensual de cumplimiento con detalle diario.</td></tr>
 <tr><td>Marcación QR y alertas</td><td>Configurar sedes, radio permitido, ver marcas del día y alertas de ubicación.</td></tr>
-<tr><td>Novedades</td><td>Revisar novedades, soportes y descuentos por quincena o mes.</td></tr>
+<tr><td>Novedades</td><td>Revisar novedades, soportes y descuentos por quincena o mes; editar o eliminar desde el detalle por empleado.</td></tr>
 <tr><td>Permisos</td><td>Registrar permisos por rango de fechas, editar novedades y subir soportes.</td></tr>
 <tr><td>Bonos y cumplimiento</td><td>Ranking de puntualidad, postulación del top 5 y bonos individuales.</td></tr>
-<tr><td>Descuentos</td><td>Registrar descuentos manuales por motivo (préstamos, rotura, compras, vales u otro).</td></tr>
-<tr><td>Nómina - Planta</td><td>Resumen quincenal, exportaciones, cierre y <b>Valores de nómina por año</b> (planta y periodo de prueba).</td></tr>
-<tr><td>Nómina - Periodo de prueba</td><td>Resumen, pago semanal, pagos y pase a planta.</td></tr>
-<tr><td>Domingos y festivos</td><td>Cargar, agregar o quitar festivos de Colombia y registrar domingos o festivos trabajados con pago adicional.</td></tr>
-<tr><td>Historial</td><td>Auditoría de cambios y eventos, con el usuario que los realizó.</td></tr>
+<tr><td>Descuentos</td><td>Registrar descuentos manuales por motivo (rotura, compra de huevo, vales u otro), editarlos o eliminarlos; al elegir Préstamos abre el formulario del préstamo.</td></tr>
+<tr><td>Préstamos</td><td>Varios préstamos por empleado, plan de cuotas quincenales o mensuales, pagos, abonos extraordinarios, edición, anulación, formato PDF y soportes.</td></tr>
+<tr><td>Nómina - Planta</td><td>Resumen quincenal con días y desglose de devengos/deducciones, exportaciones, cierre y <b>Valores de nómina por año</b> (planta y periodo de prueba).</td></tr>
+<tr><td>Nómina - Periodo de prueba</td><td>Resumen quincenal, pago individual por días con calendario, historial de pagos, empleados en prueba (incluye cargo Aux. Bodega Antiguo) y pase a planta.</td></tr>
+<tr><td>Domingos y festivos</td><td>Cargar, agregar o quitar festivos de Colombia, registrar domingos o festivos trabajados e historial de adicionales con Editar y Eliminar registro.</td></tr>
+<tr><td>Historial</td><td>Registro detallado de cambios y eventos, con el usuario, el módulo y la acción; filtros por módulo, acción, texto y fechas; Editar detalle conservando el original.</td></tr>
 </table>
 <p>En la cabecera están los botones <b>Cambiar contraseña</b> y <b>Cerrar sesión</b>. El nombre y el rol visible aparecen junto al reloj.</p>
 <p>También puede abrir una pestaña directamente con el hash de la dirección, por ejemplo <code>/#reports</code> o <code>/#payroll</code>.</p>
@@ -133,8 +135,9 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Conductor</td><td>Planta</td><td>$58.363,50</td><td>$249.095/mes</td></tr>
 <tr><td>Auxiliar de bodega en periodo de prueba</td><td>Prueba</td><td>$70.000,00</td><td>No</td></tr>
 <tr><td>Conductor en periodo de prueba</td><td>Prueba</td><td>$80.000,00</td><td>No</td></tr>
+<tr><td>Aux. Bodega Antiguo</td><td>Prueba</td><td>$85.000,00</td><td>No</td></tr>
 </table>
-<p>Importante: el nombre del cargo debe seleccionarse exactamente del desplegable. Un texto libre distinto se tratará como planta.</p>
+<p>Importante: el nombre del cargo debe seleccionarse exactamente del desplegable. Un texto libre distinto se tratará como planta. El cargo <b>Aux. Bodega Antiguo</b> es personal de bodega que se sigue pagando por día en la pestaña <b>Nómina - Periodo de prueba</b> (sin auxilio ni bono); su tarifa es <b>editable por año</b> en <b>Nómina - Planta → Valores de nómina</b> (valor 2026: <b>$85.000/día</b>). Al pasar a planta, el cargo normal queda como <b>Auxiliar de Bodega</b>.</p>
 <p>En el formulario también puede registrar los datos de seguridad social del empleado: <b>EPS</b> y <b>Fondo de pensiones</b>. Son textos libres opcionales de máximo 80 caracteres; si los deja vacíos aparecen como guion (<code>-</code>) en la tabla y en el PDF resumen. La tabla de Empleados tiene columnas amplias para EPS y Fondo de pensiones, y al desplazarse hacia la derecha la columna <b>Acciones</b> permanece fija.</p>
 <h2>4.2 Editar, desactivar y reactivar</h2>
 <p>En la columna <b>Acciones</b> de la tabla de Empleados (fija a la derecha al desplazar la tabla) cada fila tiene un botón <b>⋮</b> (tres puntos). Al pulsarlo se abre un menú con:</p>
@@ -145,11 +148,13 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <ul>
 <li><b>Motivo de la baja:</b> Retiro voluntario, Terminación de contrato, Despido u Otro (si elige Otro, escriba el motivo).</li>
 <li><b>Fecha de baja:</b> editable; por defecto es el día actual y no permite fechas futuras. Puede registrar una fecha anterior si la novedad se reporta después (por ejemplo, la persona renunció el viernes y se registra el lunes con fecha del viernes).</li>
-<li>Al confirmar, el empleado queda <b>Inactivo</b> y la fecha y el motivo se usan para la novedad de Renuncia o Baja en Novedades.</li>
+<li><b>Aviso de préstamos:</b> si el empleado tiene préstamos activos, el modal muestra el saldo de cada uno y el total que pasará como <b>saldo a liquidación</b> por préstamos. El descuento por nómina se detiene y el saldo queda registrado; si no tiene, indica «Sin saldo de préstamos pendiente para liquidación».</li>
+<li>Al confirmar, el empleado queda <b>Inactivo</b> y la fecha y el motivo se usan para la novedad de Renuncia o Baja en Novedades. Queda en la pestaña <b>Retirados</b>.</li>
 </ul>
-<li><b>Reactivar:</b> aparece cuando el empleado está Inactivo; vuelve a ponerlo Activo para que aparezca en los procesos.</li>
+<li><b>Reincorporar:</b> aparece cuando el empleado está Inactivo (también en la pestaña <b>Retirados</b>). Conserva la misma ficha (cédula, cargo, EPS, fondo, historial) y pide la <b>fecha de reingreso</b>, que debe ser posterior al último retiro y no futura. Se crea una nueva vinculación desde esa fecha: la nómina y los reportes lo incluyen desde el reingreso; la quincena del retiro conserva solo los días trabajados hasta la fecha de retiro y las quincenas posteriores anteriores al reingreso no lo incluyen. Los préstamos anteriores quedan en liquidación y la nueva vinculación <b>inicia sin esa deuda</b>.</li>
 </ul>
 <p>El menú se cierra al elegir una opción, al hacer clic fuera o con la tecla <b>Escape</b>. La baja o renuncia aparece automáticamente en Novedades como Renuncia o Baja, en la quincena de la fecha de retiro. Los cambios quedan registrados en Historial.</p>
+<p><b>Efecto del retiro en reportes y nómina:</b> el empleado se excluye de los reportes posteriores a la quincena de retiro. En la quincena que contiene la fecha de retiro solo se liquidan los días trabajados hasta esa fecha (días base prorrateados). Si se reincorpora, ocurre lo mismo con la nueva fecha de ingreso. El detalle de préstamos y saldo a liquidación está en la sección 7.4.</p>
 <h1 class="pagebreak">5. Asistencia, permisos y novedades</h1>
 <h2>5.1 Registrar asistencia y llegada</h2>
 <ul>
@@ -189,12 +194,12 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <li>Renuncias y bajas: aparecen como Renuncia o Baja en la fecha de retiro registrada en Empleados, con estado Registrado y sin descuento.</li>
 </ul>
 <p>Las <b>tarjetas KPI</b> de Novedades son clicables: <b>Novedades registradas</b>, <b>Con anexo</b>, <b>Faltan anexo</b>, <b>Empleados con novedad</b> y <b>Descuento total</b> abren un modal con el detalle que suma ese total (por ejemplo, los empleados con al menos una novedad o los descuentos que suman el total). Las filas «Sin novedad», aunque se incluyan en la tabla con el filtro correspondiente, no se suman en esas tarjetas.</p>
-<p>En la tabla <b>Validación por empleado</b> la columna <b>Horas desc.</b> suma las horas descontadas del periodo (por ejemplo, las 2 horas de un retardo) y el botón <b>Ver detalle</b> abre las novedades de ese empleado (fecha, tipo, horas descontadas, días descontados, valor, anexo, estado y observación).</p>
+<p>En la tabla <b>Validación por empleado</b> la columna <b>Horas desc.</b> suma las horas descontadas del periodo (por ejemplo, las 2 horas de un retardo) y la columna <b>Sanc. (días)</b> muestra los días de Falta injustificada y Suspensión más los dominicales semanales de planta. El botón <b>Ver detalle</b> abre las novedades de ese empleado (fecha, tipo, horas descontadas, días descontados, valor, anexo, estado y observación) y, en cada fila, los botones <b>Editar</b> y <b>Eliminar</b>. Al guardar la edición o eliminar una novedad desde ese modal, el modal y la tabla principal se refrescan automáticamente; las renuncias y bajas (que provienen de la fecha de retiro) no se editan allí.</p>
 <p>La columna <b>Editado por</b> (en «Detalle de novedades» y en «Novedades registradas» de Permisos) muestra el usuario y la fecha/hora de la última edición manual del registro. Las marcas automáticas (como el inicio de jornada de un conductor o las faltas automáticas) no cuentan como edición manual; cuando el dato existe en el historial, se recupera de allí. Las filas que solo generó el sistema muestran <b>Sistema (automática)</b> y los registros antiguos sin ese dato muestran <b>Sin edición manual</b>.</p>
 <p>Renuncias y bajas: se registran en Empleados con el botón <b>⋮</b> de la columna <b>Acciones</b> (opción <b>Dar de baja</b>); el modal pide el motivo y la fecha de baja (editable, sin fechas futuras). La fecha y el motivo quedan guardados y la novedad aparece automáticamente en la quincena de la fecha de baja como Renuncia o Baja, con estado Registrado y sin descuento. No es necesario registrarla otra vez en Permisos.</p>
 <p>Si un valor no coincide, primero pulse Actualizar y luego Ctrl+F5. Las novedades se recalculan con las reglas vigentes.</p>
 <h2>5.4 Editar o eliminar registros</h2>
-<p>Los botones Editar y Eliminar están disponibles en Asistencia y llegada, en el detalle de Novedades y en la tabla Novedades registradas de Permisos. Al editar se abre un formulario con la fecha, el tipo, la entrada programada, la entrada, la salida, la comida, la observación y el soporte (en Asistencia la comida se escribe en minutos).</p>
+<p>Los botones Editar y Eliminar están disponibles en Asistencia y llegada, en el detalle de Novedades (también dentro de <b>Validación por empleado → Ver detalle</b>) y en la tabla Novedades registradas de Permisos. Al editar se abre un formulario con la fecha, el tipo, la entrada programada, la entrada, la salida, la comida, la observación y el soporte (en Asistencia la comida se escribe en minutos). Si la edición se abrió desde el modal de un empleado en Novedades, al guardar se conserva el tipo real de la novedad y, al cerrar, se vuelve a mostrar el modal actualizado con los datos recalculados.</p>
 <p><b>Empleado que sí trabajó pero no marcó:</b> si el sistema generó una <b>Falta injustificada</b> automática, en Asistencia y llegada busque la fila del empleado, pulse <b>Editar</b>, cambie el <b>Tipo</b> a <b>Retardo</b> (llegó tarde) o <b>Salida anticipada</b>, escriba la <b>Entrada</b> y la <b>Salida</b> reales y, si aplica, las <b>Horas a descontar</b> (por ejemplo 2). Pulse <b>Guardar cambios</b>: la falta automática se reemplaza y la nómina se recalcula. Solo el rol <b>Administrador</b> puede corregir las horas; el rol <b>Usuarios</b> puede editar el tipo y la observación.</p>
 <ul>
 <li>Para subir el soporte que faltaba, pulse Editar, seleccione el archivo y guarde. Si el registro era Permiso no remunerado, cámbielo a Remunerado para que la nómina vuelva a pagar el mínimo ($58.363,50/día) en lugar de descontar $85.000.</li>
@@ -231,6 +236,8 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <li><b>Quitar:</b> elimina el festivo de la lista.</li>
 <li>En los festivos no se generan faltas automáticas ni se programan permisos o vacaciones; el calendario de permisos los marca como omitidos y el resumen de nómina los cuenta como descanso.</li>
 <li>Cualquier acción sobre un festivo no laborado pide confirmación. Si un festivo cae dentro de unas vacaciones programadas, la app avisa y, tras confirmar, quita las filas de vacaciones o faltas automáticas de ese día para que se comporte como domingo.</li>
+<li><b>Registrar domingo/festivo trabajado:</b> elija empleado activo, fecha (domingo o festivo registrado), entrada, salida y una observación opcional; pulse <b>Registrar pago</b>. En planta el adicional es $52.527; en periodo de prueba es un día del cargo. Si ya existe una asistencia normal ese día, el sistema pide corregirla desde Asistencia o Novedades en lugar de sobrescribirla.</li>
+<li><b>Historial de domingos y festivos trabajados:</b> elija el mes y pulse <b>Actualizar</b>. La tabla muestra fecha, empleado, entrada, salida, horas, pago adicional, observación y quién la editó por última vez. <b>Editar</b> permite corregir fecha, horas u observación y recalcula el pago adicional; <b>Eliminar registro</b> pide confirmación, lo quita del historial y de la nómina. Ambos botones están en esta pestaña (también aplica a los registros de periodo de prueba).</li>
 </ul>
 <h2>5.8 Resumen mensual de cumplimiento</h2>
 <p>En <b>Asistencia y llegada</b>, la tarjeta <b>Resumen mensual de cumplimiento</b> evalúa las llegadas del mes por empleado con la tolerancia de la parte superior (15 minutos por omisión):</p>
@@ -272,8 +279,9 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><th>Cargo</th><th>Pago diario</th><th>Auxilio</th><th>Bono</th><th>Aportes</th></tr>
 <tr><td>Auxiliar de bodega en periodo de prueba</td><td>$70.000,00</td><td>No</td><td>No</td><td>No</td></tr>
 <tr><td>Conductor en periodo de prueba</td><td>$80.000,00</td><td>No</td><td>No</td><td>No</td></tr>
+<tr><td>Aux. Bodega Antiguo</td><td>$85.000,00</td><td>No</td><td>No</td><td>No</td></tr>
 </table>
-<p>Se paga de lunes a sábado. El pago se genera por bloques de 7 días desde el lunes y queda marcado como pagado para evitar duplicados. Al trabajar un domingo o festivo se paga un día adicional del cargo.</p>
+<p>Se paga de lunes a sábado por día laborado. El pago se registra <b>por empleado</b> seleccionando en un calendario los días que se le van a pagar (sección 8.1); cada día se puede pagar una sola vez. Al trabajar un domingo o festivo se paga un día adicional del cargo. El resumen quincenal calcula todos los días del periodo; el calendario de pagos controla qué días ya se pagaron. Los descuentos manuales registrados en la fecha de un día seleccionado se restan de ese pago.</p>
 <h2>6.3 Remunerado (incluye Falta justificada)</h2>
 <p>Remunerado y Falta justificada quedaron unificados en un solo tipo llamado Remunerado. Se paga únicamente el mínimo legal, sin auxilio de transporte y sin bono.</p>
 <table>
@@ -288,13 +296,17 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <p>El descuento de $26.636,50 corresponde a auxilio $8.303,17 + bono $18.333,33. No es un descuento de $14.000. Requiere soporte; si al cerrar la quincena no tiene anexo, se reclasifica a Permiso no remunerado.</p>
 <h2>6.4 Permiso no remunerado y sanciones</h2>
 <p>El día no pagado se descuenta por el valor completo del día: $85.000 (sueldo + auxilio + bono). Además, el neto baja exactamente $85.000 frente a un día normal porque salud y pensión se descuentan sobre los días facturados de la quincena.</p>
+<p><b>Sanción semanal (solo personal de planta):</b> aplica únicamente a <b>Falta injustificada</b> y <b>Suspensión</b>. Por cada falta o suspensión se descuenta 1 día completo y, además, <b>1 dominical por semana</b> (semana de lunes a domingo) que tenga al menos una sanción, con <b>máximo 1 dominical por semana</b> (no importa si hay una o varias faltas/suspensiones en la misma semana). En periodo de prueba las faltas y suspensiones no descuentan.</p>
+<p>El dominical vale <b>un día completo</b> del empleado: sueldo + auxilio + bono diarios ($85.000 en planta con bono). <b>Se cobra en la quincena donde cae el domingo de esa semana</b>; si ese domingo queda fuera de la vinculación (después de la fecha de retiro o antes de la fecha de reingreso), <b>no se cobra</b>. La sanción se calcula por la semana de la falta aunque los días de la sanción estén en la quincena anterior: el dominical se descuenta en la quincena del domingo.</p>
 <table>
-<tr><th>Novedad</th><th>Descuento bruto</th><th>Día adicional</th><th>Soporte</th></tr>
+<tr><th>Novedad</th><th>Descuento bruto</th><th>Día adicional semanal</th><th>Soporte</th></tr>
 <tr><td>Permiso no remunerado</td><td>$85.000 por día</td><td>No</td><td>No exige</td></tr>
-<tr><td>Falta injustificada</td><td>$85.000 por día</td><td>1 día por bloque</td><td>Sí</td></tr>
-<tr><td>Suspensión</td><td>$85.000 por día</td><td>1 día por bloque</td><td>Sí</td></tr>
+<tr><td>Falta injustificada</td><td>$85.000 por día</td><td>1 dominical por semana con al menos una falta o suspensión (solo planta)</td><td>Sí</td></tr>
+<tr><td>Suspensión</td><td>$85.000 por día</td><td>1 dominical por semana con al menos una falta o suspensión (solo planta)</td><td>Sí</td></tr>
 </table>
-<p>Ejemplo: tres días consecutivos de suspensión forman un bloque. Se cobran 3 días registrados + 1 día adicional = 4 × $85.000 = $340.000.</p>
+<p>Ejemplo 1: tres días de suspensión en la misma semana (lunes a domingo) = 3 días registrados + 1 dominical = 4 × $85.000 = $340.000.<br>
+Ejemplo 2: una falta el viernes 12 y otra el lunes 15 (misma semana, cuyo domingo es el 21) = 2 días de falta + 1 dominical; los 3 días se cobran en la quincena que contiene el domingo 21.<br>
+Ejemplo 3: si el empleado se retira el viernes 19, el domingo 21 queda después del retiro y ese dominical no se cobra; los dos días de falta sí se descuentan en la quincena.</p>
 <h2>6.5 Vacaciones e incapacidad</h2>
 <ul>
 <li>Vacaciones: se pagan al mínimo $58.363,50/día, sin auxilio ni bono. Derecho anual de 15 días hábiles (art. 186 CST). La app aplica el mínimo por decisión interna; el art. 192 CST exige salario ordinario, tema a validar con la administración.</li>
@@ -308,7 +320,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Planta</td><td>$52.527,00</td></tr>
 <tr><td>Periodo de prueba</td><td>Un día del cargo: $70.000 o $80.000</td></tr>
 </table>
-<p>Registro: en Asistencia diaria use Descanso / Festivo con entrada y salida. En periodo de prueba también puede usar el botón Registrar domingo/festivo trabajado.</p>
+<p>Registro: en Asistencia diaria use Descanso / Festivo con entrada y salida. También puede usar la tarjeta <b>Registrar domingo/festivo trabajado</b> de la pestaña <b>Domingos y festivos</b>, que guarda el adicional y lo muestra en su historial con <b>Editar</b> y <b>Eliminar registro</b>.</p>
 <p>Los festivos se administran en la pestaña <b>Domingos y festivos</b> (ver sección 5.7). Se pueden cargar los de Colombia de 2026 a 2040, agregar uno manual o quitar fechas. En un festivo no laborado no se generan faltas automáticas y cualquier acción pide confirmación.</p>
 <h2>6.7 Retardo y salida anticipada</h2>
 <p>Se descuentan por horas. La tarifa horaria de planta es $4.863,63 (mínimo ÷ 12) o $7.295,44 (mínimo ÷ 8), según la jornada del empleado. Ejemplo: 2 horas de retardo en jornada de 12 h = $9.727,25; en jornada de 8 h = $14.590,88.</p>
@@ -320,7 +332,7 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Asistencia normal</td><td>$58.363,50</td><td>Sí</td><td>Sí</td><td>$0</td><td>$0</td></tr>
 <tr><td>Remunerado / Falta justificada</td><td>$58.363,50</td><td>No</td><td>No</td><td>$26.636,50</td><td>$26.636,50</td></tr>
 <tr><td>Permiso no remunerado</td><td>$0</td><td>No</td><td>No</td><td>$85.000,00</td><td>$85.000,00</td></tr>
-<tr><td>Falta injustificada / Suspensión</td><td>$0</td><td>No</td><td>No</td><td>$85.000 + extra</td><td>$85.000 por día</td></tr>
+<tr><td>Falta injustificada / Suspensión (planta)</td><td>$0</td><td>No</td><td>No</td><td>$85.000 por día + 1 dominical por semana</td><td>$85.000 por día + $85.000 por semana con sanción</td></tr>
 <tr><td>Vacaciones</td><td>$58.363,50</td><td>No</td><td>No</td><td>$26.636,50</td><td>$26.636,50</td></tr>
 <tr><td>Incapacidad</td><td>$58.363,50 (piso)</td><td>No</td><td>No</td><td>$26.636,50</td><td>$26.636,50</td></tr>
 <tr><td>Descanso/Festivo trabajado</td><td>Normal + adicional</td><td>Según día</td><td>Según día</td><td>$0</td><td>+$52.527</td></tr>
@@ -346,39 +358,134 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <li>Un puesto solo puede tener un empleado por mes. Para corregir use Ajuste manual de puestos.</li>
 <li>La postulación no genera un pago automático en la nómina.</li>
 </ul>
-<h1 class="pagebreak">7. Nómina de planta</h1>
+<h1 class="pagebreak">7. Nómina de planta, descuentos y préstamos</h1>
 <p>Vaya a Nómina - Planta, seleccione el mes y la quincena. La pestaña muestra una tarjeta con totales y la tabla de empleados. Revise siempre antes de exportar o cerrar.</p>
 <ul>
 <li>Quincena 1: días 1 al 15.</li>
 <li>Quincena 2: días 16 al último día del mes.</li>
-<li>La tabla detalla día, auxilio, bono, salud, pensión, dominical/festivo, descuento bruto y neto.</li>
+<li>La tabla y el PDF detallan <b>días laborados, días que debía laborar (programados), días sin registro, días no laborados pagados, días base, días descontados y días a pagar</b>, los devengos (sueldo, auxilio, bono contractual, bono adicional y festivo), las deducciones (días, auxilio, bono, salud + pensión, horas, otros, <b>préstamos</b>) y el neto.</li>
 <li>Use Exportar para CSV, Excel, PDF o ZIP.</li>
 <li>Use Cerrar quincena solo después de revisar novedades y soportes.</li>
 </ul>
-<p><b>Días a pagar</b> es la suma de días-empleado de la quincena: cada empleado de planta liquida 15 días (28 empleados × 15 = 420). No es dinero ni días calendario; si alguien entra o pasa a planta a mitad de periodo, sus días se prorratean.</p>
-<p>El botón <b>Actualizar resumen</b> vuelve a calcular la quincena seleccionada con los datos actuales. El <b>PDF resumen</b> de la nómina (también el de Periodo de prueba) se genera en hoja horizontal para aprovechar el ancho e incluye las columnas <b>EPS</b> y <b>Fondo de pensiones</b> por empleado; si un dato está vacío se muestra un guion (<code>-</code>) y los nombres largos se ajustan hasta en dos líneas.</p>
+<p><b>Días de la nómina (cómo se cruzan):</b></p>
+<table>
+<tr><th>Concepto</th><th>Cómo se calcula</th></tr>
+<tr><td>Días laborados (D. lab.)</td><td>Días con trabajo registrado en la quincena según la asistencia. No incluye los domingos/festivos trabajados: esos se pagan como adicional (columna Festivo) y se muestran aparte.</td></tr>
+<tr><td>Días que debía laborar (D. prog.)</td><td>Días laborables de su jornada (L-V o L-S), sin domingos ni festivos registrados, dentro de la vinculación y del periodo.</td></tr>
+<tr><td>Días sin registro (D. sin reg.)</td><td>Días que debía laborar y no tienen ninguna marca ni novedad. Se resaltan en rojo en la tabla y deben revisarse antes de cerrar.</td></tr>
+<tr><td>Días no laborados pagados (D. no lab.)</td><td>Días no trabajados pero pagados: descanso semanal/festivo, descanso autorizado, vacaciones, remunerado, incapacidad y días no programados.</td></tr>
+<tr><td>Ausencias (descontadas sin dominical)</td><td>Permiso no remunerado de día completo + días de Falta injustificada y Suspensión.</td></tr>
+<tr><td>Dominical semanal</td><td>1 dominical por cada semana (lunes a domingo) con al menos una Falta injustificada o Suspensión, máximo 1 por semana (solo planta).</td></tr>
+<tr><td>Días base (D. base)</td><td>Días de la quincena dentro de la vinculación del empleado (15 si estuvo activo todo el periodo; se prorratea por ingreso, retiro, reingreso o pase a planta).</td></tr>
+<tr><td>Días descontados (D. desc.)</td><td>Ausencias + dominical semanal.</td></tr>
+<tr><td>Días a pagar (D. pagar)</td><td>Días base − días descontados. Es la suma de días-empleado de la quincena; no es dinero ni días calendario.</td></tr>
+</table>
+<p><b>Cómo se cruzan los días:</b> el PDF incluye un <b>Anexo de días: debía laborar vs. laborados</b> con la reconciliación por empleado:</p>
+<ul>
+<li><b>Días base = Días laborados + Días no laborados pagados + Ausencias + Días sin registro.</b></li>
+<li><b>Días descontados = Ausencias + Dominical semanal.</b></li>
+<li><b>Días a pagar = Días base − Días descontados.</b></li>
+</ul>
+<p>Ejemplo (planta, quincena completa, jornada L-S con 13 días programados): si el empleado no tuvo novedades y se le registraron 11 días trabajados, 1 domingo no marcado (descanso pagado), 1 día programado sin marca y 4 domingos, la base es 15 = 11 laborados + 4 no laborados pagados (1 descanso marcado + 3 no programados) + 0 ausencias + 1 sin registro. Si además tiene 1 falta injustificada en la semana, se descuenta 1 día de ausencia + 1 dominical semanal = 2 días: días a pagar = 15 − 2 = 13. Los domingos/festivos trabajados se pagan aparte en la columna <b>Festivo</b> y no suman en los días base.</p>
+<p>Nota práctica: si en el anexo aparece <b>Sin registro</b> mayor que cero, faltan marcas o novedades en días que el empleado debía laborar; revíselos en Asistencia o Novedades antes de cerrar la quincena. El sistema no inventa la falta: sin registro, el día se paga como no laborado (dentro de los días base).</p>
+<p><b>Devengos y deducciones verificables:</b></p>
+<ul>
+<li><b>Devengos</b> = sueldo + auxilio + bono contractual + bono adicional + festivo.</li>
+<li><b>Deducciones</b> = descuento de día + descuento de auxilio + descuento de bono + salud 4% + pensión 4% + descuento por horas (retardos/salidas) + otros descuentos + cuotas de préstamos.</li>
+<li><b>Neto = Devengos − Deducciones.</b></li>
+</ul>
+<p>El botón <b>Actualizar resumen</b> vuelve a calcular la quincena seleccionada con los datos actuales. El <b>PDF resumen</b> de la nómina (también el de Periodo de prueba) se genera en hoja horizontal para aprovechar el ancho e incluye las columnas <b>EPS</b> y <b>Fondo de pensiones</b> por empleado; si un dato está vacío se muestra un guion (<code>-</code>) y los nombres largos se ajustan hasta en dos líneas. El PDF principal separa <b>D. Lab (días laborados), D. Base, D. Desc y D. Pagar</b>, y muestra el desglose completo de devengos y deducciones (incluidos los préstamos) para que el neto sea verificable. En la página siguiente incluye el <b>Anexo de días</b> con: debía laborar, laborados, no laborados pagados, sin registro, ausencias, dominical semanal, días base, descontados, a pagar y festivos trabajados, con la fórmula del puente de días.</p>
 <h2>7.1 Valores de nómina por año (SMLMV, auxilio, bono, festivo y periodo de prueba)</h2>
-<p>La app guarda los valores de nómina de cada año en una tabla y los usa automáticamente en los meses de ese año. El año <b>2026</b> viene cargado con SMMLV $1.750.905/mes, auxilio $249.095/mes, bono no prestacional $550.000/mes, festivo trabajado de planta $52.527, auxiliar en periodo de prueba $70.000/día y conductor en periodo de prueba $80.000/día. El botón <b>Valores de nómina</b> de la pestaña <b>Nómina - Planta</b> (solo visible para el rol <b>Administrador</b>) abre la configuración:</p>
-<p>1. En la tabla se ven los años configurados con sus seis valores. Al abrir se propone el año siguiente (por ejemplo 2027). 2. En <b>Configurar año</b> elija el año y revise los valores. Si el año aún no existe, se precargan los valores efectivos heredados del último año configurado; si ya existe, se cargan los suyos. 3. Escriba <b>SMLMV mensual</b>, <b>Auxilio transporte/mes</b>, <b>Bono no prestacional/mes</b>, <b>Festivo trabajado planta</b>, <b>Auxiliar prueba ($/día)</b> y <b>Conductor prueba ($/día)</b>, y pulse <b>Guardar valores</b>. La app calcula sola: sueldo diario (SMLMV ÷ 30), auxilio diario, bono diario ($/30), salud y pensión (4 % + 4 % sobre el SMLMV), total del día y neto. Las dos tarifas de prueba son el pago diario del cargo en periodo de prueba (sin auxilio ni bono). 4. Pulse <b>Aplicar a empleados</b> en la fila del año para actualizar las fichas. Se abre una <b>vista previa</b> con cada empleado activo (planta y periodo de prueba) y el cambio de su tarifa o sueldo (valor actual → nuevo). Al confirmar:</p>
+<p>La app guarda los valores de nómina de cada año en una tabla y los usa automáticamente en los meses de ese año. <b>Todos los valores son editables por año</b> (a fin de año se configuran los nuevos sueldos y tarifas). El año <b>2026</b> viene cargado con SMMLV $1.750.905/mes, auxilio $249.095/mes, bono no prestacional $550.000/mes, festivo trabajado de planta $52.527, auxiliar en periodo de prueba $70.000/día, conductor en periodo de prueba $80.000/día y <b>Aux. Bodega Antiguo $85.000/día</b>. El botón <b>Valores de nómina</b> de la pestaña <b>Nómina - Planta</b> está disponible para las cuentas de administración (<b>Administrador</b> y <b>Usuarios</b>) y abre la configuración:</p>
+<p>1. En la tabla se ven los años configurados con sus siete valores (SMLMV, auxilio, bono, festivo de planta y las tres tarifas diarias de periodo de prueba). Al abrir se propone el año siguiente (por ejemplo 2027). 2. En <b>Configurar año</b> elija el año y revise los valores. Si el año aún no existe, se precargan los valores efectivos heredados del último año configurado; si ya existe, se cargan los suyos. 3. Escriba <b>SMLMV mensual</b>, <b>Auxilio transporte/mes</b>, <b>Bono no prestacional/mes</b>, <b>Festivo trabajado planta</b>, <b>Auxiliar prueba ($/día)</b>, <b>Conductor prueba ($/día)</b> y <b>Aux. Bodega Antiguo ($/día)</b>, y pulse <b>Guardar valores</b>. La app calcula sola: sueldo diario (SMLMV ÷ 30), auxilio diario, bono diario ($/30), salud y pensión (4 % + 4 % sobre el SMLMV), total del día y neto. Las tres tarifas de prueba (auxiliar, conductor y Aux. Bodega Antiguo) son el pago diario del cargo en periodo de prueba (sin auxilio ni bono). 4. Pulse <b>Aplicar a empleados</b> en la fila del año para actualizar las fichas. Se abre una <b>vista previa</b> con cada empleado activo (planta y periodo de prueba) y el cambio de su tarifa o sueldo (valor actual → nuevo). Al confirmar:</p>
 <ul>
 <li><b>Planta:</b> actualiza sueldo diario, auxilio y bono; quien tenga <b>bono 0</b> lo conserva.</li>
-<li><b>Periodo de prueba:</b> actualiza la tarifa diaria del cargo (auxiliar o conductor); sigue sin auxilio ni bono.</li>
+<li><b>Periodo de prueba:</b> actualiza la tarifa diaria del cargo (auxiliar, conductor o Aux. Bodega Antiguo); sigue sin auxilio ni bono.</li>
 <li>Los empleados inactivos no se tocan.</li>
 </ul>
 <p>5. La nómina, los descuentos, las novedades y los pagos de prueba usan el año del mes que se está liquidando: enero de 2027 toma los valores de 2027; diciembre de 2026 sigue usando los de 2026 aunque 2027 ya esté configurado. Si un año no está configurado, se heredan los valores del último año anterior configurado. 6. Los empleados nuevos toman por defecto el sueldo, auxilio, bono o tarifa de prueba del año de su fecha de ingreso. El pase a planta toma los valores de planta del año de la fecha efectiva del pase. 7. Si cambia los valores de un año que ya se usó, los resúmenes de ese año se recalculan con los nuevos valores; revise antes de cerrar nómina. La calculadora de Empleados y las ayudas de montos muestran los valores del año actual (las tablas de este manual resumen 2026 como referencia).</p>
-<p>Solo el <b>Administrador</b> puede guardar valores o aplicarlos a empleados; el rol <b>Usuarios</b> no ve el botón.</p>
-<h1 class="pagebreak">8. Nómina de periodo de prueba</h1>
-<p>Vaya a Nómina - Periodo de prueba para ver el resumen quincenal, los empleados activos en prueba y los pagos semanales. Las tarifas diarias del cargo (auxiliar y conductor) se configuran por año en <b>Nómina - Planta → Valores de nómina</b> (sección 7.1); los pagos semanales y el pase a planta usan la tarifa del año correspondiente.</p>
-<h2>8.1 Generar pago de 7 días</h2>
+<p>Pueden guardar los valores y aplicarlos a empleados las cuentas de administración (<b>Administrador</b> y <b>Usuarios</b>); ambos roles ven el botón <b>Valores de nómina</b>. Los empleados (portal móvil) no tienen acceso a esta opción.</p>
+<h2>7.2 Descuentos manuales</h2>
+<p>En la pestaña <b>Descuentos</b> se registran descuentos manuales que se restan del neto en las nóminas de planta y periodo de prueba en el periodo correspondiente.</p>
 <ul>
-<li>Seleccione la fecha del lunes de inicio del bloque.</li>
-<li>Pulse Generar pago 7 días.</li>
-<li>El sistema calcula los días trabajados y los domingos/festivos del bloque.</li>
-<li>El pago queda marcado y no se vuelve a generar para el mismo empleado y semana.</li>
-<li>Consulte los pagos realizados en la tabla de pagos.</li>
+<li><b>Empleado, fecha, motivo, monto y observación.</b> Motivos manuales: <b>Rotura</b>, <b>Compra de huevo</b>, <b>Vales</b> u <b>Otro</b> (si elige Otro, escriba el motivo específico). El monto debe ser mayor a cero.</li>
+<li><b>Editar:</b> la tabla de descuentos registrados tiene <b>Editar</b> en cada fila. Abre un modal para corregir fecha, motivo, motivo específico, monto u observación sin eliminar y volver a crear el descuento. <b>Eliminar</b> pide confirmación. Ambos cambios quedan en Historial con el antes y el después.</li>
+<li>Al elegir el motivo <b>Préstamos</b> no se guarda un descuento manual: se muestra el <b>formulario de préstamo</b> (monto, frecuencia quincenal o mensual, número de cuotas, valor de la cuota, primera cuota, fechas de solicitud/aprobación/inicio, observación y soporte) y, al pulsar <b>Registrar préstamo</b>, se crea en el módulo de préstamos.</li>
+<li>Los descuentos de préstamos se administran únicamente desde la pestaña <b>Préstamos</b>. Los descuentos antiguos con motivo «Préstamos» se muestran solo como referencia (con <b>Eliminar</b>, sin <b>Editar</b>).</li>
+</ul>
+<h2>7.3 Préstamos</h2>
+<p>La pestaña <b>Préstamos</b> administra los préstamos de los empleados. Se permiten <b>varios préstamos por empleado</b> (solo empleados activos).</p>
+<p><b>Registrar un préstamo:</b></p>
+<ol>
+<li>Pulse <b>+ Nuevo préstamo</b> (o elija Préstamos en Descuentos).</li>
+<li>Complete empleado, concepto, monto desembolsado, frecuencia, número de cuotas, valor de la cuota y primera cuota. El sistema propone el valor de la cuota = monto ÷ número de cuotas; puede ajustarlo.</li>
+<li>Complete fechas de solicitud, aprobación e inicio, observación y, si lo tiene, el <b>soporte firmado</b> (foto o PDF; se guarda en <code>comprobantes de nomina/prestamos/</code>).</li>
+<li>Pulse <b>Guardar préstamo</b>. El sistema programa las cuotas según la frecuencia.</li>
+</ol>
+<p><b>Frecuencia y cuotas:</b></p>
+<ul>
+<li><b>Quincenal:</b> 1 cuota por quincena (periodos 1–15 y 16–fin de mes), una cada quincena.</li>
+<li><b>Mensual:</b> 1 cuota por mes (conserva la quincena de la primera cuota).</li>
+<li>La <b>última cuota se ajusta</b> para que la suma de las cuotas sea exactamente el monto del préstamo. La cuota × número de cuotas no puede ser menor que el monto ni la cuota demasiado alta para el número de cuotas.</li>
+<li>Cada cuota tiene periodo, fecha, valor, pagado, saldo, estado (pendiente, parcial, pagada, anulada o liquidación) y origen del pago.</li>
+</ul>
+<p><b>Pagos y abonos:</b></p>
+<ul>
+<li>En la tabla, <b>Administrar</b> abre el detalle del préstamo con el plan de cuotas y el historial de pagos y abonos.</li>
+<li><b>Pago de cuota:</b> se aplica a las cuotas pendientes en orden; si sobra, se toma como abono extraordinario.</li>
+<li><b>Abono extraordinario:</b> abona a la primera cuota pendiente y puede dejarla parcial; se permite en cualquier momento y queda en el historial.</li>
+<li>No se permite registrar un pago mayor que el saldo pendiente. El pago puede llevar método, notas y soporte opcional.</li>
+<li><b>Cierre de quincena:</b> al cerrar la quincena en la nómina, las cuotas pendientes o parciales de ese periodo de los préstamos activos de empleados activos se marcan como <b>pagadas por nómina</b> automáticamente. El mensaje de cierre informa cuántas cuotas y por qué valor se pagaron. La cuota del periodo también se descuenta en la nómina (columna <b>Préstamos</b> del resumen y del PDF).</li>
+<li>Si un empleado se retira, sus cuotas pendientes pasan a <b>liquidación</b> y dejan de descontarse (ver sección 7.4).</li>
+</ul>
+<p><b>Editar, anular y eliminar:</b></p>
+<ul>
+<li><b>Editar:</b> si el préstamo <b>no tiene pagos</b>, puede reprogramar monto, frecuencia, número de cuotas, valor de la cuota y primera cuota, además de concepto, fechas, observación y soporte. Si <b>ya tiene pagos</b>, esos campos de valor quedan bloqueados y solo se editan concepto, fechas, observación y soporte (para cambiar condiciones use Anular y registre uno nuevo).</li>
+<li><b>Anular:</b> anula las cuotas pendientes, condona el saldo y conserva el historial de pagos. El préstamo queda en estado Anulado.</li>
+<li><b>Eliminar:</b> solo se permite si no tiene pagos registrados. Con pagos, use Anular.</li>
+<li>Todo cambio queda en Historial.</li>
+</ul>
+<p><b>Formato y exportación:</b></p>
+<ul>
+<li><b>Formato PDF</b> (botón en la tabla o en el detalle) genera el formato del préstamo con el nombre legal <b>INVERSIONES AVICOLA EL GRANJERO SAS</b>, datos del empleado y del préstamo, plan de cuotas, pagos realizados, nota de autorización y firmas.</li>
+<li>El <b>ZIP + soportes</b> de la nómina incluye la carpeta <code>prestamos/</code> con <code>INDICE_prestamos.csv</code> y, por cada préstamo, el formato en PDF (<code>formato_prestamo_&lt;id&gt;.pdf</code>), <code>pagos_realizados.csv</code> y la foto o PDF del soporte firmado y de los pagos.</li>
+</ul>
+<h2>7.4 Retiro, saldo a liquidación y reincorporación</h2>
+<ul>
+<li>Al dar de baja a un empleado (ver sección 4.2), la nómina y los reportes lo excluyen de las quincenas posteriores; en la quincena del retiro solo se liquidan los días trabajados hasta la fecha de retiro (días base prorrateados). El empleado pasa a la pestaña <b>Retirados</b>.</li>
+<li><b>Préstamos al retiro:</b> el descuento por nómina se detiene. Las cuotas pendientes pasan a estado <b>liquidación</b>, el préstamo se cierra y el saldo pendiente queda registrado como <b>saldo a liquidación</b>. El modal de baja muestra el saldo por préstamo y el total antes de confirmar; la pestaña <b>Retirados</b> muestra el último retiro, el motivo y el saldo a liquidación (con el botón <b>Ver préstamos</b>).</li>
+<li><b>Alcance actual:</b> el sistema solo registra y muestra el saldo a descontar en la liquidación. El cálculo completo de la liquidación (prestaciones, vacaciones y demás conceptos) queda pendiente para una etapa futura.</li>
+<li><b>Reincorporar:</b> desde <b>Retirados</b> o del menú <b>⋮</b> de Empleados (empleado inactivo) se abre un modal con la fecha de reingreso (posterior al último retiro y no futura). Se conserva la misma ficha y se crea una nueva vinculación desde esa fecha; la nómina y los reportes lo incluyen desde el reingreso. <b>Inicia sin deuda</b> de préstamos: los préstamos anteriores quedan en liquidación y no se descuentan en la nueva vinculación.</li>
+</ul>
+<h1 class="pagebreak">8. Nómina de periodo de prueba</h1>
+<p>Vaya a Nómina - Periodo de prueba para ver el resumen quincenal, el <b>pago individual por días</b>, los pagos registrados, los empleados activos en prueba y el botón para crear un empleado en prueba. Las tarifas diarias del cargo se configuran por año en <b>Nómina - Planta → Valores de nómina</b> (sección 7.1) para los cargos de prueba (2026: auxiliar $70.000, conductor $80.000 y <b>Aux. Bodega Antiguo $85.000/día</b>); el pase a planta usa la tarifa del año correspondiente.</p>
+<h2>8.1 Pago individual por días (calendario)</h2>
+<p>El pago por semana en grupo fue reemplazado por el pago <b>individual por empleado</b>:</p>
+<ol>
+<li>En la tarjeta <b>Pago individual por días</b> elija el <b>Empleado</b> y el <b>Mes a pagar</b>; pulse <b>Cargar calendario</b> (o cambie el mes con ◀ ▶).</li>
+<li>El calendario muestra los días del mes:</li>
+<ul>
+<li><b>Amarillo (pendiente):</b> día trabajado de lunes a sábado que se puede pagar; el valor es la tarifa diaria del cargo.</li>
+<li><b>Con borde doble y ★ (festivo trabajado):</b> domingo o festivo trabajado; se paga como un día adicional.</li>
+<li><b>Verde con ✓ (pagado):</b> día ya pagado; no se puede volver a seleccionar.</li>
+<li><b>Gris discontinuo:</b> día sin asistencia pagable (sin marca, ausencia, vacaciones, falta, etc.).</li>
+</ul>
+<li>Haga clic en los días que va a pagar; se marcan en color vino. Puede usar <b>Seleccionar todos los pendientes</b> o <b>Quitar selección</b>.</li>
+<li>Revise el resumen: días seleccionados, valor de los días, descuentos manuales de esas fechas (si los hay) y <b>Total a pagar</b>.</li>
+<li>Indique la <b>Fecha de pago</b> y una <b>Observación</b> si lo necesita, y pulse <b>Registrar pago de días seleccionados</b>.</li>
+<li>El pago queda en la tabla <b>Pagos individuales registrados</b> con los días pagados, número de días, valor de los días, descuentos y total.</li>
+</ol>
+<p>Reglas del pago individual:</p>
+<ul>
+<li>Solo son pagables los días con asistencia trabajada válida (Ninguna, Retardo o Salida anticipada con trabajo) de <b>lunes a sábado</b>, los <b>Descanso autorizado</b> de lunes a sábado y los <b>Descanso / Festivo trabajados</b> (domingos o festivos). Las faltas, permisos, vacaciones o incapacidades no son días pagables en prueba.</li>
+<li>Un día solo se puede pagar una vez: si intenta pagarlo de nuevo el sistema lo rechaza e indica en qué pago quedó.</li>
+<li><b>Anular</b> un pago elimina el registro y deja sus días disponibles para volver a seleccionarlos; la anulación queda en el Historial.</li>
+<li>Si existen <b>pagos semanales anteriores</b> (sistema anterior de 7 días), al actualizar la base se convierten automáticamente en un pago individual con sus días ya marcados como pagados y aparecen como «Pago semanal anterior (migrado)». No es necesario volver a pagarlos.</li>
+<li>Los descuentos manuales (Rotura, Vales, Otro) cuya fecha coincida con un día seleccionado se restan del total de ese pago; los préstamos se controlan en su propio módulo.</li>
+<li>La tabla <b>Personal en periodo de prueba</b> muestra a los empleados activos de prueba (incluido <b>Aux. Bodega Antiguo</b>). El botón <b>+ Nuevo empleado en prueba</b> abre el formulario de Empleados con el cargo <b>Aux. Bodega Antiguo</b> preseleccionado y sueldo sugerido del año (2026: <b>$85.000/día</b>, editable en Valores de nómina); puede cambiar el cargo en el desplegable.</li>
 </ul>
 <h2>8.2 Registrar domingo o festivo trabajado</h2>
-<p>Use el botón Registrar domingo/festivo trabajado, seleccione empleado, fecha, entrada y salida. Se agrega un día del cargo al bloque correspondiente.</p>
+<p>Vaya a la pestaña <b>Domingos y festivos</b> (sección 5.7) y use la tarjeta <b>Registrar domingo/festivo trabajado</b>: seleccione empleado activo, fecha (domingo o festivo registrado), entrada, salida y observación opcional. Se agrega un día del cargo al bloque correspondiente. Debajo, el <b>historial de domingos y festivos trabajados</b> del mes permite <b>Editar</b> (fecha, horas u observación, recalculando el pago) y <b>Eliminar registro</b>.</p>
 <h1 class="pagebreak">9. Pase a planta</h1>
 <p>El pase a planta es manual y solo se realiza desde Nómina - Periodo de prueba.</p>
 <ul>
@@ -393,24 +500,40 @@ code { background: #f2f2f2; padding: 0 1mm; }
 </ul>
 <h1 class="pagebreak">10. Cierre de quincena</h1>
 <p>El cierre revisa las novedades de la quincena. Si un Remunerado no tiene soporte, se reclasifica a Permiso no remunerado. Por eso debe adjuntar los anexos antes de cerrar.</p>
+<p>Además, al cerrar la quincena se <b>marcan como pagadas por nómina</b> las cuotas de préstamos pendientes o parciales de ese periodo en préstamos activos de empleados activos. El mensaje de cierre indica cuántas cuotas y por qué valor se pagaron (o «sin cuotas de préstamo pendientes en la quincena»). Si el empleado fue retirado, sus cuotas ya pasaron a liquidación y no se descuentan.</p>
 <p>Lista de chequeo antes de cerrar:</p>
 <ul>
 <li>Todas las novedades del periodo están registradas.</li>
 <li>Los Remunerado, Vacaciones, Incapacidad, Falta injustificada y Suspensión tienen soporte.</li>
-<li>Se revisaron los descuentos en Novedades.</li>
-<li>Se revisaron los totales de la nómina.</li>
-<li>Se exportó una copia para archivo.</li>
+<li>Se revisaron los descuentos en Novedades y en la pestaña Descuentos.</li>
+<li>Se revisaron las cuotas de préstamos del periodo y el resumen de nómina (días y devengos/deducciones).</li>
+<li>Se exportó una copia para archivo (incluido el ZIP con soportes y préstamos).</li>
 </ul>
 <h1 class="pagebreak">11. Exportaciones y comprobantes</h1>
 <p>Cada nómina permite exportar CSV, Excel, PDF y ZIP. Los nombres incluyen el grupo, el mes y la quincena, por ejemplo <code>nomina_planta_2026-11_q1.xlsx</code> o <code>nomina_prueba_2026-11_q2.pdf</code>.</p>
 <ul>
-<li>CSV: datos para revisión o integración.</li>
+<li>CSV: datos para revisión o integración, con columnas de días laborados, días programados (debía laborar), no laborados pagados, sin registro, ausencias, dominical semanal, base, descontados y a pagar, además de devengos, deducciones, cuota de préstamos y neto.</li>
 <li>Excel: reporte con hojas de Resumen, Novedades y Bonos.</li>
-<li>PDF: reporte formal para archivo o impresión. El resumen de nómina se genera en hoja horizontal e incluye <b>EPS</b> y <b>Fondo de pensiones</b> por empleado.</li>
-<li>ZIP: reportes + comprobantes del periodo.</li>
-<li>El ZIP incluye <code>comprobantes/INDICE_comprobantes.csv</code> con empleado, código, fechas, novedad, observación, ruta original y estado.</li>
+<li>PDF: reporte formal para archivo o impresión. El resumen de nómina se genera en hoja horizontal e incluye <b>EPS</b> y <b>Fondo de pensiones</b> por empleado. El PDF principal separa <b>D. Lab (días laborados), D. Base, D. Desc y D. Pagar</b>, y muestra el desglose completo de devengos (sueldo, auxilio, bono contractual, bono adicional, festivo) y deducciones (días, auxilio, bono, salud + pensión, retardos, otros y <b>préstamos</b>) para que el neto sea verificable (neto = devengos − deducciones). Incluye además el <b>Anexo de días</b> con la reconciliación: <b>Días base = días laborados + días no laborados pagados + ausencias + días sin registro</b>; <b>días descontados = ausencias + dominical semanal</b>; <b>días a pagar = días base − días descontados</b>; y una columna de <b>festivos trabajados</b> (pago adicional fuera de la base).</li>
+<li>ZIP + soportes: reportes de nómina e historial de novedades + <code>comprobantes/</code> del periodo + <code>prestamos/</code> con el formato PDF del préstamo, los pagos realizados y la foto o PDF del soporte firmado.</li>
+<li>El ZIP incluye <code>comprobantes/INDICE_comprobantes.csv</code> con empleado, código, fechas, novedad, observación, ruta original y estado, y <code>prestamos/INDICE_prestamos.csv</code> con los préstamos incluidos.</li>
 </ul>
 <p>Verifique siempre el grupo exportado: Planta o Periodo de prueba. Los comprobantes se filtran por el grupo de la nómina.</p>
+<h2>11.1 Historial de cambios</h2>
+<p>La pestaña <b>Historial</b> registra lo que se crea, edita, elimina o registra en el sistema (empleados, asistencia y novedades, permisos, descuentos, préstamos, pagos de prueba, bonos, festivos, cierre de quincena, valores de nómina, accesos y cuentas, entre otros).</p>
+<ul>
+<li><b>Columnas:</b> Fecha y hora, Usuario, Módulo, Acción, Detalle, Editado y Acciones. El módulo y la acción se muestran en español (por ejemplo, «Préstamos · Registró pago»); el detalle se divide en partes (empleado, datos del cambio, valores antes → después).</li>
+<li><b>Empleado relacionado:</b> cuando el registro corresponde a un empleado, se muestra su nombre aunque el detalle no lo incluya.</li>
+<li><b>Filtros:</b> por <b>Módulo</b>, por <b>Acción</b>, por <b>texto</b> (empleado, detalle o usuario), por <b>rango de fechas</b> y por cantidad de registros (últimos 100, 300, 1000 o 3000). <b>Limpiar filtros</b> restablece la vista.</li>
+<li><b>Editar:</b> cada fila tiene <b>Editar</b>, que abre un modal con los datos del registro (fecha, usuario, módulo, acción) y un campo para corregir el <b>Detalle</b>. Al guardar:</li>
+<ul>
+<li>Se conserva el <b>detalle original</b> (se puede ver en «Ver detalle original»).</li>
+<li>Se registra quién y cuándo editó (columna <b>Editado</b>).</li>
+<li>La edición también queda como un nuevo registro en el Historial («Editó registro del historial»).</li>
+<li>El detalle no puede quedar vacío y admite hasta 2000 caracteres. Use <b> | </b> para separar las partes del detalle (por ejemplo: <code>Empleado | Cambio | Valor</code>).</li>
+</ul>
+<li><b>Registros anteriores:</b> los movimientos antiguos se muestran con las mismas etiquetas y filtros; si no tienen nombre de empleado relacionado, el detalle original se conserva tal cual.</li>
+</ul>
 <h1 class="pagebreak">12. Normas de uso y seguridad</h1>
 <ul>
 <li>Acceso solo para personal autorizado por la administración.</li>
@@ -433,7 +556,11 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Un empleado no aparece en la nómina correcta</td><td>Cargo mal seleccionado.</td><td>Revise el cargo en Empleados; el grupo se deriva del cargo.</td></tr>
 <tr><td>Falta anexo</td><td>No se adjuntó soporte.</td><td>Adjunte el archivo en Asistencia o Permisos y vuelva a revisar Novedades.</td></tr>
 <tr><td>No deja cerrar la quincena</td><td>Hay Remunerado sin soporte o datos pendientes.</td><td>Complete los anexos y revise Novedades antes de cerrar.</td></tr>
-<tr><td>No genera el pago semanal</td><td>El bloque ya fue pagado o la fecha no es lunes.</td><td>Consulte pagos y seleccione el lunes correcto.</td></tr>
+<tr><td>En el calendario de prueba un día aparece gris (no pagable)</td><td>Ese día no tiene asistencia trabajada válida: es domingo/festivo sin trabajar, una ausencia, vacaciones, falta o no tiene marca.</td><td>Registre o corrija la asistencia en Asistencia y llegada o Novedades; el día se habilita si es trabajado de lunes a sábado (o domingo/festivo trabajado).</td></tr>
+<tr><td>El sistema no deja pagar un día de prueba</td><td>Ese día ya fue pagado en otro pago individual o en un pago semanal anterior migrado.</td><td>Revise el calendario (día verde con ✓) y la tabla Pagos individuales registrados; si necesita corregir, use Anular y vuelva a seleccionar.</td></tr>
+<tr><td>No encuentro el pago semanal</td><td>El pago por semana en grupo fue reemplazado por el pago individual por días.</td><td>Use la tarjeta Pago individual por días; los pagos semanales antiguos aparecen como «Pago semanal anterior (migrado)».</td></tr>
+<tr><td>El cargo Aux. Bodega Antiguo no aparece al crear un empleado</td><td>El formulario se abrió antes de actualizar la página.</td><td>Pulse Ctrl+F5; también puede usar el botón + Nuevo empleado en prueba en la pestaña Nómina - Periodo de prueba, que lo preselecciona con $85.000/día.</td></tr>
+<tr><td>Un registro del Historial no tiene el detalle correcto</td><td>Se digitó mal o quedó incompleto.</td><td>En Historial use Editar en esa fila, corrija el detalle y guarde; el detalle original y la edición quedan registrados.</td></tr>
 <tr><td>El PDF/Excel no descarga</td><td>Bloqueo de ventana emergente o error del navegador.</td><td>Permita descargas/ventanas y reintente.</td></tr>
 <tr><td>La app no abre</td><td>El servidor no está corriendo o el puerto está ocupado.</td><td>Ejecute de nuevo <code>run.bat</code> y revise la ventana del servidor.</td></tr>
 <tr><td>Olvidé la contraseña de administración</td><td>La cuenta no tiene recuperación por correo.</td><td>Pida al Administrador que use <b>Restablecer clave</b> en <b>Cuentas de administración</b>; la clave por defecto es <code>12345678</code>.</td></tr>
@@ -446,6 +573,14 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>El botón «Ver resumen» no muestra datos</td><td>El mes seleccionado no tiene registros o la pestaña está desactualizada.</td><td>Elija el mes, pulse <b>Ver resumen</b>; si sigue vacío, pulse <b>Cargar día</b> o Ctrl+F5.</td></tr>
 <tr><td>Una falta injustificada automática aparece para alguien que sí trabajó</td><td>El empleado no marcó con el QR o el portal.</td><td>En Asistencia y llegada, <b>Editar</b> la fila, cambiar <b>Tipo</b> a <b>Retardo</b> o <b>Salida anticipada</b>, escribir entrada, salida y horas a descontar, y <b>Guardar cambios</b>.</td></tr>
 <tr><td>No se ven los cambios nuevos aunque ya se actualizó el programa</td><td>Caché antigua del navegador.</td><td>Pulse <b>Ctrl+F5</b> una vez; la app ya envía los archivos sin caché.</td></tr>
+<tr><td>El desplegable de empleado en Descuentos o Préstamos está vacío</td><td>Faltó actualizar la pestaña después de cargar empleados.</td><td>Pulse <b>Ctrl+F5</b> o cambie de pestaña y vuelva a entrar; solo se listan empleados activos para préstamos.</td></tr>
+<tr><td>La cuota del préstamo no aparece en la nómina</td><td>El préstamo está anulado, en liquidación o la cuota es de otro periodo.</td><td>Revise el plan de cuotas en <b>Préstamos → Administrar</b> y que el periodo de la cuota coincida con la quincena.</td></tr>
+<tr><td>No deja editar monto, cuotas o frecuencia de un préstamo</td><td>El préstamo ya tiene pagos registrados.</td><td>Edite solo concepto, fechas, observación o soporte; para cambiar condiciones use <b>Anular</b> y registre uno nuevo.</td></tr>
+<tr><td>No deja eliminar un préstamo</td><td>Tiene pagos registrados.</td><td>Use <b>Anular</b> para conservar el historial.</td></tr>
+<tr><td>El dominical semanal no se ve en esta quincena</td><td>El domingo de la semana de la sanción cae en la quincena siguiente o quedó fuera de la vinculación.</td><td>Revise la sección 6.4: el dominical se cobra en la quincena donde cae el domingo; si el domingo es posterior al retiro o anterior al reingreso, no se cobra.</td></tr>
+<tr><td>Un empleado retirado sigue apareciendo en la nómina</td><td>Se está mirando una quincena anterior o el retiro tiene fecha posterior al periodo.</td><td>Confirme la fecha de retiro en <b>Retirados</b>; el empleado se excluye de las quincenas posteriores y en la del retiro se prorratean los días hasta esa fecha.</td></tr>
+<tr><td>El saldo del préstamo de un retirado no se descuenta</td><td>Al retirar, el préstamo pasa a liquidación y no se descuenta por nómina.</td><td>Consulte el <b>saldo a liquidación</b> en <b>Retirados</b>; al reincorporar se inicia sin esa deuda.</td></tr>
+<tr><td>Un préstamo cambió de forma inesperada al editar la cuota</td><td>Al escribir monto o número de cuotas, la cuota se calcula automáticamente.</td><td>Si escribe la cuota manualmente, el sistema respeta su valor; revise el resumen que aparece debajo del formulario.</td></tr>
 </table>
 <h1 class="pagebreak">14. Glosario</h1>
 <table>
@@ -460,8 +595,18 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>Auxilio de transporte</td><td>Pago no prestacional para desplazamiento.</td></tr>
 <tr><td>Bono no prestacional</td><td>Pago interno que no suma para IBC.</td></tr>
 <tr><td>Neto</td><td>Valor a pagar después de descuentos y aportes.</td></tr>
-<tr><td>Sanción</td><td>Falta injustificada o Suspensión con día adicional por bloque.</td></tr>
-<tr><td>Bloque</td><td>Días consecutivos de sanción; genera un día adicional.</td></tr>
+<tr><td>Sanción</td><td>Falta injustificada o Suspensión: 1 día por cada una + 1 dominical por semana (lunes a domingo) con al menos una sanción, máximo 1 por semana; solo planta.</td></tr>
+<tr><td>Dominical semanal</td><td>Día adicional de sanción equivalente a un día completo (sueldo + auxilio + bono) que se cobra en la quincena donde cae el domingo de la semana sancionada, si el domingo está dentro de la vinculación.</td></tr>
+<tr><td>Días base</td><td>Días de la quincena dentro de la vinculación del empleado (se prorratea por ingreso, retiro o reingreso).</td></tr>
+<tr><td>Días a pagar</td><td>Días base − días descontados.</td></tr>
+<tr><td>Vinculación</td><td>Periodo de trabajo de un empleado en la empresa (ingreso, retiro y reincorporación).</td></tr>
+<tr><td>Préstamo</td><td>Dinero entregado al empleado que se descuenta por cuotas (quincenales o mensuales), pagos manuales o al cerrar la quincena.</td></tr>
+<tr><td>Saldo a liquidación</td><td>Saldo pendiente de préstamos al retiro; queda registrado para la liquidación y no se descuenta en nómina.</td></tr>
+<tr><td>Abono extraordinario</td><td>Pago adicional a las cuotas que abona a la primera cuota pendiente y queda en el historial.</td></tr>
+<tr><td>Reincorporación</td><td>Nueva vinculación de un empleado retirado conservando su ficha, con fecha de reingreso y sin la deuda anterior de préstamos.</td></tr>
+<tr><td>Aux. Bodega Antiguo</td><td>Cargo de periodo de prueba para personal antiguo de bodega: se paga la tarifa diaria configurable por año (2026: $85.000) por día laborado, sin auxilio, bono ni aportes.</td></tr>
+<tr><td>Pago individual por días</td><td>Pago de periodo de prueba que se registra por empleado marcando en un calendario los días trabajados que se le pagan.</td></tr>
+<tr><td>Pago semanal anterior</td><td>Pago de 7 días del sistema anterior; al actualizar se convierte en un pago individual migrado con sus días ya marcados como pagados.</td></tr>
 </table>
 <h1 class="pagebreak">15. Anexo A: valores vigentes 2026 (referencia)</h1>
 <p>&gt; Los valores de cada año se configuran en <b>Nómina - Planta → Valores de nómina</b> (sección 7.1). Esta tabla resume los valores de 2026; la app usa los del año del periodo que se liquida.</p>
@@ -500,18 +645,19 @@ code { background: #f2f2f2; padding: 0 1mm; }
 </ul>
 <h2>16.2 Semanal (periodo de prueba)</h2>
 <ul>
-<li>Seleccionar el lunes del bloque.</li>
-<li>Generar pago 7 días.</li>
-<li>Revisar empleados, días y valores.</li>
-<li>Confirmar que el bloque quedó pagado.</li>
+<li>En <b>Nómina - Periodo de prueba</b>, tarjeta <b>Pago individual por días</b>, elegir el empleado y el mes y cargar el calendario.</li>
+<li>Seleccionar los días trabajados que se van a pagar (los pendientes aparecen en amarillo; los festivos trabajados con ★).</li>
+<li>Revisar valor de los días, descuentos y total; escribir la fecha de pago y una observación si aplica.</li>
+<li>Pulsar <b>Registrar pago de días seleccionados</b> y verificar que los días quedan en verde (pagados).</li>
 </ul>
 <h2>16.3 Quincenal</h2>
 <ul>
-<li>Revisar Novedades de la quincena.</li>
+<li>Revisar Novedades de la quincena y editarlas si hace falta (Validación por empleado → Ver detalle → Editar/Eliminar).</li>
 <li>Completar anexos faltantes.</li>
-<li>Revisar nómina de planta o prueba.</li>
-<li>Exportar copia CSV/Excel/PDF/ZIP.</li>
-<li>Cerrar la quincena.</li>
+<li>Revisar descuentos manuales y cuotas de préstamos del periodo en la pestaña <b>Préstamos</b>.</li>
+<li>Revisar nómina de planta o prueba (días base, descontados, a pagar y desglose de devengos/deducciones).</li>
+<li>Exportar copia CSV/Excel/PDF/ZIP (con soportes y préstamos).</li>
+<li>Cerrar la quincena (informa las cuotas de préstamos pagadas por nómina).</li>
 <li>Archivar reportes y soportes.</li>
 </ul>
 <h1 class="pagebreak">17. Anexo C: primer ingreso y cuentas</h1>
@@ -533,7 +679,9 @@ code { background: #f2f2f2; padding: 0 1mm; }
 <tr><td>1.11</td><td>2026-12-26</td><td>Valores de nómina por año (SMLMV, auxilio, bono y festivo de planta): configuración en Nómina - Planta, cálculo automático de derivados, vista previa y aplicación a empleados activos de planta; la nómina usa los valores del año del periodo.</td></tr>
 <tr><td>1.12</td><td>2026-12-26</td><td>Tarifas diarias de periodo de prueba (auxiliar y conductor) configurables por año en Valores de nómina; la vista previa y Aplicar a empleados incluyen a los activos de prueba; cálculos, pagos semanales y alta de empleados usan la tarifa del año.</td></tr>
 <tr><td>1.13</td><td>2026-12-26</td><td>Faltas automáticas: al marcar entrada se reemplazan por normal o Retardo; se pueden quitar en bloque las del día si la estación falló y no se regeneran al eliminar o corregir una falta automática. «Editado por» distingue Sistema (automática) y Sin edición manual. Explicación de Días a pagar.</td></tr>
+<tr><td>1.14</td><td>2026-12-29</td><td>PDF y resumen de nómina con días laborados/base/descontados/a pagar y desglose completo de devengos y deducciones (incluye préstamos). Sanción semanal solo planta: 1 día por Falta injustificada o Suspensión + 1 dominical por semana (lunes a domingo) con al menos una sanción, cobrado en la quincena del domingo y solo si está dentro de la vinculación. Editar/Eliminar novedades desde el modal Validación por empleado con refresco automático. Préstamos: formulario al elegir Préstamos en Descuentos, varios préstamos por empleado, cuotas quincenales/mensuales, pagos manuales, abonos extraordinarios, pago automático al cerrar quincena, edición, anulación, formato PDF con INVERSIONES AVICOLA EL GRANJERO SAS y exportación en ZIP con soportes. Editar descuentos manuales. Historial de domingos/festivos trabajados con Editar y Eliminar registro. Pestaña Retirados y reincorporación con fecha de reingreso; al retiro los préstamos pasan a saldo a liquidación y al reincorporar se inicia sin deuda. Anexo de días en el PDF y columnas nuevas en Excel/CSV/resumen para cruzar días: debía laborar (L-V/L-S sin festivos), laborados (sin domingos/festivos trabajados), no laborados pagados, sin registro, ausencias y dominical semanal; puente: Días base = laborados + no laborados pagados + ausencias + sin registro; días a pagar = base − (ausencias + dominical semanal).</td></tr>
+<tr><td>1.15</td><td>2026-12-29</td><td>Periodo de prueba: se quita el pago semanal en grupo (Generar pago 7 días) y se reemplaza por el <b>pago individual por días</b> con calendario (seleccionar empleado, mes y días trabajados; cada día se paga una sola vez; descuentos manuales del día restados; anular pago libera los días; los pagos semanales anteriores se migran como pagados). Nuevo cargo <b>Aux. Bodega Antiguo</b> a <b>$85.000/día</b> y botón <b>+ Nuevo empleado en prueba</b>. Historial mejorado: etiquetas de módulo y acción, empleado relacionado, detalle por partes, filtros por módulo/acción/texto/fechas, y <b>Editar</b> detalle conservando el original y auditando la edición; registros de empleados, asistencia, bajas y pagos individuales más específicos.</td></tr>
+<tr><td>1.16</td><td>2026-12-29</td><td>Valores de nómina editables también por el rol <b>Usuarios</b> (administrador): el botón <b>Valores de nómina</b> y los endpoints de guardar/aplicar aceptan Administrador y Usuarios. Nueva tarifa anual <b>Aux. Bodega Antiguo</b> (2026: $85.000/día) incluida en la tabla y el formulario de Valores de nómina, en la vista previa y en Aplicar a empleados, en las altas según el año de ingreso, en el resumen y en el calendario de pagos de prueba; el historial registra los valores guardados/aplicados con esa tarifa.</td></tr>
 </table>
-<p>Soporte: consulte con el administrador del sistema o el área contable de Huevos El Granjero.</p>
 <p><b>Soporte:</b> consulte con el administrador del sistema o el área contable de Huevos El Granjero.</p>
 </body></html>

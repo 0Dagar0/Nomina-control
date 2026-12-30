@@ -42,12 +42,14 @@
 <nav>
   <button data-tab="dashboard" class="active">Inicio</button>
   <button data-tab="employees">Empleados</button>
+  <button data-tab="retirados">Retirados</button>
   <button data-tab="attendance">Asistencia y llegada</button>
   <button data-tab="marcacion">Marcación QR y alertas</button>
   <button data-tab="novelties">Novedades (quincena / mes)</button>
   <button data-tab="permits">Permisos (rango de fechas)</button>
   <button data-tab="bonuses">Bonos y cumplimiento</button>
   <button data-tab="discounts">Descuentos</button>
+  <button data-tab="loans">Préstamos</button>
   <button data-tab="reports">Nómina - Planta</button>
   <button data-tab="payroll">Nómina - Periodo de prueba</button>
   <button data-tab="festivos">Domingos y festivos</button>
@@ -107,25 +109,28 @@
       <ol>
         <li><b>Empleados:</b> elige el cargo y la jornada (8 o 12 horas); el sueldo y el auxilio se asignan solos. Hay dos grupos: <b>planta</b> y <b>periodo de prueba</b>. El pase a planta es manual, desde la pestaña <b>Nómina - Periodo de prueba</b>, con fecha efectiva editable.</li>
         <li><b>Asistencia y llegada:</b> elige la fecha, escribe entrada/salida y el tipo de ausencia. El sistema calcula horas, descuentos y puntualidad en la misma tabla. Los <b>conductores</b> registran <b>Inicio de jornada</b> (su hora de inicio cuenta para el cumplimiento) y además pueden marcar salida/regreso de almuerzo y salida final, que son solo informativas. Si se trabaja un domingo/festivo, marca <b>Descanso / Festivo</b> con entrada y salida: planta recibe $52.527 adicionales y prueba recibe un día más según su cargo.</li>
-        <li><b>Descuentos de nómina:</b> el día de planta vale <b>$85.000</b> con bono ($58.363,50 + $8.303,17 + bono/30) o <b>$66.666,67</b> sin bono; en prueba se descuenta la tarifa diaria del cargo ($70.000 / $80.000). Remunerado y falta justificada se unifican: se paga solo el mínimo ($58.363,50), sin auxilio ni bono. El descuento se aplica por día laboral y según la jornada del empleado (8 h o 12 h).</li>
+        <li><b>Descuentos de nómina:</b> el día de planta vale <b>$85.000</b> con bono ($58.363,50 + $8.303,17 + bono/30) o <b>$66.666,67</b> sin bono; en prueba se descuenta la tarifa diaria del cargo (2026: $70.000 / $80.000 / Aux. Bodega Antiguo $85.000). Los sueldos, el auxilio, el bono, el festivo y las tarifas diarias son <b>editables por año</b> en <b>Nómina - Planta → Valores de nómina</b> (pueden editarlos las cuentas Administrador y Usuarios). Remunerado y falta justificada se unifican: se paga solo el mínimo ($58.363,50), sin auxilio ni bono. El descuento se aplica por día laboral y según la jornada del empleado (8 h o 12 h).</li>
+        <li><b>Sanción semanal:</b> aplica solo a <b>Falta injustificada</b> y <b>Suspensión</b>, solo a personal de <b>planta</b>. Por cada falta/suspensión se descuenta 1 día y, además, <b>1 dominical por semana</b> (lunes a domingo) con al menos una sanción, máximo 1 por semana. El dominical vale un día completo (sueldo + auxilio + bono diarios) y se cobra en la quincena donde cae ese domingo; si el domingo queda fuera de la vinculación (después del retiro o antes del reingreso), no se cobra. En prueba las faltas y suspensiones no descuentan.</li>
         <li><b>Permisos (calendario o rango):</b> haz clic en los días del calendario para elegir varios, incluso no seguidos; los días de descanso se omiten y se informan. También puedes usar Desde–Hasta, adjuntar foto o PDF y consultar la tabla de reglas. En <b>Novedades registradas</b> se listan todas las novedades del rango (con contador) y puedes editar tipo, horas, observación o soporte.</li>
         <li><b>Empleados sin celular o sin datos:</b> crea su acceso y asígnale un <b>PIN personal</b> desde Empleados → Acceso («Asignar PIN»); con cédula + PIN puede marcar en la <b>estación fija</b>. Si tampoco hay dispositivo o red, el administrador registra la asistencia manualmente en la pestaña <b>Asistencia</b> (o el inicio de jornada del conductor).</li>
         <li><b>Novedades:</b> consulta por quincena o mes las novedades registradas, cuáles tienen anexo y cuáles lo necesitan. Puedes editar o eliminar cada registro desde la tabla.</li>
         <li><b>Puntualidad:</b> el resultado (cumple / medio / no cumple) se calcula en la misma pestaña de asistencia y alimenta el resumen mensual y el bono por cumplimiento.</li>
         <li><b>Bono por cumplimiento:</b> es <b>manual</b>. Tú eliges quién ocupa el 1.° a 5.° puesto cada mes.</li>
-        <li><b>Nóminas:</b> hay dos pestañas separadas. Cada una genera su quincena 1–15 o 16–fin de mes en Excel, PDF o ZIP con el desglose de día, auxilio, bono, salud, pensión y dominical.</li>
+        <li><b>Nóminas:</b> hay dos pestañas separadas. Cada una genera su quincena 1–15 o 16–31 en Excel, PDF o ZIP con el desglose completo: <b>días laborados, días base, días descontados y días a pagar</b>, devengos (sueldo, auxilio, bono, bono adicional, festivos) y deducciones (días, auxilio, bono, salud, pensión, retardos, otros y préstamos) para que el neto sea verificable.</li>
+        <li><b>Descuentos y préstamos:</b> en Descuentos puedes <b>editar</b> o eliminar un descuento manual. Al elegir el motivo <b>Préstamos</b> se abre el formulario de préstamo (monto, frecuencia quincenal o mensual, número y valor de cuotas, primera cuota, fechas, observación y soporte). Los préstamos se administran en la pestaña <b>Préstamos</b>: varios por empleado, cuotas que se pagan manualmente, con abono extraordinario o automáticamente al <b>cerrar la quincena</b>; incluye formato PDF con el nombre legal <b>INVERSIONES AVICOLA EL GRANJERO SAS</b>, historial de pagos y exportación en el ZIP con soportes.</li>
+        <li><b>Retiro y reincorporación:</b> al dar de baja se registra la fecha de retiro; el empleado se excluye de los reportes posteriores a la quincena de retiro y queda en la pestaña <b>Retirados</b>. Si tenía préstamos activos, el descuento se detiene y el saldo queda registrado como <b>saldo a liquidación</b>. Al <b>reincorporar</b> se conserva la misma ficha y se crea una nueva vinculación con fecha de reingreso; inicia sin deuda de préstamos.</li>
       </ol>
       <div class="chips">
         <span class="chip" id="chipPlantDaily">Planta $85.000/día c/ bono · $66.666,67 sin bono</span>
-        <span class="chip red">Sanción: día completo + 1 día por bloque</span>
+        <span class="chip red">Sanción: 1 día por falta/suspensión + 1 dominical semanal</span>
         <span class="chip gold">Remunerado: solo mínimo</span>
         <span class="chip green" id="chipFestive">Dominical $52.527</span>
-        <span class="chip">Prueba $70.000 / $80.000</span>
+        <span class="chip" id="chipProbation">Prueba $70.000 / $80.000 · Aux. Bodega Antiguo $85.000</span>
         <span class="chip">Conductores: inicio cuenta para cumplimiento</span>
       </div>
       <div class="tip">
-        <b>Conservación:</b> la información no se borra automáticamente. Los empleados retirados quedan como <b>Inactivo</b> con fecha y motivo.
-        Los soportes se guardan en <b>comprobantes de nómina/&lt;fecha&gt;/</b>.
+        <b>Conservación:</b> la información no se borra automáticamente. Los empleados retirados quedan como <b>Inactivo</b> con fecha y motivo, visibles en <b>Retirados</b>.
+        Los soportes se guardan en <b>comprobantes de nómina/&lt;fecha&gt;/</b> y los de préstamos en <b>comprobantes de nómina/prestamos/</b>.
       </div>
     </div>
   </section>
@@ -280,6 +285,36 @@
             </tr>
           </thead>
           <tbody id="salaryTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= RETIRADOS ================= -->
+  <section id="tab-retirados" class="tab-panel">
+    <div class="card">
+      <h2>Empleados retirados</h2>
+      <div class="row tight">
+        <div><label>Buscar por nombre, código o cédula</label><input type="text" id="retSearch" placeholder="Ej: Martha"></div>
+        <div class="fit"><button class="btn secondary" id="btnRetSearch">Buscar</button></div>
+        <div class="fit"><button class="btn secondary" id="btnRetRefresh">Actualizar</button></div>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Aquí quedan los empleados dados de baja. <b>Reincorporar</b> conserva la misma ficha (cédula, cargo, EPS, antecedentes)
+        y crea una nueva vinculación desde la fecha de reingreso; la nómina y los reportes lo incluyen desde esa fecha y ya no
+        aparece en la quincena de retiro ni en las siguientes. Los préstamos activos al retiro se detienen y el saldo queda como
+        <b>saldo a liquidación</b>; al reincorporarse inicia sin esa deuda.
+      </div>
+      <div class="hint" id="retSummary" style="margin-top:6px">—</div>
+      <div class="table-wrap" style="margin-top:10px; max-height:60vh">
+        <table>
+          <thead>
+            <tr>
+              <th>Empleado</th><th>Cargo</th><th>Grupo</th><th>Fecha retiro</th><th>Motivo</th>
+              <th class="num">Saldo a liquidación</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="retiredTable"></tbody>
         </table>
       </div>
     </div>
@@ -457,12 +492,16 @@
     <div class="card">
       <h2>Validación por empleado</h2>
       <div class="hint" id="novRuleHint">—</div>
+      <div class="hint">
+        En <b>Ver detalle</b> puedes <b>Editar</b> o <b>Eliminar</b> cada novedad de ese empleado; al guardar o eliminar,
+        el detalle y la tabla se actualizan automáticamente. Las renuncias y bajas provienen de la fecha de retiro y no se editan aquí.
+      </div>
       <div class="table-wrap" style="max-height:52vh">
         <table>
           <thead>
             <tr>
               <th>Empleado</th><th>Cargo</th><th class="num">Vac.</th><th class="num">Incap.</th>
-              <th class="num">Susp. (días)</th><th class="num">Permisos</th><th class="num">Fallas</th>
+              <th class="num" title="Sanciones de planta en el periodo: días de Falta injustificada + Suspensión + 1 dominical por semana con al menos una sanción">Sanc. (días)</th><th class="num">Permisos</th><th class="num">Fallas</th>
               <th class="num">Ret./Sal.</th><th class="num" title="Horas descontadas por retardos o salidas anticipadas">Horas desc.</th>
               <th class="num">Renunc.</th><th class="num">Total nov.</th>
               <th class="num">Sin anexo</th><th>Validación</th><th>Detalle</th>
@@ -542,7 +581,7 @@
         Si registras la novedad <b>Remunerado</b> sin soporte, al cerrar la quincena se convierte en
         <b>Permiso no remunerado</b> y se descuenta el día según el grupo del empleado:
         planta $85.000 con bono ($58.363,50 + $8.303,17 + bono/30; $66.666,67 sin bono) o
-        prueba la tarifa diaria de su cargo ($70.000 / $80.000).
+        prueba la tarifa diaria de su cargo (2026: $70.000 / $80.000 / Aux. Bodega Antiguo $85.000; tarifas configurables por año en Valores de nómina).
       </div>
     </div>
 
@@ -579,13 +618,13 @@
           <thead><tr><th>Tipo</th><th>¿Descuenta?</th><th>Detalle</th></tr></thead>
           <tbody>
             <tr><td>Permiso no remunerado</td><td><span class="badge active">Sí</span></td><td>Día completo según el grupo del empleado. Planta: $85.000/día = sueldo $58.363,50 + auxilio $8.303,17 + bono/30 ($18.333,33 con bono de $550.000; $66.666,67 sin bono). Prueba: tarifa diaria del cargo ($70.000 / $80.000). Solo aplica en días laborales y según su jornada (8 h o 12 h)</td></tr>
-            <tr><td>Falta injustificada</td><td><span class="badge active">Sí</span></td><td>Sanción: día completo según el grupo (planta $85.000 con bono o $66.666,67 sin bono; prueba tarifa del cargo) + 1 día adicional por bloque/sanción</td></tr>
+            <tr><td>Falta injustificada</td><td><span class="badge active">Sí (planta)</span></td><td>Sanción solo planta: día completo ($85.000 con bono o $66.666,67 sin bono) + 1 dominical por semana (lunes a domingo) con al menos una falta o suspensión, máximo 1 por semana. El dominical vale un día completo y se cobra en la quincena donde cae ese domingo, solo si está dentro de la vinculación. En prueba no descuenta.</td></tr>
             <tr><td>Remunerado / Falta justificada</td><td><span class="badge gold">Mínimo</span></td><td>Se paga solo el mínimo ($58.363,50/día); en planta se descuentan auxilio + bono, en prueba no se descuenta. Sin anexo pasa a no remunerado</td></tr>
             <tr><td>Vacaciones</td><td><span class="badge active">Sí</span></td><td>Mínimo $58.363,50/día, sin auxilio ni bono. Derecho: 15 días hábiles/año</td></tr>
             <tr><td>Incapacidad</td><td><span class="badge active">Sí</span></td><td>2/3 del salario con piso mínimo, sin auxilio ni bono</td></tr>
             <tr><td>Retardo</td><td><span class="badge gold">Horas</span></td><td>Indica horas de retardo y horas a descontar; tarifa según el empleado (jornal diario ÷ su jornada de 8 h o 12 h)</td></tr>
             <tr><td>Salida anticipada</td><td><span class="badge gold">Horas</span></td><td>Indica las horas faltantes y las horas a descontar; misma tarifa horaria del empleado</td></tr>
-            <tr><td>Suspensión</td><td><span class="badge active">Sí</span></td><td>Sanción: día completo según el grupo del empleado + 1 día por bloque continuo</td></tr>
+            <tr><td>Suspensión</td><td><span class="badge active">Sí (planta)</span></td><td>Sanción solo planta: día completo + 1 dominical por semana (lunes a domingo) con al menos una falta o suspensión, máximo 1 por semana, cobrado en la quincena del domingo si está dentro de la vinculación. En prueba no descuenta.</td></tr>
             <tr><td>Descanso / Festivo</td><td><span class="badge neutral">No</span></td><td>Sin asistencia no descuenta; si se labora genera pago adicional</td></tr>
             <tr><td>Conductores</td><td><span class="badge gold">Inicio</span></td><td>Registran <b>inicio de jornada</b> (la hora de inicio cuenta para el cumplimiento), <b>salida/regreso de almuerzo</b> y <b>salida final</b>. Almuerzo y salida son solo informativos: no afectan horas ni descuentos</td></tr>
           </tbody>
@@ -593,7 +632,10 @@
       </div>
       <div class="hint" style="margin-top:10px">
         Requieren anexo: Remunerado, Vacaciones, Incapacidad, Falta injustificada y Suspensión.
-        La pestaña <b>Novedades</b> muestra cuáles no lo tienen.
+        La pestaña <b>Novedades</b> muestra cuáles no lo tienen.<br>
+        <b>Sanción semanal (solo planta):</b> Falta injustificada y Suspensión descuentan 1 día cada una + 1 dominical por semana
+        (lunes a domingo) con al menos una sanción (máximo 1 por semana). El dominical vale un día completo (sueldo + auxilio + bono)
+        y se cobra en la quincena donde cae el domingo; si el domingo queda fuera de la vinculación (después del retiro o antes del reingreso), no se cobra.
       </div>
     </div>
   </section>
@@ -630,11 +672,37 @@
         <div><label>Fecha</label><input type="date" id="festiveDate"></div>
         <div><label>Entrada</label><input type="time" id="festiveEntry" value="07:00"></div>
         <div><label>Salida</label><input type="time" id="festiveExit" value="19:00"></div>
+        <div style="flex:1.5"><label>Observación (opcional)</label><input type="text" id="festiveObservation" placeholder="Ej: Reemplazo de turno"></div>
         <div class="fit"><button class="btn success" id="btnSaveFestive">Registrar pago</button></div>
       </div>
       <div class="hint" style="margin-top:10px">
-        En planta se paga <b>$52.527</b> adicionales; en periodo de prueba se paga un día más
-        según su tarifa ($70.000 o $80.000). Se suma al pago de la semana correspondiente.
+        Solo aplica para un domingo o un festivo registrado y para empleados activos. En planta se paga <b>$52.527</b> adicionales;
+        en periodo de prueba se paga un día más según su tarifa ($70.000 o $80.000). Se suma al pago de la semana correspondiente.
+        Si ya existe una asistencia normal ese día, corrígela desde Asistencia o Novedades en lugar de sobrescribirla.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Historial de domingos y festivos trabajados</h2>
+      <div class="row tight">
+        <div style="flex:0 0 190px"><label>Mes</label><input type="month" id="festiveMonth"></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadFestiveWorks">Actualizar</button></div>
+      </div>
+      <div class="hint" id="festiveWorksHint" style="margin-top:8px">—</div>
+      <div class="table-wrap" style="margin-top:10px; max-height:55vh">
+        <table>
+          <thead>
+            <tr>
+              <th>Fecha</th><th>Empleado</th><th>Entrada</th><th>Salida</th>
+              <th class="num">Horas</th><th class="num">Pago adicional</th>
+              <th>Observación</th><th>Editado por</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="festiveWorksTable"></tbody>
+        </table>
+      </div>
+      <div class="hint" style="margin-top:8px">
+        <b>Editar</b> permite corregir fecha, horas u observación y recalcula el pago adicional; <b>Eliminar registro</b> lo quita del historial y de la nómina.
       </div>
     </div>
   </section>
@@ -664,16 +732,47 @@
       <div class="row" id="discCustomRow" style="display:none">
         <div style="flex:2"><label>Motivo del descuento</label><input type="text" id="discCustomReason" placeholder="Especifica el motivo"></div>
       </div>
-      <div class="row" style="margin-top:10px">
+      <div class="row" style="margin-top:10px" id="discAmountRow">
         <div style="flex:2"><label>Monto a descontar ($)</label><input type="number" id="discAmount" min="0" step="1000" value="0"></div>
         <div style="flex:2"><label>Observación (opcional)</label><input type="text" id="discNotes"></div>
         <div class="fit"><button class="btn success" id="btnSaveDiscount">Guardar descuento</button></div>
         <div class="fit"><button class="btn secondary" id="btnDiscClear">Limpiar</button></div>
       </div>
+
+      <div id="discLoanBox" class="hidden" style="margin-top:12px; border-top:1px dashed var(--border); padding-top:12px">
+        <div class="row tight">
+          <div><label>Monto del préstamo ($) *</label><input type="number" id="loanAmount" min="0" step="1000" value="0"></div>
+          <div><label>Frecuencia de pago *</label>
+            <select id="loanFrequency">
+              <option value="quincenal">Quincenal (1 cuota por quincena)</option>
+              <option value="mensual">Mensual (1 cuota por mes)</option>
+            </select>
+          </div>
+          <div><label>Número de cuotas *</label><input type="number" id="loanCount" min="1" max="120" step="1" value="1"></div>
+          <div><label>Valor de la cuota ($) *</label><input type="number" id="loanInstallment" min="0" step="1000" value="0"></div>
+          <div><label>Primera cuota *</label><input type="date" id="loanFirstDate"></div>
+        </div>
+        <div class="row tight" style="margin-top:8px">
+          <div><label>Fecha de solicitud</label><input type="date" id="loanRequestDate"></div>
+          <div><label>Fecha de aprobación</label><input type="date" id="loanApprovalDate"></div>
+          <div><label>Fecha de inicio</label><input type="date" id="loanStartDate"></div>
+          <div style="flex:1.5"><label>Concepto</label><input type="text" id="loanConcept" maxlength="120" value="Préstamo"></div>
+        </div>
+        <div class="row tight" style="margin-top:8px">
+          <div style="flex:2"><label>Observación</label><input type="text" id="loanNotes" maxlength="300"></div>
+          <div style="flex:2"><label>Soporte firmado (foto o PDF, opcional)</label><input type="file" id="loanFile" accept="image/*,.pdf"></div>
+        </div>
+        <div class="hint" id="loanFormHint" style="margin-top:8px">—</div>
+        <div class="actions">
+          <button class="btn success" id="btnSaveDiscountLoan" type="button">Registrar préstamo</button>
+        </div>
+      </div>
+
       <div class="hint" style="margin-top:10px">
-        Motivos de descuento: <b>Préstamos</b>, <b>Rotura</b>, <b>Compra de huevo</b>, <b>Vales</b> u <b>Otro</b>.
-        Si elige <b>Otro</b>, debe escribir el motivo específico. El descuento se descuenta de la
-        nómina (planta o periodo de prueba) en el periodo correspondiente.
+        Motivos de descuento manual: <b>Rotura</b>, <b>Compra de huevo</b>, <b>Vales</b> u <b>Otro</b>.
+        Si elige <b>Otro</b>, debe escribir el motivo específico. Al elegir <b>Préstamos</b> se muestra el formulario del préstamo
+        (monto, frecuencia, número y valor de cuotas, primera cuota, fechas, observación y soporte) y se registra en el módulo de
+        préstamos; los descuentos de préstamos se administran desde la pestaña <b>Préstamos</b>.
       </div>
     </div>
 
@@ -697,11 +796,55 @@
       </div>
       <div class="hint" style="margin-top:10px">
         Los descuentos registrados se restan del neto a pagar en las nóminas de planta y periodo de prueba.
+        Usa <b>Editar</b> para corregir un descuento sin eliminarlo y volver a registrarlo. Los descuentos antiguos con motivo
+        <b>Préstamos</b> se muestran solo como referencia: se administran en la pestaña <b>Préstamos</b>.
       </div>
     </div>
   </section>
 
   <!-- La pestaña Bono por cumplimiento se unificó en Bonos y cumplimiento. -->
+
+  <!-- ================= PRÉSTAMOS ================= -->
+  <section id="tab-loans" class="tab-panel">
+    <div class="card">
+      <h2>Préstamos</h2>
+      <div class="row tight">
+        <div><label>Buscar empleado (nombre o código)</label><input type="text" id="loanSearch" placeholder="Ej: Martha"></div>
+        <div style="flex:0 0 200px"><label>Estado</label>
+          <select id="loanStatus">
+            <option value="">Todos los estados</option>
+            <option value="activo">Activos</option>
+            <option value="pagado">Pagados</option>
+            <option value="liquidacion">Liquidación</option>
+            <option value="anulado">Anulados</option>
+          </select>
+        </div>
+        <div style="flex:0 0 190px"><label>Cuotas del mes (opcional)</label><input type="month" id="loanMonth"></div>
+        <div class="fit"><button class="btn secondary" id="btnLoanClearMonth" type="button" title="Quitar filtro de mes">Ver todos</button></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadLoans">Actualizar</button></div>
+        <div class="fit"><button class="btn success" id="btnNewLoan">+ Nuevo préstamo</button></div>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        Se permiten varios préstamos por empleado. La frecuencia <b>quincenal</b> programa 1 cuota por quincena (1–15 y 16–fin)
+        y la <b>mensual</b> 1 cuota por mes. Cada cuota se paga <b>manualmente</b> (desde Administrar), con <b>abonos extraordinarios</b>
+        o automáticamente al <b>Cerrar quincena</b> en la nómina. En el <b>ZIP + soportes</b> se incluye el formato del préstamo,
+        los pagos realizados y la foto/PDF del soporte firmado. Los descuentos de préstamos no se editan en Descuentos.
+      </div>
+      <div class="hint" id="loanSummary" style="margin-top:6px">—</div>
+      <div class="table-wrap" style="margin-top:10px; max-height:60vh">
+        <table>
+          <thead>
+            <tr>
+              <th>Empleado</th><th>Concepto</th><th class="num">Monto</th><th>Frecuencia</th>
+              <th class="num">Cuotas</th><th class="num">Cuota</th><th class="num">Saldo</th>
+              <th>Estado</th><th>Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="loansTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
 
   <!-- ================= REPORTES ================= -->
   <section id="tab-reports" class="tab-panel">
@@ -717,12 +860,20 @@
           </div>
         </div>
         <div class="fit"><button class="btn secondary" id="btnLoadSummary" title="Vuelve a calcular el resumen de la quincena">Actualizar resumen</button></div>
-        <div class="fit"><button class="btn gold hidden" id="btnPayrollValues" type="button" title="Configurar SMLMV, auxilio, bono y pago festivo por año">Valores de nómina</button></div>
+        <div class="fit"><button class="btn gold hidden" id="btnPayrollValues" type="button" title="Editar por año los sueldos, auxilio, bono, festivo y tarifas diarias de periodo de prueba (Administrador y Usuarios)">Valores de nómina</button></div>
       </div>
       <div class="hint" id="plantPayHint">
         Personal de planta: <b>$85.000/día</b> con bono ($58.363,50 + $8.303,17 + bono $18.333,33) o
-        <b>$66.666,67/día</b> sin bono. En periodo de prueba se descuenta la tarifa diaria del cargo ($70.000 / $80.000).
+        <b>$66.666,67/día</b> sin bono. En periodo de prueba se descuenta la tarifa diaria del cargo (2026: $70.000 / $80.000 / Aux. Bodega Antiguo $85.000).
         Salud y pensión (4% + 4%) se descuentan solo sobre el mínimo. El bono no es prestacional.
+        <b>D. lab. (días laborados)</b> = días con trabajo registrado (sin domingos/festivos trabajados, que se pagan en Festivo);
+        <b>D. prog. (debía laborar)</b> = días laborables de su jornada (L-V o L-S) sin domingos ni festivos dentro de la vinculación;
+        <b>D. sin reg.</b> = días programados sin marca ni novedad (revisar antes de cerrar);
+        <b>D. no lab.</b> = días no laborados pagados (descanso, vacaciones, remunerado, incapacidad y no programados);
+        <b>D. base</b> = días de la quincena dentro de la vinculación (15 o prorrateado);
+        <b>D. desc.</b> = ausencias (permiso no remunerado + faltas/suspensiones) + 1 dominical por semana con sanción (solo planta);
+        <b>D. a pagar</b> = días base − días descontados.
+        Puente: <b>D. base = D. lab. + D. no lab. + Ausencias + D. sin reg.</b> El PDF incluye un anexo de reconciliación de días, además del desglose de devengos, deducciones (incluidos préstamos) y neto verificable.
       </div>
     </div>
     <div class="card">
@@ -748,9 +899,10 @@
     <div class="card">
       <h2>Nómina - Periodo de prueba</h2>
       <div class="hint">
-        Se paga de <b>lunes a sábado</b> según el cargo ($70.000 o $80.000/día), sin auxilio,
-        sin bono y sin aportes. El domingo no se paga salvo que se trabaje; en ese caso se añade
-        un día adicional del cargo. El pago se genera cada 7 días desde los lunes.
+        Se paga por <b>día laborado</b> de lunes a sábado según el cargo: <b>Auxiliar de bodega en periodo de prueba $70.000</b>,
+        <b>Conductor en periodo de prueba $80.000</b> y <b>Aux. Bodega Antiguo $85.000</b>/día; sin auxilio, sin bono y sin aportes.
+        El domingo o festivo trabajado se paga como un día adicional del cargo. El pago es <b>individual</b>: elija el empleado
+        y marque en el <b>calendario</b> los días que se le van a pagar.
       </div>
       <div class="row tight" style="margin-top:10px">
         <div style="flex:0 0 190px"><label>Mes</label><input type="month" id="probMonth"></div>
@@ -762,32 +914,80 @@
           </div>
         </div>
         <div class="fit"><button class="btn secondary" id="btnLoadProbation" title="Vuelve a calcular el resumen de la quincena">Actualizar resumen</button></div>
+        <div class="fit"><button class="btn gold" id="btnNewProbEmployee" type="button" title="Abre el formulario de empleado con el cargo Aux. Bodega Antiguo">+ Nuevo empleado en prueba</button></div>
       </div>
       <div id="probationReports"></div>
     </div>
 
     <div class="card">
-      <h2>Pago semanal (lunes a domingo)</h2>
+      <h2>Pago individual por días</h2>
       <div class="row tight">
-        <div style="flex:0 0 190px"><label>Lunes de la semana</label><input type="date" id="probWeekStart"></div>
-        <div class="fit"><button class="btn gold" id="btnPayProbationWeek">Generar pago 7 días</button></div>
-        <div class="fit"><button class="btn secondary" id="btnLoadProbPayments">Ver pagos</button></div>
+        <div style="flex:1.6"><label>Empleado</label><select id="probPayEmployee"><option value="">Selecciona un empleado</option></select></div>
+        <div style="flex:0 0 200px"><label>Mes a pagar</label><input type="month" id="probPayMonth"></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadProbCalendar" type="button">Cargar calendario</button></div>
+      </div>
+      <div class="hint" id="probPayEmployeeHint" style="margin-top:8px">Elige un empleado y un mes para ver los días trabajados y seleccionar los que vas a pagar.</div>
+      <div id="probPayCalendarWrap" class="hidden" style="margin-top:12px">
+        <div class="prob-cal-layout">
+          <div class="prob-cal-box">
+            <div class="prob-calendar-head">
+              <button type="button" class="btn small secondary" id="probCalPrev" title="Mes anterior">◀</button>
+              <b id="probCalLabel">—</b>
+              <button type="button" class="btn small secondary" id="probCalNext" title="Mes siguiente">▶</button>
+            </div>
+            <div class="prob-calendar" id="probCalendar"></div>
+            <div class="prob-cal-legend">
+              <span><i class="pc-dot pc-pend"></i> Pendiente</span>
+              <span><i class="pc-dot pc-sel"></i> Seleccionado</span>
+              <span><i class="pc-dot pc-paid"></i> Pagado</span>
+              <span><i class="pc-dot pc-fest"></i> Festivo trabajado</span>
+              <span><i class="pc-dot pc-off"></i> No pagable</span>
+            </div>
+          </div>
+          <div class="prob-cal-side">
+            <div class="row tight">
+              <div style="flex:0 0 170px"><label>Fecha de pago</label><input type="date" id="probPayDate"></div>
+              <div style="flex:2"><label>Observación (opcional)</label><input type="text" id="probPayNotes" maxlength="300" placeholder="Ej: Pago primera quincena"></div>
+            </div>
+            <div class="actions" style="margin-top:10px">
+              <button class="btn small secondary" id="btnProbSelectAll" type="button">Seleccionar todos los pendientes</button>
+              <button class="btn small secondary" id="btnProbClearSel" type="button">Quitar selección</button>
+            </div>
+            <div class="prob-pay-summary" id="probPaySummary">—</div>
+            <div class="modal-warning hidden" id="probPayNotice"></div>
+            <button class="btn success" id="btnPayProbSelected" type="button">Registrar pago de días seleccionados</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Pagos individuales registrados</h2>
+      <div class="row tight">
+        <div style="flex:1.4"><label>Empleado</label><select id="probPayListEmployee"><option value="">Todos</option></select></div>
+        <div style="flex:0 0 220px"><label>Mes de los días pagados</label><input type="month" id="probPayListMonth"></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadProbPayments" type="button">Actualizar</button></div>
       </div>
       <div class="hint" id="probPayHint" style="margin-top:10px">—</div>
-      <div class="table-wrap" style="margin-top:10px">
+      <div class="table-wrap" style="max-height:45vh; margin-top:8px">
         <table>
           <thead>
-            <tr><th>Empleado</th><th>Cargo</th><th class="num">Días</th><th class="num">Diario</th>
-              <th class="num">Dom. trabajado</th><th class="num">Total</th><th>Estado</th></tr>
+            <tr><th>Fecha pago</th><th>Empleado</th><th>Cargo</th><th>Días pagados</th><th class="num">N.° días</th>
+              <th class="num">Valor días</th><th class="num">Descuentos</th><th class="num">Total</th><th>Observación</th><th>Acciones</th></tr>
           </thead>
           <tbody id="probPayTable"></tbody>
         </table>
+      </div>
+      <div class="hint" style="margin-top:8px">
+        Cada día se puede pagar una sola vez. <b>Anular</b> elimina el pago y deja los días disponibles para volver a seleccionarlos.
+        Los pagos semanales antiguos (si existían) aparecen como <b>Pago semanal anterior</b> con sus días ya marcados como pagados.
+        El resumen quincenal de arriba calcula todos los días del periodo; aquí se lleva el control de qué días ya se pagaron.
       </div>
     </div>
 
     <div class="card">
       <h2>Personal en periodo de prueba</h2>
-      <div class="hint">El botón <b>Pasar a nómina</b> los mueve a la nómina de planta con el mínimo legal, auxilio y bono.</div>
+      <div class="hint">El botón <b>Pasar a nómina</b> los mueve a la nómina de planta con el mínimo legal, auxilio y bono. Para crear un empleado de prueba use <b>+ Nuevo empleado en prueba</b> (arriba): el cargo <b>Aux. Bodega Antiguo</b> paga $85.000 por día en 2026 (tarifa editable por año en Valores de nómina).</div>
       <div class="table-wrap" style="margin-top:10px">
         <table>
           <thead>
@@ -896,20 +1096,33 @@
   <section id="tab-history" class="tab-panel">
     <div class="card">
       <h2>Historial de cambios</h2>
-      <div class="row tight">
-        <div style="flex:0 0 150px"><label>Últimos registros</label>
+      <div class="hint">
+        Registro detallado de lo que se crea, edita, elimina o registra en el sistema, con el usuario y la fecha/hora.
+        Puede filtrar por módulo, acción, texto o fechas y corregir el detalle de un registro con <b>Editar</b>:
+        se conserva el detalle original y queda registrado quién y cuándo lo editó.
+      </div>
+      <div class="row tight" style="margin-top:10px">
+        <div style="flex:0 0 200px"><label>Módulo</label><select id="histEntity"><option value="">Todos los módulos</option></select></div>
+        <div style="flex:0 0 200px"><label>Acción</label><select id="histAction"><option value="">Todas las acciones</option></select></div>
+        <div style="flex:1.4"><label>Buscar (empleado, detalle, usuario)</label><input type="text" id="histSearch" placeholder="Ej: préstamo, Planta Uno, edición…"></div>
+        <div style="flex:0 0 148px"><label>Desde</label><input type="date" id="histFrom"></div>
+        <div style="flex:0 0 148px"><label>Hasta</label><input type="date" id="histTo"></div>
+        <div style="flex:0 0 120px"><label>Últimos</label>
           <select id="historyLimit">
             <option value="100">100</option>
             <option value="300">300</option>
             <option value="1000">1000</option>
+            <option value="3000">3000</option>
           </select>
         </div>
-        <div class="fit"><button class="btn secondary" id="btnLoadHistory">Actualizar</button></div>
+        <div class="fit"><button class="btn secondary" id="btnLoadHistory" type="button">Actualizar</button></div>
+        <div class="fit"><button class="btn secondary" id="btnHistClear" type="button">Limpiar filtros</button></div>
       </div>
-      <div class="table-wrap" style="max-height:70vh">
-        <table>
+      <div class="hint" id="historyHint" style="margin-top:8px">—</div>
+      <div class="table-wrap" style="max-height:68vh; margin-top:8px">
+        <table class="history-table">
           <thead>
-            <tr><th>Fecha y hora</th><th>Usuario</th><th>Tipo</th><th>Acción</th><th>Detalle</th></tr>
+            <tr><th>Fecha y hora</th><th>Usuario</th><th>Módulo</th><th>Acción</th><th>Detalle</th><th>Editado</th><th>Acciones</th></tr>
           </thead>
           <tbody id="historyTable"></tbody>
         </table>
@@ -1064,7 +1277,9 @@
     </div></div>
     <div class="row hidden" id="deactivateOtherWrap"><div><label>¿Cuál motivo?</label><input type="text" id="deactivateOther" maxlength="120" placeholder="Escribe el motivo"></div></div>
     <div class="row"><div><label>Fecha de baja</label><input type="date" id="deactivateDate"></div></div>
-    <div class="hint">Puedes registrar una fecha anterior (por ejemplo, si la persona renunció el viernes y la novedad se reporta el lunes). No se permiten fechas futuras.</div>
+    <div class="hint">Puedes registrar una fecha anterior (por ejemplo, si la persona renunció el viernes y la novedad se reporta el lunes). No se permiten fechas futuras.
+      Al confirmar, el empleado se excluye de los reportes posteriores a la quincena de retiro y pasa a la pestaña <b>Retirados</b>.</div>
+    <div class="modal-warning hidden" id="deactivateSettlement"></div>
     <div class="modal-warning hidden" id="deactivateNotice"></div>
     <div class="modal-actions">
       <button class="btn secondary" id="deactivateCancel" type="button">Cancelar</button>
@@ -1149,7 +1364,7 @@
           <tr>
             <th>Año</th><th class="num">SMLMV/mes</th><th class="num">Auxilio/mes</th>
             <th class="num">Bono/mes</th><th class="num">Festivo planta</th>
-            <th class="num">Aux. prueba/día</th><th class="num">Cond. prueba/día</th>
+            <th class="num">Aux. prueba/día</th><th class="num">Cond. prueba/día</th><th class="num">Aux. Bodega Antiguo/día</th>
             <th>Actualizado</th><th>Acciones</th>
           </tr>
         </thead>
@@ -1167,8 +1382,9 @@
       <div><label>Festivo trabajado planta</label><input type="number" id="pvFestive" min="0" step="1"></div>
       <div><label>Auxiliar prueba ($/día)</label><input type="number" id="pvProbAux" min="1" step="1"></div>
       <div><label>Conductor prueba ($/día)</label><input type="number" id="pvProbDriver" min="1" step="1"></div>
+      <div><label>Aux. Bodega Antiguo ($/día)</label><input type="number" id="pvProbLegacy" min="1" step="1"></div>
     </div>
-    <div class="hint" style="margin-top:6px">Periodo de prueba: se paga por día laborado la tarifa del cargo, sin auxilio ni bono. Al aplicar el año se actualiza la tarifa diaria de los empleados activos en prueba.</div>
+    <div class="hint" style="margin-top:6px">Periodo de prueba: se paga por día laborado la tarifa del cargo (auxiliar, conductor y Aux. Bodega Antiguo), sin auxilio ni bono. Al aplicar el año se actualiza la tarifa diaria de los empleados activos en planta y en prueba. Todos los valores son editables por año; pueden guardarlos y aplicarlos las cuentas de administración (Administrador y Usuarios).</div>
     <div class="hint" id="pvFormHint" style="margin-top:8px">—</div>
     <div class="modal-warning hidden" id="pvNotice"></div>
     <div class="modal-actions" style="justify-content:flex-start">
@@ -1199,6 +1415,197 @@
     <div class="modal-actions">
       <button class="btn secondary" id="payrollApplyCancel" type="button">Cancelar</button>
       <button class="btn success" id="payrollApplyConfirm" type="button">Aplicar a empleados</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="discountEditModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Editar descuento">
+    <h3>Editar descuento</h3>
+    <p class="modal-intro" id="discountEditIntro">—</p>
+    <input type="hidden" id="discountEditId">
+    <div class="row">
+      <div><label>Fecha</label><input type="date" id="discountEditDate"></div>
+      <div><label>Motivo</label>
+        <select id="discountEditReason">
+          <option value="Rotura">Rotura</option>
+          <option value="Compra de huevo">Compra de huevo</option>
+          <option value="Vales">Vales</option>
+          <option value="Otro">Otro</option>
+        </select>
+      </div>
+      <div id="discountEditCustomWrap" class="hidden"><label>Motivo específico</label><input type="text" id="discountEditCustom" placeholder="Especifica el motivo"></div>
+    </div>
+    <div class="row">
+      <div><label>Monto ($)</label><input type="number" id="discountEditAmount" min="0" step="1000" value="0"></div>
+      <div style="flex:2"><label>Observación</label><input type="text" id="discountEditNotes"></div>
+    </div>
+    <div class="modal-warning hidden" id="discountEditNotice"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="discountEditCancel" type="button">Cancelar</button>
+      <button class="btn success" id="discountEditSave" type="button">Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="loanModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Préstamo" style="width:min(920px, 100%); max-width:920px">
+    <h3 id="loanModalTitle">Nuevo préstamo</h3>
+    <p class="modal-intro" id="loanModalIntro">Registra las condiciones del préstamo. El sistema programa las cuotas según la frecuencia elegida.</p>
+    <input type="hidden" id="loanModalId">
+    <div class="row">
+      <div style="flex:1.5" id="loanModalEmployeeWrap"><label>Empleado *</label><select id="loanModalEmployee"></select></div>
+      <div style="flex:1.5"><label>Concepto</label><input type="text" id="loanModalConcept" maxlength="120" value="Préstamo"></div>
+      <div><label>Monto desembolsado ($) *</label><input type="number" id="loanModalAmount" min="0" step="1000" value="0"></div>
+    </div>
+    <div class="row">
+      <div><label>Frecuencia de pago *</label>
+        <select id="loanModalFrequency">
+          <option value="quincenal">Quincenal (1 cuota por quincena)</option>
+          <option value="mensual">Mensual (1 cuota por mes)</option>
+        </select>
+      </div>
+      <div><label>Número de cuotas *</label><input type="number" id="loanModalCount" min="1" max="120" step="1" value="1"></div>
+      <div><label>Valor de la cuota ($) *</label><input type="number" id="loanModalInstallment" min="0" step="1000" value="0"></div>
+      <div><label>Primera cuota *</label><input type="date" id="loanModalFirstDate"></div>
+    </div>
+    <div class="row">
+      <div><label>Fecha de solicitud</label><input type="date" id="loanModalRequestDate"></div>
+      <div><label>Fecha de aprobación</label><input type="date" id="loanModalApprovalDate"></div>
+      <div><label>Fecha de inicio</label><input type="date" id="loanModalStartDate"></div>
+    </div>
+    <div class="row">
+      <div style="flex:2"><label>Observación</label><input type="text" id="loanModalNotes" maxlength="300"></div>
+      <div style="flex:2"><label>Soporte firmado (foto o PDF)</label><input type="file" id="loanModalFile" accept="image/*,.pdf">
+        <div class="hint" id="loanModalCurrentFile" style="margin-top:4px">—</div>
+      </div>
+    </div>
+    <div class="hint" id="loanModalSchedule" style="margin-top:8px">—</div>
+    <div class="modal-warning hidden" id="loanModalNotice"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="loanModalCancel" type="button">Cancelar</button>
+      <button class="btn success" id="loanModalSave" type="button">Guardar préstamo</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="loanDetailModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Detalle del préstamo" style="width:min(1080px, 100%); max-width:1080px">
+    <h3 id="loanDetailTitle">Préstamo</h3>
+    <div id="loanDetailSummary"></div>
+    <h3 style="margin-top:12px">Plan de cuotas</h3>
+    <div class="table-wrap" style="max-height:32vh">
+      <table>
+        <thead>
+          <tr>
+            <th class="num">No.</th><th>Periodo</th><th>Fecha</th><th class="num">Cuota</th>
+            <th class="num">Pagado</th><th class="num">Saldo</th><th>Estado</th><th>Origen del pago</th>
+          </tr>
+        </thead>
+        <tbody id="loanDetailInstallments"></tbody>
+      </table>
+    </div>
+    <h3 style="margin-top:12px">Pagos y abonos</h3>
+    <div class="table-wrap" style="max-height:24vh">
+      <table>
+        <thead>
+          <tr><th>Fecha</th><th class="num">Cuota</th><th>Periodo</th><th>Tipo</th><th class="num">Monto</th><th>Método</th><th>Notas</th><th>Soporte</th></tr>
+        </thead>
+        <tbody id="loanDetailPayments"></tbody>
+      </table>
+    </div>
+    <div id="loanPaymentBox" style="margin-top:12px; border-top:1px dashed var(--border); padding-top:10px">
+      <h3 style="margin-top:0">Registrar pago o abono extraordinario</h3>
+      <div class="row tight">
+        <div><label>Monto ($)</label><input type="number" id="loanPayAmount" min="0" step="1000" value="0"></div>
+        <div><label>Tipo</label>
+          <select id="loanPayType">
+            <option value="cuota">Pago de cuota(s)</option>
+            <option value="extraordinario">Abono extraordinario</option>
+          </select>
+        </div>
+        <div><label>Fecha del pago</label><input type="date" id="loanPayDate"></div>
+        <div><label>Método</label><input type="text" id="loanPayMethod" maxlength="60" placeholder="Efectivo, transferencia…"></div>
+        <div style="flex:1.5"><label>Notas</label><input type="text" id="loanPayNotes" maxlength="200"></div>
+      </div>
+      <div class="row tight" style="margin-top:8px">
+        <div style="flex:2"><label>Soporte del pago (opcional)</label><input type="file" id="loanPayFile" accept="image/*,.pdf"></div>
+        <div class="fit"><button class="btn success" id="btnLoanRegisterPayment" type="button">Registrar pago</button></div>
+      </div>
+      <div class="hint" style="margin-top:6px">Un pago de cuota se aplica a las cuotas pendientes en orden; si sobra, se toma como abono extraordinario. El abono extraordinario abona a la primera cuota pendiente (puede quedar parcial).</div>
+    </div>
+    <div class="modal-warning hidden" id="loanDetailNotice"></div>
+    <div class="modal-actions" style="justify-content:space-between; flex-wrap:wrap">
+      <div style="display:flex; gap:8px; flex-wrap:wrap">
+        <button class="btn small secondary" id="btnLoanDetailEdit" type="button">Editar</button>
+        <button class="btn small danger" id="btnLoanDetailCancelDoc" type="button">Anular</button>
+        <button class="btn small secondary" id="btnLoanDetailDelete" type="button">Eliminar</button>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap">
+        <button class="btn small gold" id="btnLoanDetailPdf" type="button">Formato PDF</button>
+        <button class="btn secondary" id="loanDetailClose" type="button">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="festiveEditModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Editar domingo o festivo trabajado">
+    <h3>Editar domingo/festivo trabajado</h3>
+    <p class="modal-intro" id="festiveEditIntro">—</p>
+    <input type="hidden" id="festiveEditId">
+    <div class="row">
+      <div><label>Fecha</label><input type="date" id="festiveEditDate"></div>
+      <div><label>Entrada</label><input type="time" id="festiveEditEntry"></div>
+      <div><label>Salida</label><input type="time" id="festiveEditExit"></div>
+    </div>
+    <div class="row">
+      <div style="flex:2"><label>Observación</label><input type="text" id="festiveEditObservation" maxlength="200"></div>
+    </div>
+    <div class="modal-warning hidden" id="festiveEditNotice"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="festiveEditCancel" type="button">Cancelar</button>
+      <button class="btn success" id="festiveEditSave" type="button">Guardar cambios</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="rehireModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Reincorporar empleado">
+    <h3>Reincorporar empleado</h3>
+    <p class="modal-intro" id="rehireIntro">—</p>
+    <table class="modal-info"><tbody id="rehireInfo"></tbody></table>
+    <div class="row"><div><label>Fecha de reingreso *</label><input type="date" id="rehireDate"></div></div>
+    <div class="hint">Se conserva la misma ficha (cédula, cargo, EPS, fondo) y se crea una nueva vinculación desde la fecha de reingreso.
+      Los reportes lo incluyen desde esa fecha. Los préstamos anteriores quedaron en liquidación y no se descuentan en la nueva vinculación.</div>
+    <div class="modal-warning hidden" id="rehireNotice"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="rehireCancel" type="button">Cancelar</button>
+      <button class="btn success" id="rehireConfirm" type="button">Reincorporar</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay hidden" id="historyEditModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Editar registro del historial" style="width:min(700px, 100%); max-width:700px">
+    <h3>Editar registro del historial</h3>
+    <p class="modal-intro" id="historyEditIntro">—</p>
+    <input type="hidden" id="historyEditId">
+    <table class="modal-info"><tbody id="historyEditMeta"></tbody></table>
+    <div id="historyEditOriginalWrap" class="hidden">
+      <label style="font-size:12px;font-weight:700;color:var(--brand)">Detalle original (se conserva)</label>
+      <div class="history-original" id="historyEditOriginal"></div>
+    </div>
+    <label for="historyEditDetails" style="font-size:12px;font-weight:700;color:var(--brand);display:block;margin-top:10px">Detalle del registro *</label>
+    <textarea id="historyEditDetails" rows="5" maxlength="2000" style="width:100%" placeholder="Describe con precisión lo ocurrido…"></textarea>
+    <div class="hint" style="margin-top:6px">
+      Use <b> | </b> para separar partes del detalle (por ejemplo: Empleado | Cambio | Valor). Al guardar se registra quién y cuándo
+      editó, se conserva el detalle original y la edición también queda en el historial.
+    </div>
+    <div class="modal-warning hidden" id="historyEditNotice" style="margin-top:8px"></div>
+    <div class="modal-actions">
+      <button class="btn secondary" id="historyEditCancel" type="button">Cancelar</button>
+      <button class="btn success" id="historyEditSave" type="button">Guardar cambios</button>
     </div>
   </div>
 </div>

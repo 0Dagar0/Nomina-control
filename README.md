@@ -40,8 +40,10 @@ Variables de entorno opcionales:
 - Baja de empleados: la opción **Dar de baja** del menú **⋮** en la columna **Acciones** de
   Empleados abre un modal con motivo (Retiro voluntario, Terminación de contrato, Despido u
   Otro con texto) y fecha de baja editable (por defecto hoy, sin fechas futuras; el servidor
-  también valida formato y no futura). **Reactivar** aparece en el mismo menú cuando el
-  empleado está inactivo.
+  también valida formato y no futura). El modal muestra el saldo de préstamos que pasará a
+  **saldo a liquidación**. **Reincorporar** aparece en el mismo menú cuando el empleado está
+  inactivo y en la pestaña **Retirados**; conserva la ficha y crea una nueva vinculación con
+  fecha de reingreso.
 - Las contraseñas y los PIN se guardan como huella **scrypt**; nunca en texto plano.
 - La sesión es una cookie `HttpOnly`, `SameSite=Lax`, con renovación de 30 días.
 - Cambio de contraseña de administradores: botón **Cambiar contraseña** en la cabecera
@@ -91,18 +93,30 @@ Variables de entorno opcionales:
 
 ## Datos
 - Base de datos: `programa/control_horario.db` (se crea automáticamente).
-- Soportes: `comprobantes de nomina/<fecha>/`.
-- Respaldo: copiar `control_horario.db` y la carpeta de comprobantes.
+- Soportes de nómina: `comprobantes de nomina/<fecha>/`.
+- Soportes de préstamos (formato firmado y soportes de pagos): `comprobantes de nomina/prestamos/`.
+- Tablas nuevas de préstamos y vinculaciones: `loans`, `loan_installments`, `loan_payments` y
+  `employment_periods` (se crean solas al iniciar; las bases antiguas se migran sin perder datos).
+- Pagos de periodo de prueba: `probation_payments` y `probation_payment_days` (un día pagado
+  por empleado como máximo); `weekly_payments` se conserva solo como histórico migrado
+  (`migrated = 1`). Historial: columnas `original_details`, `edited_by` y `edited_at` para la
+  edición con trazabilidad.
+- Actualizar una base existente al esquema vigente (crea respaldo en `respaldos/` y verifica
+  `PRAGMA integrity_check`): `py -3.14 actualizar_base.py` (desde `programa`) o
+  `py -3.14 actualizar_base.py <ruta_db>` para otra base.
+- Respaldo: copiar `control_horario.db`, la carpeta de comprobantes y, si existe, `respaldos/`.
 
 ## Manual de usuario
-El manual completo para una persona nueva está en `Manuales de usuario/MANUAL_DE_USUARIO.docx`
-(también disponible como `.pdf`, `.html` y `.md`), versión 1.13 (26/12/2026). Incluye índice, puesta en marcha, reglas de
-nómina, tabla de novedades, flujo quincenal, exportaciones, normas de uso y solución de
-problemas.
+El manual completo para una persona nueva está en `Manuales de usuario/` en cuatro formatos,
+versión 1.16 (29/12/2026): `MANUAL_DE_USUARIO.docx`, `MANUAL_DE_USUARIO.pdf`,
+`MANUAL_DE_USUARIO.html` y `MANUAL_DE_USUARIO.md`. Incluye índice, puesta en marcha, reglas de
+nómina, tabla de novedades, préstamos, retiro y reincorporación, flujo quincenal, exportaciones, normas de uso y solución de
+problemas. Para regenerar el DOCX y el PDF después de editar el `.md`/`.html`: `generar_documentos.bat`
+(usa `generar_docx.py` con python-docx y `generar_pdf.ps1` con Edge/Chrome).
 
 ## Módulos de la interfaz
 - **Inicio:** indicadores del mes, botones **Actualizar resumen** (recalcula las cifras del mes), **Ir a Asistencia y llegada**, **Ver nómina planta** y **Ver nómina prueba**, manual rápido y accesos directos.
-- **Empleados:** alta, edición, baja lógica (Inactivo), reactivación, filtro por cargo,
+- **Empleados:** alta, edición, baja lógica (Inactivo), reincorporación con fecha de reingreso, filtro por cargo,
   botón "Asignar salarios automáticos", datos **EPS** y **Fondo de pensiones** (texto libre
   opcional, máximo 80 caracteres) en la ficha y en la tabla (EPS 200 px y Fondo 150 px; los
   nombres oficiales muy largos se ajustan en varias líneas y la página aprovecha pantallas
@@ -111,13 +125,20 @@ problemas.
   y filtros rápidos, y columna **Acciones** fija a la derecha con un botón **⋮** que despliega
   el menú **Editar** (abre la ficha), **Acceso** (modal de gestión: crear acceso, restablecer
   PIN a 0000, desbloquear, cerrar sesiones, desactivar/reactivar) y **Dar de baja** o
-  **Reactivar**. El rol
+  **Reincorporar**. El rol
   Administrador (superadmin) ve además la
   tarjeta **Cuentas de administración** para crear, bloquear/desbloquear y restablecer la
   contraseña de cualquier cuenta de administración. La baja usa un modal con motivo y fecha editable. El cargo define el grupo (planta o prueba) y en
   planta se elige **Jornada 8 horas** o **Jornada 12 horas**. Cargos base: Auxiliar de
   Bodega, Conductor y **Asistente Administrativo** (planta); las variantes en periodo
-  de prueba se registran con su tarifa diaria.
+  de prueba se registran con su tarifa diaria. Al dar de baja, el modal muestra los préstamos
+  activos y el total que pasará como saldo a liquidación.
+- **Retirados:** lista de empleados inactivos con último retiro, motivo y **saldo a liquidación**
+  por préstamos. El botón **Reincorporar** abre un modal con la fecha de reingreso (posterior al
+  último retiro y no futura); conserva la misma ficha y crea una nueva vinculación desde esa
+  fecha. La nómina y los reportes lo incluyen desde el reingreso y lo excluyen de las quincenas
+  posteriores; en la del retiro se prorratean los días hasta la fecha de retiro. Al reincorporarse inicia sin la deuda de préstamos
+  anterior (que queda en liquidación).
 - **Asistencia y llegada:** grilla única por fecha con **pendientes arriba** (orden alfabético)
   y **ya registrados abajo** (por hora de registro), contador de pendientes y **Resumen del
   personal del día** (tarjetas clicables que abren el detalle de empleados de cada grupo; son
@@ -145,7 +166,10 @@ problemas.
   manual, con recuperación desde el historial; las filas automáticas dicen «Sistema (automática)»
   y los registros antiguos sin dato «Sin edición manual»). La tabla **Validación por empleado** agrega
   la columna **Horas desc.** y el botón **Ver detalle** por empleado (novedades del periodo
-  con horas/días descontados, valor, anexo y observación).
+  con horas/días descontados, valor, anexo y observación); en ese modal cada novedad tiene
+  **Editar** y **Eliminar**, y al guardar o eliminar se refrescan el modal y la tabla principal.
+  La columna de sanciones muestra los días de Falta injustificada y Suspensión más los
+  dominicales semanales (regla de la sección de reglas de nómina).
 - **Permisos (rango de fechas):** permisos de varios días con soporte opcional, tabla de
   reglas de descuento y campo **Entrada programada** para autorizar llegar tarde. Con el tipo
   **Retardo** o **Salida anticipada** aparecen **Horas de retardo** y **Horas a descontar**;
@@ -160,49 +184,114 @@ problemas.
   trasladable; 19 fechas por año, 283 fechas únicas porque en 2030 y 2038 Sagrado Corazón y
   San Pedro y San Pablo coinciden el mismo lunes), permite agregar o quitar festivos
   manualmente y registrar domingos/festivos trabajados.
+  El registro incluye una observación opcional y debajo hay un **historial de domingos y
+  festivos trabajados** del mes con **Editar** (corrige fecha, horas u observación y recalcula
+  el pago adicional) y **Eliminar registro** (lo quita del historial y de la nómina).
   En festivo no se generan faltas automáticas; cualquier acción sobre un festivo pide
   confirmación. Si un festivo cae en vacaciones o permisos ya programados, avisa y tras
   confirmar quita las filas de ese día (se comporta como domingo).
+- **Descuentos:** registrar descuentos manuales (Rotura, Compra de huevo, Vales u Otro con
+  texto). La tabla incluye **Editar** para corregir un descuento sin eliminarlo y volver a
+  registrarlo. Al elegir el motivo **Préstamos** se muestra el formulario de préstamo (monto,
+  frecuencia quincenal/mensual, número y valor de cuota, primera cuota, fechas, observación y
+  soporte), que se guarda en el módulo de préstamos; los descuentos antiguos con motivo
+  «Préstamos» quedan solo como referencia y se administran en la pestaña **Préstamos**.
+- **Préstamos:** listado con búsqueda, filtro por estado (activo, pagado, liquidación, anulado)
+  y por cuotas del mes, y botón **Nuevo préstamo**. Cada préstamo muestra el plan de cuotas
+  (periodo, fecha, valor, pagado, saldo, estado y origen del pago) y el historial de pagos y
+  abonos. Desde **Administrar** se registra un pago de cuota, un abono extraordinario (con
+  soporte opcional), se edita el préstamo, se anula (condona el saldo y conserva el historial)
+  o se elimina si no tiene pagos. **Formato PDF** genera el documento con el nombre legal
+  **INVERSIONES AVICOLA EL GRANJERO SAS**. Ver secciones Préstamos y Retiro más abajo.
 - **Bonos y cumplimiento:** pestaña única. Calcula el **ranking mensual de puntualidad**
   con los registros de llegada y permite **postular el top 5** a los puestos 1.° a 5.°
   ($170.000, $130.000, $90.000, $70.000 y $40.000). El bono es **solo postulación**: no se
   suma a la nómina ni al total de bonos de Inicio. También permite el ajuste manual de
   puestos y el registro de bonos individuales.
-- **Nómina - Planta:** una tarjeta por quincena (1-15 o 16-fin de mes), botón **Actualizar resumen** (recalcula la quincena), con totales, exportaciones CSV/Excel/PDF/ZIP y cierre. Detalla día, auxilio, bono, salud, pensión,
-  dominical, descuento bruto y neto. El **PDF resumen** (planta y periodo de prueba) se genera
+- **Nómina - Planta:** una tarjeta por quincena (1-15 o 16-fin de mes), botón **Actualizar resumen** (recalcula la quincena), con totales, exportaciones CSV/Excel/PDF/ZIP y cierre. Detalla **días laborados, días que debía laborar (programados), días sin registro, días no laborados pagados, días base, días descontados y días a pagar**, devengos (sueldo, auxilio, bono contractual, bono adicional y festivo), deducciones (días, auxilio, bono, salud + pensión, horas, otros y **préstamos**) y neto = devengos − deducciones. El **PDF resumen** (planta y periodo de prueba) se genera
   en hoja horizontal e incluye **EPS** y **Fondo de pensiones** por empleado (guion si están
-  vacíos). El botón **Valores de nómina** (solo Administrador) abre la configuración de
-  valores por año (SMLMV, auxilio, bono no prestacional, pago festivo de planta y tarifas
-  diarias de auxiliar/conductor en periodo de prueba), con vista previa para aplicarlos a los
-  empleados activos de planta y de periodo de prueba.
-- **Nómina - Periodo de prueba:** resumen quincenal, botón **Generar pago 7 días** desde
-  los lunes, consulta de pagos, botón **Pasar a nómina** (solo aquí) y registro manual de
-  domingo/festivo trabajado.
-- **Historial:** auditoría de cambios.
+  vacíos), además del **Anexo de días** (debía laborar vs. laborados con el puente de días).
+  El botón **Valores de nómina** (disponible para las cuentas de administración **Administrador**
+  y **Usuarios**) abre la configuración de valores por año: SMLMV, auxilio, bono no prestacional,
+  pago festivo de planta y tarifas diarias de **auxiliar**, **conductor** y **Aux. Bodega Antiguo**
+  en periodo de prueba. Los valores son editables para cada año (por ejemplo 2027), con vista
+  previa y **Aplicar a empleados** para actualizar a los activos de planta y de periodo de prueba.
+- **Nómina - Periodo de prueba:** resumen quincenal, **pago individual por días** con
+  calendario (se elige empleado y mes; los días trabajados pendientes se marcan en el
+  calendario y se registra el pago de los días seleccionados; los días pagados quedan en
+  verde y no se pueden volver a pagar; **Anular** libera los días), tabla de **pagos
+  individuales registrados** y botón **Pasar a nómina** (solo aquí). El pago semanal en grupo
+  (**Generar pago 7 días**) fue retirado; los pagos semanales antiguos se migran como pagos
+  individuales con sus días ya pagados. Incluye el botón **+ Nuevo empleado en prueba** (abre
+  el formulario con el cargo **Aux. Bodega Antiguo** a **$85.000/día** (valor 2026) preseleccionado) y el
+  cargo **Aux. Bodega Antiguo** para personal antiguo de bodega. El registro y el historial
+  de domingos/festivos trabajados están en la pestaña **Domingos y festivos**.
+- **Historial:** registro detallado con etiquetas de módulo y acción en español, empleado
+  relacionado, detalle dividido en partes, filtros por módulo, acción, texto y rango de
+  fechas, límite de registros y botón **Editar** por fila para corregir el detalle
+  conservando el original (se registra quién y cuándo editó y la edición queda auditada).
 
 ## Reglas de nómina
-- **Valores por año:** la tabla `payroll_values` guarda SMLMV mensual, auxilio mensual, bono
-  no prestacional mensual, pago festivo de planta y tarifas diarias de auxiliar y conductor
-  en periodo de prueba por año (2026 sembrado con los valores base). La nómina, descuentos,
-  novedades, pagos semanales de prueba y altas de empleados usan los valores del año del
-  periodo; si un año no está configurado, hereda el último año anterior. **Aplicar a
-  empleados** actualiza en planta `daily_salary`, `transport_allowance` y `bonus_monthly`
-  (bono 0 se conserva) y en periodo de prueba solo `daily_salary` (tarifa del cargo, sin
-  auxilio ni bono). El bono del año se aplica a quien tenga bono distinto de 0.
+- **Valores por año (editables):** la tabla `payroll_values` guarda por año SMLMV mensual,
+  auxilio mensual, bono no prestacional mensual, pago festivo de planta y tarifas diarias de
+  **auxiliar**, **conductor** y **Aux. Bodega Antiguo** en periodo de prueba (2026 sembrado
+  con los valores base: $1.750.905, $249.095, $550.000, $52.527, $70.000, $80.000 y $85.000).
+  Todos los valores se editan en **Nómina - Planta → Valores de nómina** por cuentas
+  **Administrador** y **Usuarios**: se elige el año (por ejemplo 2027), se escriben los nuevos
+  valores, se guardan y se pulsa **Aplicar a empleados** (con vista previa). La nómina,
+  descuentos, novedades, pagos de prueba, altas de empleados y el pase a planta usan los
+  valores del año del periodo/fecha; si un año no está configurado, hereda el último año
+  anterior. **Aplicar a empleados** actualiza en planta `daily_salary`, `transport_allowance`
+  y `bonus_monthly` (bono 0 se conserva) y en periodo de prueba solo `daily_salary` (tarifa del
+  cargo, sin auxilio ni bono). El bono del año se aplica a quien tenga bono distinto de 0.
 - Jornada configurable: **8 o 12 h** por empleado. El valor/hora es sueldo diario ÷ jornada.
 - **Planta:** $58.363,50/día de sueldo + $8.303,17/día de auxilio + $18.333,33/día de
   bono no prestacional = **$85.000/día**. Salud 4% y pensión 4% solo sobre el mínimo
   ($2.334,54/día por cada aporte). Bruto mensual $2.550.000 y neto $2.409.927,60.
-- **Periodo de prueba:** Auxiliar $70.000/día y Conductor $80.000/día, de lunes a sábado,
-  sin auxilio, sin bono y sin aportes. El pago semanal se genera desde los lunes y queda
-  marcado como pagado. El pase a planta es manual, con fecha efectiva editable y prorrateo
-  de la quincena entre prueba y planta.
+- **Periodo de prueba:** Auxiliar $70.000/día, Conductor $80.000/día y **Aux. Bodega
+  Antiguo $85.000/día** (valores 2026; tarifas configurables por año en Valores de nómina), de lunes a sábado, sin auxilio, sin bono y sin
+  aportes. El pago es **individual por empleado**: se seleccionan en un calendario los días
+  trabajados que se van a pagar (un día solo se paga una vez; los descuentos manuales de esa
+  fecha se restan del pago) y se puede **Anular** un pago para liberar sus días. Son pagables
+  los días trabajados de lunes a sábado (Ninguna, Retardo, Salida anticipada con trabajo),
+  Descanso autorizado de lunes a sábado y Descanso/Festivo trabajado (domingo o festivo,
+  como día adicional). El resumen quincenal calcula todos los días del periodo; el calendario
+  controla los días ya pagados. Los pagos semanales anteriores se migran como pagos
+  individuales con sus días marcados como pagados. El pase a planta es manual, con fecha
+  efectiva editable y prorrateo de la quincena entre prueba y planta; para **Aux. Bodega
+  Antiguo** el cargo normal al pasar a planta es **Auxiliar de Bodega**.
 - **Remunerado (incluye Falta justificada):** paga solo el mínimo ($58.363,50/día);
   descuento $26.636,50/día (auxilio + bono).
 - **Permiso no remunerado y sanciones:** descuentan $85.000 del bruto por día
   (sueldo + auxilio + bono) y el neto baja exactamente $85.000 frente a un día normal,
   porque salud y pensión se descuentan sobre los días facturados de la quincena.
-  Falta injustificada y Suspensión suman 1 día adicional por bloque/sanción.
+  **Sanción semanal (solo planta):** aplica solo a **Falta injustificada** y **Suspensión**.
+  Por cada falta o suspensión se descuenta 1 día y, además, **1 dominical por semana**
+  (semana de lunes a domingo) con al menos una sanción, **máximo 1 por semana**. El dominical
+  vale un día completo (sueldo + auxilio + bono diarios del empleado) y se cobra en la
+  quincena donde cae el domingo de esa semana; si el domingo queda fuera de la vinculación
+  (después del retiro o antes del reingreso), no se cobra. En prueba las faltas y
+  suspensiones no descuentan.
+- **Días de la nómina (cómo se cruzan):** **días laborados** = días con trabajo registrado
+  (sin contar domingos/festivos trabajados, que se pagan como adicional en Festivo);
+  **días que debía laborar (programados)** = días laborables de su jornada (L-V o L-S), sin
+  domingos ni festivos, dentro de la vinculación y del periodo; **días sin registro** = días
+  programados sin marca ni novedad; **días no laborados pagados** = descanso, descanso
+  autorizado, vacaciones, remunerado, incapacidad y días no programados; **ausencias** =
+  permiso no remunerado + faltas/suspensiones (sin dominical); **dominical semanal** = 1 por
+  semana con sanción (solo planta); **días base** = días de la quincena dentro de la
+  vinculación (15 o prorrateado por ingreso, retiro o reingreso); **días descontados** =
+  ausencias + dominical semanal; **días a pagar** = días base − días descontados.
+  Puente: **Días base = laborados + no laborados pagados + ausencias + días sin registro**.
+  El PDF incluye el **Anexo de días** (debía laborar vs. laborados) y Excel/CSV/resumen
+  muestran las mismas columnas.
+- **Devengos y deducciones del PDF:** devengos = sueldo + auxilio + bono contractual + bono
+  adicional + festivo; deducciones = descuento de día + auxilio + bono + salud 4% + pensión 4%
+  + retardos + otros descuentos + cuotas de préstamos; **neto = devengos − deducciones**.
+  El PDF de nómina muestra el desglose completo para que el neto sea verificable y, en una
+  página siguiente, el **Anexo de días** con la reconciliación por empleado (debía laborar,
+  laborados, no laborados pagados, sin registro, ausencias, dominical semanal, base,
+  descontados, a pagar y festivos trabajados).
 - **Vacaciones:** mínimo $58.363,50/día, sin auxilio ni bono; derecho anual de 15 días
   hábiles (art. 186 CST). Decisión interna: se paga el mínimo aunque el art. 192 CST
   exige salario ordinario.
@@ -218,7 +307,51 @@ problemas.
   las horas de retardo y las horas a descontar.
 - Requieren anexo: Remunerado, Vacaciones, Incapacidad, Falta injustificada y Suspensión.
   La pestaña Novedades muestra cuáles no lo tienen.
-- Cierre de quincena: **Remunerado** sin soporte → Permiso no remunerado.
+- Cierre de quincena: **Remunerado** sin soporte → Permiso no remunerado. Al cerrar se marcan
+  como pagadas por nómina las cuotas pendientes o parciales del periodo de los préstamos
+  activos de los empleados activos y se informa cuántas cuotas y por qué valor se pagaron.
+
+## Préstamos
+- Se registran desde la pestaña **Préstamos** o al elegir el motivo **Préstamos** en
+  Descuentos. Admiten **varios préstamos por empleado** (solo de empleados activos).
+- Campos: empleado, concepto, monto desembolsado, frecuencia **quincenal** (1 cuota por
+  quincena: 1–15 y 16–fin) o **mensual** (1 cuota por mes, conserva la quincena de la primera
+  cuota), número de cuotas (1 a 120), valor de la cuota, primera cuota, fechas de solicitud,
+  aprobación e inicio, observación y soporte firmado (foto o PDF). La última cuota se ajusta
+  para que la suma sea exactamente el monto; la cuota × número de cuotas no puede ser menor
+  que el monto.
+- El plan de cuotas queda en `loan_installments` (periodo `AAAA-MM-Q1/Q2`, fecha, valor,
+  pagado, estado y origen) y los pagos en `loan_payments` (manual, abono extraordinario o
+  cierre de quincena). El **pago de cuota** se aplica a las cuotas pendientes en orden; el
+  **abono extraordinario** abona a la primera cuota pendiente (puede quedar parcial). No se
+  permite pagar más que el saldo.
+- La cuota del periodo se descuenta en la nómina (`loan_discount` y `loan_details`). Se marca
+  pagada manualmente o automáticamente al **Cerrar quincena** (solo si el préstamo y el
+  empleado están activos). Los préstamos anulados o en liquidación no se descuentan.
+- Editar: si el préstamo no tiene pagos se pueden reprogramar monto, frecuencia, cuotas y
+  primera cuota; con pagos solo se editan concepto, fechas, observación y soporte. Anular
+  anula las cuotas pendientes, condona el saldo y conserva el historial; eliminar solo se
+  permite sin pagos. Todo queda en Historial.
+- **Formato PDF** (`/api/loans/<id>/pdf`) y archivo del ZIP con el nombre legal
+  **INVERSIONES AVICOLA EL GRANJERO SAS**.
+- **ZIP + soportes:** incluye `prestamos/INDICE_prestamos.csv` y, por cada préstamo,
+  `formato_prestamo_<id>.pdf`, `pagos_realizados.csv` y los soportes firmados o de pagos.
+- Soportes en `comprobantes de nomina/prestamos/`.
+
+## Retiro, saldo a liquidación y reincorporación
+- Cada empleado tiene vinculaciones en `employment_periods`. Al dar de baja se cierra la
+  vinculación con la fecha de retiro; la nómina y los reportes excluyen al empleado de las
+  quincenas posteriores (en la del retiro solo se incluyen los días trabajados hasta la fecha,
+  con días base prorrateados). La novedad Renuncia/Baja aparece en la quincena del retiro.
+- Si al retiro tenía préstamos activos, las cuotas pendientes pasan a `liquidacion`, el
+  préstamo se cierra y el saldo (`settled_amount`) queda registrado como **saldo a
+  liquidación**; se muestra en el modal de baja (vista previa) y en la pestaña **Retirados**.
+  El cálculo completo de la liquidación (prestaciones, vacaciones, etc.) queda como trabajo
+  futuro: por ahora el sistema solo registra y muestra el saldo a descontar.
+- **Reincorporar** conserva la misma ficha (cédula, cargo, EPS, fondo, historial) y crea una
+  nueva vinculación con fecha de reingreso (posterior al retiro y no futura). La nómina y los
+  reportes lo incluyen desde la fecha de reingreso; inicia **sin deuda** de préstamos (los
+  anteriores quedan en liquidación y no se descuentan).
 
 ## Colores corporativos
 Tomados del logo: vino `#3B0210`, verde `#2E8B46`, dorado `#F2C230`,

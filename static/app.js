@@ -20,11 +20,12 @@ const ABSENCE_ORDER = [
   "Salida anticipada", "Descanso / Festivo", "Suspension"
 ];
 
-const DISCOUNT_REASONS = ["Préstamos", "Rotura", "Compra de huevo", "Vales", "Otro"];
+const DISCOUNT_REASONS = ["Rotura", "Compra de huevo", "Vales", "Otro"];
 
 const PROBATION_ROLES = {
   "Auxiliar de bodega en periodo de prueba": { pay: 70000, fallback: 70000, key: "probation_aux_daily", normal: "Auxiliar de Bodega", askHours: true },
-  "Conductor en periodo de prueba": { pay: 80000, fallback: 80000, key: "probation_driver_daily", normal: "Conductor", askHours: false }
+  "Conductor en periodo de prueba": { pay: 80000, fallback: 80000, key: "probation_driver_daily", normal: "Conductor", askHours: false },
+  "Aux. Bodega Antiguo": { pay: 85000, fallback: 85000, key: "probation_legacy_daily", normal: "Auxiliar de Bodega", askHours: false }
 };
 const BASE_POSITIONS = ["Auxiliar de Bodega", "Conductor", "Asistente Administrativo", ...Object.keys(PROBATION_ROLES)];
 // Valores base de respaldo (2026). Los valores reales se cargan del servidor
@@ -37,7 +38,8 @@ const PAYROLL_FALLBACK = {
   festive_bonus_plant: 52527, plant_daily_total: 85000,
   health_monthly: 70036.2, pension_monthly: 70036.2,
   health_daily: 2334.54, pension_daily: 2334.54,
-  probation_aux_daily: 70000, probation_driver_daily: 80000
+  probation_aux_daily: 70000, probation_driver_daily: 80000,
+  probation_legacy_daily: 85000
 };
 const CALENDAR_PERM_TYPE = "Permiso no remunerado";
 const DRIVER_LEAVE_TYPES = [
@@ -134,6 +136,13 @@ const state = {
   novelties: null,
   probationPeriod: null,
   probationEmployees: [],
+  probPayEmployees: [],
+  probPayData: null,
+  probPaySelected: [],
+  probPayments: [],
+  historyRows: [],
+  historyOptionsLoaded: false,
+  historyEditId: null,
   salaryTable: [],
   payrollInfo: null,
   payrollApplyYear: null,
@@ -163,7 +172,18 @@ const state = {
   adminUsers: [],
   resetAdminId: null,
   deactivateEmployeeId: null,
-  employeeMenuId: null
+  employeeMenuId: null,
+  retired: [],
+  loans: [],
+  loanDetail: null,
+  loanModalEditingId: null,
+  discountEditId: null,
+  festiveWorks: [],
+  festiveEditId: null,
+  novEmployeeOpenId: null,
+  novEmployeeName: "",
+  rehireEmployeeId: null,
+  rehireMinDate: ""
 };
 
 /* ---------------- utilidades ---------------- */
@@ -348,7 +368,8 @@ function setCurrentUser(user) {
   const adminCard = $("#adminAccountsCard");
   if (adminCard) adminCard.classList.toggle("hidden", !user || user.role !== "superadmin");
   const pvBtn = $("#btnPayrollValues");
-  if (pvBtn) pvBtn.classList.toggle("hidden", !user || user.role !== "superadmin");
+  const canEditSalary = !!user && (user.role === "superadmin" || user.role === "administrador");
+  if (pvBtn) pvBtn.classList.toggle("hidden", !canEditSalary);
   if (user && user.role === "superadmin") loadAdminUsers();
 }
 
@@ -460,11 +481,13 @@ function arrStatus(mins, tol) {
 const TAB_LOADERS = {
   dashboard: loadDashboard,
   employees: loadEmployees,
+  retirados: loadRetired,
   attendance: initAttendanceTab,
   marcacion: initMarcacionTab,
   novelties: initNoveltiesTab,
   permits: initPermitsTab,
   discounts: initDiscountsTab,
+  loans: initLoansTab,
   reports: loadSummary,
   payroll: loadProbationTab,
   festivos: initFestiveTab,
@@ -497,7 +520,8 @@ function setDefaults() {
     const el = document.getElementById(id);
     if (el && !el.value) el.value = iso;
   });
-  ["dashMonth", "arrMonth", "sumMonth", "bonusMonth", "novMonth", "probMonth", "discMonth"].forEach(id => {
+  ["dashMonth", "arrMonth", "sumMonth", "bonusMonth", "novMonth", "probMonth", "discMonth",
+   "festiveMonth", "probPayMonth", "probPayListMonth"].forEach(id => {
     const el = document.getElementById(id);
     if (el && !el.value) el.value = month;
   });
@@ -505,14 +529,10 @@ function setDefaults() {
   const permListEnd = document.getElementById("permListEnd");
   if (permListStart && !permListStart.value) permListStart.value = month + "-01";
   if (permListEnd && !permListEnd.value) permListEnd.value = iso;
-  const monday = new Date(iso + "T00:00:00");
-  const delta = (monday.getDay() + 6) % 7;
-  monday.setDate(monday.getDate() - delta);
-  const mondayIso = localIsoDate(monday);
-  ["probWeekStart", "festiveDate"].forEach(id => {
-    const el = document.getElementById(id);
-    if (el && !el.value) el.value = id === "probWeekStart" ? mondayIso : iso;
-  });
+  const probPayDate = document.getElementById("probPayDate");
+  if (probPayDate && !probPayDate.value) probPayDate.value = iso;
+  const festiveDate = document.getElementById("festiveDate");
+  if (festiveDate && !festiveDate.value) festiveDate.value = iso;
 }
 
 function startClock() {
@@ -921,16 +941,20 @@ function updatePayrollLabels() {
   if (empHint) empHint.textContent = `El bono de ${fmtMoney(pv.bonus_monthly)}/mes se asigna según la ficha de cada empleado; si no aplica, deja 0 en el bono (valores de ${pv.source_year}).`;
   const calcHint = $("#salaryCalcHint");
   if (calcHint) {
-    calcHint.innerHTML = `Planta = mínimo legal (${fmtMoney2(pv.min_monthly_salary)}/mes) + auxilio de transporte (${fmtMoney2(pv.transport_monthly)}/mes) + bono no prestacional (${fmtMoney2(pv.bonus_monthly)}/mes). Salud y pensión (4% + 4%) se calculan solo sobre el mínimo (${fmtMoney2(pv.health_monthly + pv.pension_monthly)}/mes). Periodo de prueba = tarifa diaria del cargo (auxiliar ${fmtMoney2(pv.probation_aux_daily)}, conductor ${fmtMoney2(pv.probation_driver_daily)}), sin auxilio, sin bono y sin aportes. Valores del año ${pv.source_year}.`;
+    calcHint.innerHTML = `Planta = mínimo legal (${fmtMoney2(pv.min_monthly_salary)}/mes) + auxilio de transporte (${fmtMoney2(pv.transport_monthly)}/mes) + bono no prestacional (${fmtMoney2(pv.bonus_monthly)}/mes). Salud y pensión (4% + 4%) se calculan solo sobre el mínimo (${fmtMoney2(pv.health_monthly + pv.pension_monthly)}/mes). Periodo de prueba = tarifa diaria del cargo (auxiliar ${fmtMoney2(pv.probation_aux_daily)}, conductor ${fmtMoney2(pv.probation_driver_daily)}, Aux. Bodega Antiguo ${fmtMoney2(pv.probation_legacy_daily)}), sin auxilio, sin bono y sin aportes. Valores del año ${pv.source_year}.`;
   }
   const plantHint = $("#plantPayHint");
   if (plantHint) {
-    plantHint.innerHTML = `Personal de planta: <b>${fmtMoney2(pv.plant_daily_total)}/día</b> con bono (${fmtMoney2(pv.min_daily_salary)} + ${fmtMoney2(pv.transport_daily)} + bono ${fmtMoney2(pv.bonus_daily)}) o <b>${fmtMoney2(pv.min_daily_salary + pv.transport_daily)}/día</b> sin bono. En periodo de prueba se descuenta la tarifa diaria del cargo ($70.000 / $80.000). Salud y pensión (4% + 4%) se descuentan solo sobre el mínimo. El bono no es prestacional. Valores del año ${pv.source_year}.`;
+    plantHint.innerHTML = `Personal de planta: <b>${fmtMoney2(pv.plant_daily_total)}/día</b> con bono (${fmtMoney2(pv.min_daily_salary)} + ${fmtMoney2(pv.transport_daily)} + bono ${fmtMoney2(pv.bonus_daily)}) o <b>${fmtMoney2(pv.min_daily_salary + pv.transport_daily)}/día</b> sin bono. En periodo de prueba se descuenta la tarifa diaria del cargo (${fmtMoney2(pv.probation_aux_daily)} / ${fmtMoney2(pv.probation_driver_daily)} / Aux. Bodega Antiguo ${fmtMoney2(pv.probation_legacy_daily)}). Salud y pensión (4% + 4%) se descuentan solo sobre el mínimo. El bono no es prestacional. Valores del año ${pv.source_year}.`;
   }
   const chip = $("#chipPlantDaily");
   if (chip) chip.textContent = `Planta ${fmtMoney2(pv.plant_daily_total)}/día c/ bono · ${fmtMoney2(pv.min_daily_salary + pv.transport_daily)} sin bono`;
   const festiveChip = $("#chipFestive");
   if (festiveChip) festiveChip.textContent = `Dominical ${fmtMoney2(pv.festive_bonus_plant)}`;
+  const probChip = $("#chipProbation");
+  if (probChip) {
+    probChip.textContent = `Prueba ${fmtMoney2(pv.probation_aux_daily)} / ${fmtMoney2(pv.probation_driver_daily)} · Aux. Bodega Antiguo ${fmtMoney2(pv.probation_legacy_daily)}`;
+  }
 }
 
 function setPvNotice(msg, isError) {
@@ -955,9 +979,9 @@ function renderPayrollValuesTable() {
   const curSource = (info.current || {}).source_year || cur;
   const hint = $("#payrollValuesHint");
   if (hint) {
-    hint.innerHTML = `Los valores se usan automáticamente en la nómina y descuentos de los meses del año configurado. Si un año no está configurado, se usan los del último año anterior configurado. Hoy es ${cur} y se usan los valores de ${curSource}. Cambiar valores de un año ya usado recalcula los resúmenes de ese año. Para 2027: configura el año, guarda y luego pulsa <b>Aplicar a empleados</b> (actualiza planta y periodo de prueba).`;
+    hint.innerHTML = `Los valores se usan automáticamente en la nómina y descuentos de los meses del año configurado. Si un año no está configurado, se usan los del último año anterior configurado. Hoy es ${cur} y se usan los valores de ${curSource}. Cambiar valores de un año ya usado recalcula los resúmenes de ese año. Para el año nuevo: elija el año, ajuste los valores, guarde y luego pulse <b>Aplicar a empleados</b> (actualiza planta y periodo de prueba). Pueden editar los valores las cuentas de administración (Administrador y Usuarios).`;
   }
-  const can = state.currentUser && state.currentUser.role === "superadmin";
+  const can = !!state.currentUser && (state.currentUser.role === "superadmin" || state.currentUser.role === "administrador");
   tbody.innerHTML = rows.map(r => `<tr>
     <td><b>${r.year}</b>${Number(r.year) === cur ? ' <span class="badge active">Año actual</span>' : ''}${Number(r.year) > cur ? ' <span class="badge gold">Próximo</span>' : ''}</td>
     <td class="num">${fmtMoney2(r.min_monthly_salary)}</td>
@@ -966,9 +990,10 @@ function renderPayrollValuesTable() {
     <td class="num">${fmtMoney2(r.festive_bonus_plant)}</td>
     <td class="num">${fmtMoney2(r.probation_aux_daily)}</td>
     <td class="num">${fmtMoney2(r.probation_driver_daily)}</td>
+    <td class="num">${fmtMoney2(r.probation_legacy_daily)}</td>
     <td>${r.updated_at ? esc(String(r.updated_at).slice(0, 16)) : "—"}${r.updated_by_name ? `<div class="hint" style="margin:0">${esc(r.updated_by_name)}</div>` : ""}</td>
     <td><button class="btn small secondary" type="button" onclick="editPayrollYear(${r.year})">Editar</button>${can ? ` <button class="btn small success" type="button" onclick="openPayrollApply(${r.year})">Aplicar a empleados</button>` : ""}</td>
-  </tr>`).join("") || `<tr><td colspan="9" class="empty">Sin valores configurados.</td></tr>`;
+  </tr>`).join("") || `<tr><td colspan="10" class="empty">Sin valores configurados.</td></tr>`;
 }
 
 function fillPayrollYearForm(year) {
@@ -981,6 +1006,8 @@ function fillPayrollYearForm(year) {
   $("#pvFestive").value = row ? row.festive_bonus_plant : eff.festive_bonus_plant;
   $("#pvProbAux").value = row ? row.probation_aux_daily : eff.probation_aux_daily;
   $("#pvProbDriver").value = row ? row.probation_driver_daily : eff.probation_driver_daily;
+  const legacyEl = $("#pvProbLegacy");
+  if (legacyEl) legacyEl.value = row ? (row.probation_legacy_daily ?? eff.probation_legacy_daily) : eff.probation_legacy_daily;
   const hint = $("#pvFormHint");
   if (hint) {
     hint.innerHTML = row
@@ -990,8 +1017,9 @@ function fillPayrollYearForm(year) {
 }
 
 async function openPayrollValuesModal() {
-  if (!state.currentUser || state.currentUser.role !== "superadmin") {
-    showAlert("Solo el Administrador puede configurar los valores de nómina.", "error");
+  const role = state.currentUser ? state.currentUser.role : "";
+  if (!state.currentUser || !["superadmin", "administrador"].includes(role)) {
+    showAlert("Inicia sesión con una cuenta de administración (Administrador o Usuarios) para configurar los valores de nómina.", "error");
     return;
   }
   const modal = $("#payrollValuesModal");
@@ -1041,14 +1069,16 @@ async function savePayrollValuesFromForm() {
     bonus_monthly: Number($("#pvBonus").value || 0),
     festive_bonus_plant: Number($("#pvFestive").value || 0),
     probation_aux_daily: Number($("#pvProbAux").value || 0),
-    probation_driver_daily: Number($("#pvProbDriver").value || 0)
+    probation_driver_daily: Number($("#pvProbDriver").value || 0),
+    probation_legacy_daily: Number((($("#pvProbLegacy") || {}).value) || 0)
   };
   if (!(payload.min_monthly_salary > 0)) {
     setPvNotice("El SMLMV mensual debe ser mayor que cero.", true);
     return;
   }
-  if (!(payload.probation_aux_daily > 0) || !(payload.probation_driver_daily > 0)) {
-    setPvNotice("Las tarifas diarias de periodo de prueba deben ser mayores que cero.", true);
+  if (!(payload.probation_aux_daily > 0) || !(payload.probation_driver_daily > 0)
+      || !(payload.probation_legacy_daily > 0)) {
+    setPvNotice("Las tarifas diarias de periodo de prueba (incluida Aux. Bodega Antiguo) deben ser mayores que cero.", true);
     return;
   }
   if ([payload.transport_monthly, payload.bonus_monthly, payload.festive_bonus_plant].some(v => !(v >= 0))) {
@@ -1098,7 +1128,7 @@ async function openPayrollApply(year) {
     $("#payrollApplySummary").innerHTML = `<div class="hint" style="margin-bottom:8px">
       Se actualizarán <b>${pending}</b> de ${res.count} empleados activos (${plantCount} de planta y ${probCount} de periodo de prueba).
       Planta: sueldo diario <b>${fmtMoney2(pv.min_daily_salary)}</b>, auxilio <b>${fmtMoney2(pv.transport_monthly)}</b> y bono <b>${fmtMoney2(pv.bonus_monthly)}</b> (los de bono 0 lo conservan).
-      Periodo de prueba: auxiliar <b>${fmtMoney2(pv.probation_aux_daily)}/día</b> y conductor <b>${fmtMoney2(pv.probation_driver_daily)}/día</b> (sin auxilio ni bono).
+      Periodo de prueba: auxiliar <b>${fmtMoney2(pv.probation_aux_daily)}/día</b>, conductor <b>${fmtMoney2(pv.probation_driver_daily)}/día</b> y Aux. Bodega Antiguo <b>${fmtMoney2(pv.probation_legacy_daily)}/día</b> (sin auxilio ni bono).
       Los meses de años anteriores siguen usando los valores y tarifas de su propio año.
     </div>`;
     const cell = (oldv, newv) => oldv == null
@@ -1312,6 +1342,28 @@ async function saveEmployee() {
   }
 }
 
+async function loadSettlementPreviewInto(box, empId) {
+  if (!box) return null;
+  box.classList.add("hidden");
+  box.innerHTML = "";
+  try {
+    const prev = await api(`/api/employees/${empId}/settlement-preview`);
+    const total = Number((prev && prev.total) || 0);
+    if (total > 0) {
+      const items = (prev.loans || []).map(l =>
+        `${esc(l.concept)}: ${fmtMoney(l.balance)}`).join(" · ");
+      box.innerHTML = `Préstamos activos: ${items}. Total que pasará como <b>saldo a liquidación</b>: ` +
+        `<b>${fmtMoney(total)}</b>. El descuento por nómina se detiene y el saldo queda registrado en la pestaña Retirados.`;
+    } else {
+      box.textContent = "Sin saldo de préstamos pendiente para liquidación.";
+    }
+    box.classList.remove("hidden");
+    return prev;
+  } catch (e) {
+    return null;
+  }
+}
+
 function openDeactivateModal(id) {
   const emp = (state.employees || []).find(x => x.id === id);
   if (!emp) return;
@@ -1326,6 +1378,13 @@ function openDeactivateModal(id) {
   dateInput.max = today;
   dateInput.value = state.today || today;
   $("#deactivateNotice").classList.add("hidden");
+  const settleBox = $("#deactivateSettlement");
+  if (settleBox) {
+    settleBox.classList.add("hidden");
+    settleBox.textContent = "Consultando préstamos activos…";
+    settleBox.classList.remove("hidden");
+    loadSettlementPreviewInto(settleBox, id);
+  }
   $("#deactivateModal").classList.remove("hidden");
 }
 
@@ -1367,12 +1426,15 @@ async function confirmDeactivateEmployee() {
   const btn = $("#deactivateConfirm");
   btn.disabled = true;
   try {
-    await api("/api/employees/" + id + "/deactivate", {
+    const res = await api("/api/employees/" + id + "/deactivate", {
       method: "POST", body: { reason, termination_date: date }
     });
     closeDeactivateModal();
-    showAlert("Empleado marcado como Inactivo (se conserva el historial)", "success");
+    const extra = res && Number(res.settlement_total || 0) > 0
+      ? ` · Saldo a liquidación por préstamos: ${fmtMoney(res.settlement_total)}` : "";
+    showAlert("Empleado marcado como Inactivo (se conserva el historial)" + extra, "success");
     await loadEmployees();
+    if (state.currentTab === "retirados") await loadRetired();
   } catch (err) {
     notice.textContent = err.message;
     notice.classList.remove("hidden");
@@ -1381,13 +1443,84 @@ async function confirmDeactivateEmployee() {
   }
 }
 
-async function activateEmployee(id) {
-  if (!confirm("¿Reactivar este empleado?")) return;
+/* Reincorporación: conserva la ficha y crea una nueva vinculación desde la fecha de reingreso. */
+async function openRehireModal(id) {
+  let emp = (state.retired || []).find(x => Number(x.id) === Number(id))
+    || (state.employees || []).find(x => Number(x.id) === Number(id));
+  if (!emp) return;
+  if (emp.settlement_total === undefined || emp.last_end === undefined) {
+    try {
+      const all = await api("/api/retired");
+      state.retired = all || [];
+      const found = (all || []).find(x => Number(x.id) === Number(id));
+      if (found) emp = found;
+    } catch (e) { /* usa los datos disponibles */ }
+  }
+  state.rehireEmployeeId = Number(id);
+  const lastEnd = emp.last_end || emp.termination_date || "";
+  let minDate = "";
+  if (lastEnd) {
+    const d = new Date(lastEnd + "T12:00:00");
+    d.setDate(d.getDate() + 1);
+    minDate = localIsoDate(d);
+  }
+  state.rehireMinDate = minDate;
+  $("#rehireIntro").textContent =
+    `Reincorporar a ${emp.full_name || "empleado"} (${emp.position || "sin cargo"}).`;
+  const settle = Number(emp.settlement_total || 0);
+  const reason = emp.last_end_reason || emp.termination_reason || "";
+  $("#rehireInfo").innerHTML = `
+    <tr><td>Último retiro</td><td><b>${esc(lastEnd || "—")}</b>${reason ? " · " + esc(reason) : ""}</td></tr>
+    <tr><td>Cargo / grupo</td><td>${esc(emp.position || "—")} · ${esc(emp.pay_group || "—")}</td></tr>
+    <tr><td>Saldo a liquidación de préstamos</td><td>${settle > 0
+      ? `<b>${fmtMoney(settle)}</b> (queda en el préstamo anterior; la nueva vinculación inicia sin esa deuda)`
+      : "Sin saldo pendiente"}</td></tr>`;
+  const dateInput = $("#rehireDate");
+  const today = localIsoDate();
+  dateInput.min = minDate || "";
+  dateInput.value = (minDate && minDate > today) ? minDate : today;
+  const notice = $("#rehireNotice");
+  notice.classList.add("hidden");
+  notice.textContent = "";
+  $("#rehireModal").classList.remove("hidden");
+}
+
+function closeRehireModal() {
+  $("#rehireModal").classList.add("hidden");
+  state.rehireEmployeeId = null;
+}
+
+async function confirmRehire() {
+  const id = state.rehireEmployeeId;
+  const notice = $("#rehireNotice");
+  if (!id) return;
+  const date = $("#rehireDate").value;
+  notice.classList.add("hidden");
+  if (!date) {
+    notice.textContent = "Selecciona la fecha de reingreso.";
+    notice.classList.remove("hidden");
+    return;
+  }
+  if (state.rehireMinDate && date < state.rehireMinDate) {
+    notice.textContent = `La fecha de reingreso debe ser posterior al último retiro (mínimo ${state.rehireMinDate}).`;
+    notice.classList.remove("hidden");
+    return;
+  }
+  const btn = $("#rehireConfirm");
+  btn.disabled = true;
   try {
-    await api("/api/employees/" + id + "/activate", { method: "POST", body: {} });
-    showAlert("Empleado reactivado", "success");
+    await api(`/api/employees/${id}/activate`, { method: "POST", body: { reentry_date: date } });
+    closeRehireModal();
+    showAlert(`Empleado reincorporado con fecha de reingreso ${date}.`, "success");
     await loadEmployees();
-  } catch (err) { showAlert(err.message, "error"); }
+    if (state.currentTab === "retirados") await loadRetired();
+    await loadDashboard();
+  } catch (err) {
+    notice.textContent = err.message;
+    notice.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /* ---------------- menú de acciones por empleado ---------------- */
@@ -1412,7 +1545,7 @@ function openEmployeeMenu(ev, id) {
   closeEmployeeMenu();
   if (wasOpen) return;
   const active = emp.status === "Activo";
-  const label = active ? "Dar de baja" : "Reactivar";
+  const label = active ? "Dar de baja" : "Reincorporar";
   const cls = active ? "danger" : "success";
   const icon = active ? EMP_ICONS.userX : EMP_ICONS.userCheck;
   menu.innerHTML = `
@@ -1445,7 +1578,56 @@ function chooseEmployeeMenuAction(id, action) {
   if (action === "edit") editEmployee(emp.id);
   else if (action === "access") openAccessModal(emp.id);
   else if (emp.status === "Activo") openDeactivateModal(emp.id);
-  else activateEmployee(emp.id);
+  else openRehireModal(emp.id);
+}
+
+/* ---------------- retirados ---------------- */
+async function loadRetired() {
+  const search = (($("#retSearch") || {}).value || "").trim();
+  try {
+    const rows = await api("/api/retired" + (search ? "?search=" + encodeURIComponent(search) : ""));
+    state.retired = rows || [];
+    const tbody = $("#retiredTable");
+    const summary = $("#retSummary");
+    const totalSettle = state.retired.reduce((s, r) => s + Number(r.settlement_total || 0), 0);
+    const withDebt = state.retired.filter(r => Number(r.settlement_total || 0) > 0).length;
+    if (summary) {
+      summary.innerHTML = `<b>${state.retired.length}</b> empleado(s) retirado(s) · ` +
+        `<b>${withDebt}</b> con saldo a liquidación por préstamos · Total: <b>${fmtMoney(totalSettle)}</b>`;
+    }
+    if (!tbody) return;
+    if (!state.retired.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty">No hay empleados retirados${search ? " con ese filtro" : ""}.</td></tr>`;
+      return;
+    }
+    tbody.innerHTML = state.retired.map(r => {
+      const settle = Number(r.settlement_total || 0);
+      const loans = (r.settlement_loans || []).map(l =>
+        `${esc(l.concept)}: ${fmtMoney(l.settled_amount)}`).join("<br>");
+      return `<tr>
+        <td><b>${esc(r.full_name)}</b><div class="hint" style="margin:0">${esc(r.code || "")} · C.C. ${esc(r.id_number || "—")}</div></td>
+        <td>${esc(r.position || "")}</td>
+        <td><span class="badge neutral">${esc(r.pay_group || "")}</span></td>
+        <td>${esc(r.last_end || r.termination_date || "—")}</td>
+        <td>${esc(r.last_end_reason || r.termination_reason || "—")}</td>
+        <td class="num">${settle > 0 ? `<b>${fmtMoney(settle)}</b><div class="hint" style="margin:0;white-space:normal">${loans}</div>` : "—"}</td>
+        <td>
+          <button class="btn small success" type="button" onclick="openRehireModal(${r.id})">Reincorporar</button>
+          ${settle > 0 ? `<button class="btn small secondary" type="button" onclick="viewRetiredLoans(${r.id})">Ver préstamos</button>` : ""}
+        </td>
+      </tr>`;
+    }).join("");
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function viewRetiredLoans(employeeId) {
+  activateTab("loans");
+  const sel = $("#loanStatus");
+  if (sel) sel.value = "";
+  const search = $("#loanSearch");
+  const emp = (state.retired || []).find(x => Number(x.id) === Number(employeeId));
+  if (search && emp) search.value = emp.full_name || "";
+  loadLoans();
 }
 
 /* ---------------- asistencia ---------------- */
@@ -2472,7 +2654,18 @@ function findAttendanceRecord(id) {
   for (const pool of pools) {
     const r = pool.find(x => Number(x.id) === Number(id));
     if (r) {
-      return Object.assign({}, r, { work_date: r.work_date || r.date });
+      // Los detalles de Novedades usan alias (date, type, entry, exit); se
+      // normalizan para que el modal de edición conserve tipo y horas reales.
+      const rec = Object.assign({}, r);
+      rec.work_date = rec.work_date || rec.date;
+      if (!rec.absence_type && rec.type) rec.absence_type = rec.type;
+      if ((rec.entry_time === undefined || rec.entry_time === null) && rec.entry != null) {
+        rec.entry_time = rec.entry;
+      }
+      if ((rec.exit_time === undefined || rec.exit_time === null) && rec.exit != null) {
+        rec.exit_time = rec.exit;
+      }
+      return rec;
     }
   }
   return null;
@@ -2545,6 +2738,10 @@ function openAttendanceEdit(id, source) {
     return;
   }
   state.editingSource = source || "attendance";
+  if (state.editingSource === "novelties") {
+    const nm = $("#novEmployeeModal");
+    if (nm) nm.classList.add("hidden");
+  }
   const empForEdit = (state.activeEmployees || []).find(x => Number(x.id) === Number(a.employee_id))
     || { position: a.position };
   const driver = isDriverEmployee(empForEdit);
@@ -2593,9 +2790,19 @@ function openAttendanceEdit(id, source) {
 }
 
 function closeAttendanceEdit() {
+  const wasNovelties = state.editingSource === "novelties";
   $("#attendanceEditModal").classList.add("hidden");
   state.editingAttendance = null;
   state.editingDriver = false;
+  if (wasNovelties && state.novEmployeeOpenId != null) {
+    const emp = ((state.novelties && state.novelties.by_employee) || [])
+      .find(e => Number(e.employee_id) === Number(state.novEmployeeOpenId));
+    renderNovEmployeeModal(
+      state.novEmployeeOpenId,
+      (emp && emp.full_name) || state.novEmployeeName || "Empleado",
+      (emp && emp.position) || ""
+    );
+  }
 }
 
 async function saveAttendanceEdit() {
@@ -2667,7 +2874,7 @@ async function saveAttendanceEdit() {
     showAlert("Novedad actualizada y nómina recalculada", "success");
     await Promise.all([loadAttendanceDay(), loadCompliance()]);
     if (state.permitRows && state.permitRows.length) await loadPermitRecords();
-    if (state.novPeriod && $("#novMonth").value) await loadNovelties();
+    if (state.novPeriod && $("#novMonth").value) await refreshNoveltiesAfterChange();
   } catch (err) {
     if (!err.cancelled) showAlert(err.message, "error");
   } finally {
@@ -2679,7 +2886,7 @@ async function saveAttendanceEdit() {
 async function deleteAttendance(id) {
   const a = findAttendanceRecord(id);
   const label = a
-    ? `${a.full_name || "Empleado"} · ${fmtDateShort(a.work_date)} · ${a.absence_type}`
+    ? `${a.full_name || "Empleado"} · ${fmtDateShort(a.work_date)} · ${a.absence_type || a.type || "Novedad"}`
     : `Registro #${id}`;
   if (!confirm(`¿Eliminar ${label}?\nEsta acción no se puede deshacer.`)) return;
   try {
@@ -2687,7 +2894,7 @@ async function deleteAttendance(id) {
     showAlert("Registro eliminado", "success");
     await Promise.all([loadAttendanceDay(), loadCompliance()]);
     if (state.permitRows && state.permitRows.length) await loadPermitRecords();
-    if (state.novPeriod && $("#novMonth").value) await loadNovelties();
+    if (state.novPeriod && $("#novMonth").value) await refreshNoveltiesAfterChange();
   } catch (err) {
     showAlert(err.message, "error");
   }
@@ -3299,65 +3506,106 @@ function renderSummaryCard(period, data, group, showClose) {
   const t = data.totals;
   const title = period === "q1" ? "Primera quincena" : "Segunda quincena";
   const label = period === "q1" ? "1 – 15" : "16 – fin de mes";
+  const loanDetailHtml = r => {
+    const det = (r.loan_details || []).map(l =>
+      `${esc(l.concept || "Préstamo")}${l.number ? ` #${esc(l.number)}` : ""}: ${fmtMoney(l.amount)}`).join("<br>");
+    return det ? `<div class="hint" style="margin:0;white-space:normal">${det}</div>` : "";
+  };
   const rows = data.rows.map(r => `<tr>
       <td class="num">${r.n}</td>
-      <td><b>${esc(r.employee)}</b></td>
+      <td><b>${esc(r.employee)}</b><div class="hint" style="margin:0">${esc(r.code || "")}${r.sanction_weeks ? ` · ${r.sanction_weeks} sem. con dominical` : ""}</div></td>
       <td><span class="badge ${r.status === "Activo" ? "active" : "inactive"}">${esc(r.status)}</span></td>
-      <td class="num">${r.payable_days}</td>
+      <td class="num">${fmtNum(r.dias_laborados)}</td>
+      <td class="num">${fmtNum(r.dias_programados)}</td>
+      <td class="num${Number(r.dias_sin_registro) > 0 ? " warn-cell" : ""}">${fmtNum(r.dias_sin_registro)}</td>
+      <td class="num">${fmtNum(r.dias_no_laborados_pagados)}</td>
+      <td class="num">${fmtNum(r.dias_base)}</td>
+      <td class="num" title="Ausencias: ${fmtNum(r.dias_ausencia)} + Dominical semanal: ${fmtNum(r.dominical_extra_dias)}">${fmtNum(r.dias_descontados)}</td>
+      <td class="num"><b>${fmtNum(r.dias_pagados)}</b></td>
       <td class="num">${fmtNum(r.worked_hours)}</td>
+      <td class="num">${fmtMoney(r.base_salary)}</td>
+      <td class="num">${fmtMoney(r.transport_total)}</td>
+      <td class="num">${fmtMoney(r.contractual_bonus)}</td>
+      <td class="num">${fmtMoney(r.manual_bonus)}</td>
+      <td class="num">${fmtMoney(r.festive_bonus)}</td>
+      <td class="num"><b>${fmtMoney(r.total_devengado)}</b></td>
       <td class="num">${fmtMoney(r.discount_day)}</td>
       <td class="num">${fmtMoney(r.discount_transport)}</td>
       <td class="num">${fmtMoney(r.discount_bonus)}</td>
       <td class="num">${fmtMoney(r.health_discount + r.pension_discount)}</td>
-      <td class="num">${fmtMoney(r.festive_bonus)}</td>
-      <td class="num">${fmtMoney(r.discount_money)}</td>
+      <td class="num">${fmtMoney(r.hour_discount)}</td>
+      <td class="num">${fmtMoney(r.manual_discount)}</td>
+      <td class="num">${fmtMoney(r.loan_discount)}${loanDetailHtml(r)}</td>
+      <td class="num"><b>${fmtMoney(r.total_deducciones)}</b></td>
       <td class="num"><b>${fmtMoney(r.net)}</b></td>
     </tr>`).join("");
-  const body = rows || `<tr><td colspan="12" class="empty">Sin empleados en esta quincena.</td></tr>`;
-  const extras = [];
-  if (t.transport_total > 0) extras.push(`Auxilio: <b>+${fmtMoney(t.transport_total)}</b>`);
-  if (t.bonus_total > 0) extras.push(`Bono: <b>+${fmtMoney(t.bonus_total)}</b>`);
-  if (t.festive_bonus > 0) extras.push(`Dominical: <b>+${fmtMoney(t.festive_bonus)}</b>`);
-  const extraLine = extras.length ? " · " + extras.join(" · ") : "";
+  const body = rows || `<tr><td colspan="27" class="empty">Sin empleados en esta quincena.</td></tr>`;
 
   return `<div class="card" data-quincena="${period}" data-group="${group}">
     <h2>${title} <span class="badge gold">${label}</span></h2>
     <div class="hint">
-      Periodo: ${data.start} a ${data.end} · Sueldo: <b>${fmtMoney(t.base_salary)}</b>
-      · Descuento bruto: <b>−${fmtMoney(t.discount_money)}</b>${extraLine}
+      Periodo: ${data.start} a ${data.end} · Días base: <b>${fmtNum(t.dias_base)}</b>
+      · Días descontados: <b>${fmtNum(t.dias_descontados)}</b> · Días a pagar: <b>${fmtNum(t.dias_pagados)}</b><br>
+      Devengos: <b>${fmtMoney(t.total_devengado)}</b>
+      · Deducciones: <b>−${fmtMoney(t.total_deducciones)}</b>
+      (incluye préstamos ${fmtMoney(t.loan_discount)})
       · Neto a pagar: <b>${fmtMoney(t.net)}</b>
     </div>
     <div class="kpi" style="margin-bottom:14px">
-      <div class="box green"><div class="label">Días a pagar</div><div class="value">${t.payable_days || ""}</div></div>
+      <div class="box"><div class="label">Días base</div><div class="value">${fmtNum(t.dias_base)}</div></div>
+      <div class="box"><div class="label">Días descontados</div><div class="value">${fmtNum(t.dias_descontados)}</div></div>
+      <div class="box green"><div class="label">Días a pagar</div><div class="value">${fmtNum(t.dias_pagados)}</div></div>
       <div class="box"><div class="label">Horas trabajadas</div><div class="value">${fmtNum(t.worked_hours)} h</div></div>
-      <div class="box"><div class="label">Desc. día</div><div class="value">${fmtMoney(t.discount_day)}</div></div>
-      <div class="box"><div class="label">Desc. auxilio</div><div class="value">${fmtMoney(t.discount_transport)}</div></div>
-      <div class="box"><div class="label">Desc. bono</div><div class="value">${fmtMoney(t.discount_bonus)}</div></div>
-      <div class="box orange"><div class="label">Salud + pensión</div><div class="value">${fmtMoney(t.health_discount + t.pension_discount)}</div></div>
+      <div class="box"><div class="label">Devengos</div><div class="value">${fmtMoney(t.total_devengado)}</div></div>
+      <div class="box orange"><div class="label">Deducciones</div><div class="value">${fmtMoney(t.total_deducciones)}</div></div>
+      <div class="box orange"><div class="label">Préstamos</div><div class="value">${fmtMoney(t.loan_discount)}</div></div>
       <div class="box brand"><div class="label">Neto a pagar</div><div class="value">${fmtMoney(t.net)}</div></div>
+    </div>
+    <div class="hint" style="margin-top:-6px">
+      <b>D. lab.</b> = días con trabajo registrado (sin domingos/festivos trabajados, que van en Festivo). <b>D. prog.</b> = días que debía laborar según su jornada (L-V o L-S, sin festivos) dentro de la vinculación. <b>D. sin reg.</b> = días programados sin marca ni novedad (revisar). <b>D. no lab.</b> = días no laborados pagados (descanso, vacaciones, remunerado, incapacidad y días no programados). <b>D. base</b> = días de la quincena dentro de la vinculación; <b>D. desc.</b> = ausencias (permisos no remunerados + faltas/suspensiones) + 1 dominical por semana con sanción (solo planta); <b>D. a pagar</b> = base − descontados.<br>
+      Puente: <b>D. base = D. lab. + D. no lab. + Ausencias + D. sin reg.</b> (Ausencias = D. desc. − dominical semanal; pase el cursor por D. desc. para ver el detalle). El PDF incluye el anexo de reconciliación de días y el desglose completo de devengos y deducciones.
     </div>
     <div class="table-wrap" style="max-height:60vh">
       <table>
         <thead>
           <tr>
-            <th class="num">N</th><th>Empleado</th><th>Estado</th><th class="num">Días</th>
-            <th class="num">H. trabajadas</th><th class="num">Día $</th><th class="num">Auxilio $</th>
-            <th class="num">Bono $</th><th class="num">Ley $</th><th class="num">Dom. $</th>
-            <th class="num">Desc. bruto $</th><th class="num">Neto $</th>
+            <th class="num">N</th><th>Empleado</th><th>Estado</th>
+            <th class="num">D. lab.</th><th class="num">D. prog.</th><th class="num">D. sin reg.</th><th class="num">D. no lab.</th>
+            <th class="num">D. base</th><th class="num" title="Ausencias + dominical semanal">D. desc.</th><th class="num">D. a pagar</th>
+            <th class="num">H. trab.</th>
+            <th class="num">Sueldo $</th><th class="num">Auxilio $</th><th class="num">Bono $</th>
+            <th class="num">Bono adic. $</th><th class="num">Festivo $</th><th class="num">Devengos $</th>
+            <th class="num">Desc. día $</th><th class="num">Desc. aux. $</th><th class="num">Desc. bono $</th>
+            <th class="num">Ley $</th><th class="num">Horas $</th><th class="num">Otros $</th><th class="num">Préstamos $</th>
+            <th class="num">Deducciones $</th><th class="num">Neto $</th>
           </tr>
         </thead>
         <tbody>${body}</tbody>
         <tfoot>
           <tr>
             <td colspan="3">TOTALES</td>
-            <td class="num">${t.payable_days || t.days_worked}</td>
+            <td class="num">${fmtNum(t.days_worked)}</td>
+            <td class="num">${fmtNum(t.dias_programados)}</td>
+            <td class="num">${fmtNum(t.dias_sin_registro)}</td>
+            <td class="num">${fmtNum(t.dias_no_laborados_pagados)}</td>
+            <td class="num">${fmtNum(t.dias_base)}</td>
+            <td class="num" title="Ausencias: ${fmtNum(t.dias_ausencia)} + Dominical semanal: ${fmtNum(t.dominical_extra_dias)}">${fmtNum(t.dias_descontados)}</td>
+            <td class="num">${fmtNum(t.dias_pagados)}</td>
             <td class="num">${fmtNum(t.worked_hours)}</td>
+            <td class="num">${fmtMoney(t.base_salary)}</td>
+            <td class="num">${fmtMoney(t.transport_total)}</td>
+            <td class="num">${fmtMoney(t.contractual_bonus)}</td>
+            <td class="num">${fmtMoney(t.manual_bonus)}</td>
+            <td class="num">${fmtMoney(t.festive_bonus)}</td>
+            <td class="num">${fmtMoney(t.total_devengado)}</td>
             <td class="num">${fmtMoney(t.discount_day)}</td>
             <td class="num">${fmtMoney(t.discount_transport)}</td>
             <td class="num">${fmtMoney(t.discount_bonus)}</td>
             <td class="num">${fmtMoney(t.health_discount + t.pension_discount)}</td>
-            <td class="num">${fmtMoney(t.festive_bonus)}</td>
-            <td class="num">${fmtMoney(t.discount_money)}</td>
+            <td class="num">${fmtMoney(t.hour_discount)}</td>
+            <td class="num">${fmtMoney(t.manual_discount)}</td>
+            <td class="num">${fmtMoney(t.loan_discount)}</td>
+            <td class="num">${fmtMoney(t.total_deducciones)}</td>
             <td class="num">${fmtMoney(t.net)}</td>
           </tr>
         </tfoot>
@@ -3390,8 +3638,13 @@ async function closeQuincena() {
   if (!confirm(`¿Cerrar la ${label} de ${month}? Las novedades "Remunerado" sin soporte pasarán a "Permiso no remunerado".`)) return;
   try {
     const res = await api("/api/close-period", { method: "POST", body: { month: month, period: period } });
-    showAlert(`Cierre realizado: ${res.reclassified} permiso(s) reclasificado(s)`, "success");
+    const paidCount = Number(res.loan_installments_paid || 0);
+    const loanMsg = paidCount > 0
+      ? `${paidCount} cuota(s) de préstamo pagada(s) por nómina (${fmtMoney(res.loan_total_paid || 0)})`
+      : "sin cuotas de préstamo pendientes en la quincena";
+    showAlert(`Cierre realizado: ${res.reclassified} permiso(s) reclasificado(s) · ${loanMsg}`, "success");
     await loadSummary();
+    if (state.currentTab === "loans") await loadLoans();
   } catch (err) { showAlert(err.message, "error"); }
 }
 
@@ -3401,7 +3654,15 @@ async function loadProbationTab() {
     state.probationPeriod = currentQuincena($("#probMonth").value) || state.reportPeriod || "q1";
   }
   setProbPeriod(state.probationPeriod);
-  await Promise.all([loadProbationSummary(), loadProbationEmployees(), loadProbPayments()]);
+  const pm = $("#probMonth").value || state.month;
+  ["probPayMonth", "probPayListMonth"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = pm;
+  });
+  const payDate = $("#probPayDate");
+  if (payDate && !payDate.value) payDate.value = state.today || localIsoDate();
+  await Promise.all([loadProbationSummary(), loadProbationEmployees(), loadProbPayEmployees()]);
+  await Promise.all([loadProbCalendar(), loadProbPayments()]);
 }
 
 async function loadProbationSummary() {
@@ -3510,70 +3771,443 @@ async function confirmPromotion() {
   }
 }
 
-function renderProbPayments(rows, title, hint) {
-  const tbody = $("#probPayTable");
-  $("#probPayHint").textContent = hint;
-  if (!tbody) return;
-  if (!rows || !rows.length) {
-    tbody.innerHTML = `<tr><td colspan="7" class="empty">${title || "Sin pagos para esta semana."}</td></tr>`;
-    return;
-  }
-  tbody.innerHTML = rows.map(r => `<tr>
-    <td><b>${esc(r.employee || r.full_name)}</b></td>
-    <td>${esc(r.position || "")}</td>
-    <td class="num">${r.days != null ? r.days : "—"}</td>
-    <td class="num">${r.daily != null ? fmtMoney(r.daily) : "—"}</td>
-    <td class="num">${fmtMoney(r.festive_amount || 0)}</td>
-    <td class="num"><b>${fmtMoney(r.amount)}</b></td>
-    <td>${r.already_paid
-      ? `<span class="badge active">Pagado ${esc(r.paid_at || "")}</span>`
-      : `<span class="badge gold">Nuevo</span>`}</td>
-  </tr>`).join("");
+/* ---------------- pagos individuales de periodo de prueba ---------------- */
+const PROB_MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+  "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const PROB_WEEKDAYS = ["L", "M", "M", "J", "V", "S", "D"];
+
+function probMonthText(month) {
+  const [y, m] = String(month || "").split("-").map(Number);
+  if (!y || !m) return month || "—";
+  return `${PROB_MONTHS[m - 1] || m} ${y}`;
 }
 
-async function payProbationWeek() {
-  const weekStart = $("#probWeekStart").value;
-  if (!weekStart) { showAlert("Selecciona el lunes", "error"); return; }
-  const d = new Date(weekStart + "T00:00:00");
-  if (d.getDay() !== 1) { showAlert("La fecha debe ser un lunes", "error"); return; }
+function shiftProbPayMonth(delta) {
+  const el = $("#probPayMonth");
+  if (!el || !el.value) return;
+  const [y, m] = el.value.split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  el.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  const listMonth = $("#probPayListMonth");
+  if (listMonth) listMonth.value = el.value;
+  loadProbCalendar();
+  loadProbPayments();
+}
+
+async function loadProbPayEmployees() {
   try {
-    const res = await api("/api/probation/pay", {
-      method: "POST", body: { week_start: weekStart }
+    const [active, all] = await Promise.all([
+      api("/api/employees?status=Activo"),
+      api("/api/employees?status=all")
+    ]);
+    const probActive = (active || []).filter(e =>
+      (e.pay_group || (probationRoleFor(e.position) ? "prueba" : "planta")) === "prueba"
+      || (e.promotion_date && Number(e.promotion_from_daily || 0) > 0)
+    );
+    probActive.sort((a, b) => String(a.full_name || "").localeCompare(String(b.full_name || "")));
+    state.probPayEmployees = probActive;
+    const sel = $("#probPayEmployee");
+    if (sel) {
+      const prev = sel.value;
+      sel.innerHTML = `<option value="">Selecciona un empleado</option>` +
+        probActive.map(e => `<option value="${e.id}">${esc(e.full_name)} · ${esc(e.position || "")}</option>`).join("");
+      if (prev && probActive.some(e => String(e.id) === String(prev))) sel.value = prev;
+    }
+    const listSel = $("#probPayListEmployee");
+    if (listSel) {
+      const prev = listSel.value;
+      const allSorted = (all || []).slice().sort((a, b) =>
+        String(a.full_name || "").localeCompare(String(b.full_name || "")));
+      listSel.innerHTML = `<option value="">Todos</option>` +
+        allSorted.map(e => `<option value="${e.id}">${esc(e.full_name)}${e.status === "Activo" ? "" : " (inactivo)"}</option>`).join("");
+      if (prev && allSorted.some(e => String(e.id) === String(prev))) listSel.value = prev;
+    }
+  } catch (err) { /* silencioso */ }
+}
+
+async function loadProbCalendar() {
+  const empId = Number(($("#probPayEmployee") || {}).value || 0);
+  const month = (($("#probPayMonth") || {}).value || "").slice(0, 7);
+  const wrap = $("#probPayCalendarWrap");
+  const hint = $("#probPayEmployeeHint");
+  const notice = $("#probPayNotice");
+  if (notice) { notice.classList.add("hidden"); notice.textContent = ""; }
+  state.probPaySelected = [];
+  if (!empId || !month) {
+    state.probPayData = null;
+    if (wrap) wrap.classList.add("hidden");
+    if (hint) hint.textContent = "Elige un empleado y un mes para ver los días trabajados y seleccionar los que vas a pagar.";
+    return;
+  }
+  try {
+    const data = await api(`/api/probation/payable-days?employee_id=${empId}&month=${encodeURIComponent(month)}`);
+    state.probPayData = data;
+    if (wrap) wrap.classList.remove("hidden");
+    renderProbCalendar();
+  } catch (err) {
+    state.probPayData = null;
+    if (wrap) wrap.classList.add("hidden");
+    if (hint) hint.textContent = err.message;
+    showAlert(err.message, "error");
+  }
+}
+
+function renderProbCalendar() {
+  const data = state.probPayData;
+  const grid = $("#probCalendar");
+  const label = $("#probCalLabel");
+  const hint = $("#probPayEmployeeHint");
+  if (!data || !grid) return;
+  const [y, m] = String(data.month).split("-").map(Number);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const firstDow = (new Date(y, m - 1, 1).getDay() + 6) % 7; // lunes = 0
+  const dayMap = {};
+  (data.days || []).forEach(d => { dayMap[d.date] = d; });
+  const emp = data.employee || {};
+  const tot = data.totals || {};
+  if (label) label.textContent = probMonthText(data.month);
+  if (hint) {
+    hint.innerHTML = `<b>${esc(emp.full_name || "")}</b> · ${esc(emp.position || "")} · ` +
+      `<b>${fmtMoney(emp.daily_rate)}/día</b> · Pendientes del mes: <b>${tot.pending_count || 0}</b> ` +
+      `(${fmtMoney(tot.pending_amount || 0)}) · Pagados: <b>${tot.paid_count || 0}</b> (${fmtMoney(tot.paid_amount || 0)})`;
+  }
+  let html = PROB_WEEKDAYS.map(d => `<div class="pc-dow">${d}</div>`).join("");
+  for (let i = 0; i < firstDow; i++) html += `<div class="pc-empty"></div>`;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = `${data.month}-${String(d).padStart(2, "0")}`;
+    const info = dayMap[ds];
+    let cls = "pc-day pc-off";
+    let disabled = true;
+    let sub = "";
+    let title = "Sin asistencia pagable";
+    if (info) {
+      if (info.status === "pagado") {
+        cls = "pc-day pc-paid";
+        sub = "✓";
+        title = `Pagado en el pago #${info.payment_id}${info.paid_payment_date ? " · " + info.paid_payment_date : ""}`;
+      } else {
+        const selected = state.probPaySelected.includes(ds);
+        cls = "pc-day " + (selected ? "pc-sel" : "pc-pend") + (info.kind === "festivo" ? " pc-fest" : "");
+        disabled = false;
+        sub = info.kind === "festivo" ? "★" : "";
+        title = `${info.kind === "festivo" ? "Festivo/domingo trabajado" : "Día trabajado"} · ${fmtMoney(info.daily)}` +
+          (Number(info.discount) > 0 ? ` − descuento ${fmtMoney(info.discount)}` : "") +
+          ` = ${fmtMoney(info.amount)}`;
+      }
+    }
+    html += `<button type="button" class="${cls}" data-date="${ds}" ${disabled ? "disabled" : ""} title="${esc(title)}">` +
+      `<span>${d}</span>${sub ? `<small>${sub}</small>` : ""}</button>`;
+  }
+  grid.innerHTML = html;
+  updateProbPaySummary();
+}
+
+function toggleProbPayDate(ds) {
+  const data = state.probPayData;
+  if (!data) return;
+  const info = (data.days || []).find(d => d.date === ds);
+  if (!info || info.status !== "pendiente") return;
+  const idx = state.probPaySelected.indexOf(ds);
+  if (idx >= 0) state.probPaySelected.splice(idx, 1);
+  else state.probPaySelected.push(ds);
+  state.probPaySelected.sort();
+  renderProbCalendar();
+}
+
+function probSelectAllPending() {
+  const data = state.probPayData;
+  if (!data) return;
+  state.probPaySelected = (data.days || []).filter(d => d.status === "pendiente").map(d => d.date).sort();
+  renderProbCalendar();
+}
+
+function probClearSelection() {
+  state.probPaySelected = [];
+  renderProbCalendar();
+}
+
+function updateProbPaySummary() {
+  const data = state.probPayData;
+  const box = $("#probPaySummary");
+  const btn = $("#btnPayProbSelected");
+  if (!box || !data) return;
+  const dayMap = {};
+  (data.days || []).forEach(d => { dayMap[d.date] = d; });
+  const sel = state.probPaySelected || [];
+  let gross = 0, disc = 0, amount = 0, fest = 0;
+  sel.forEach(ds => {
+    const info = dayMap[ds];
+    if (!info) return;
+    gross += Number(info.daily || 0);
+    disc += Number(info.discount || 0);
+    amount += Number(info.amount || 0);
+    if (info.kind === "festivo") fest++;
+  });
+  if (sel.length) {
+    box.innerHTML = `<b>${sel.length}</b> día(s) seleccionado(s)${fest ? ` (${fest} festivo(s)/domingo(s) trabajado(s))` : ""}.<br>` +
+      `Valor de los días: <b>${fmtMoney(gross)}</b>` +
+      (disc > 0 ? ` − Descuentos: <b>${fmtMoney(disc)}</b>` : "") +
+      ` = <b>Total a pagar: ${fmtMoney(amount)}</b>`;
+  } else {
+    const tot = data.totals || {};
+    box.innerHTML = `Sin días seleccionados. Pendientes del mes: <b>${tot.pending_count || 0}</b> por ` +
+      `<b>${fmtMoney(tot.pending_amount || 0)}</b> · Pagados: <b>${tot.paid_count || 0}</b> (${fmtMoney(tot.paid_amount || 0)}).`;
+  }
+  if (btn) btn.disabled = !sel.length;
+}
+
+async function registerProbPay() {
+  const data = state.probPayData;
+  const notice = $("#probPayNotice");
+  const fail = (msg) => {
+    if (notice) { notice.textContent = msg; notice.classList.remove("hidden"); }
+    showAlert(msg, "error");
+  };
+  if (!data || !data.employee) return fail("Selecciona un empleado y carga el calendario.");
+  const dates = (state.probPaySelected || []).slice().sort();
+  if (!dates.length) return fail("Selecciona al menos un día en el calendario.");
+  if (notice) notice.classList.add("hidden");
+  const btn = $("#btnPayProbSelected");
+  btn.disabled = true;
+  const prevText = btn.textContent;
+  btn.textContent = "Registrando…";
+  try {
+    const res = await api("/api/probation/payments", {
+      method: "POST",
+      body: {
+        employee_id: data.employee.id,
+        dates: dates,
+        payment_date: ($("#probPayDate") || {}).value || state.today || localIsoDate(),
+        notes: (($("#probPayNotes") || {}).value || "").trim()
+      }
     });
-    renderProbPayments(res.rows,
-      "",
-      `${res.week_start} a ${res.week_end} · ${res.rows.length} empleado(s) · total ${fmtMoney(res.total)} · ${res.newly_paid} pago(s) nuevo(s).`);
-    showAlert(`Pago de 7 días generado: ${fmtMoney(res.total)}`, "success");
-    await loadProbationSummary();
+    showAlert(`Pago registrado: ${dates.length} día(s) · ${fmtMoney(res.payment && res.payment.amount)}`, "success");
+    const notes = $("#probPayNotes");
+    if (notes) notes.value = "";
+    const listMonth = $("#probPayListMonth");
+    if (listMonth && data.month) listMonth.value = data.month;
+    await Promise.all([loadProbCalendar(), loadProbPayments()]);
+  } catch (err) {
+    fail(err.message);
+  } finally {
+    btn.textContent = prevText;
+    updateProbPaySummary();
+  }
+}
+
+async function annulProbPay(id) {
+  const p = (state.probPayments || []).find(x => Number(x.id) === Number(id));
+  const label = p
+    ? `${p.full_name || "Empleado"} · ${p.days_count} día(s) · ${fmtMoney(p.amount)}`
+    : `Pago #${id}`;
+  const ok = await askConfirm({
+    title: "Anular pago de periodo de prueba",
+    html: `<p>¿Anular el pago <b>#${id}</b> (${esc(label)})?</p>` +
+      `<p>Se elimina el registro del pago y sus días quedan disponibles para volver a seleccionarlos en el calendario. ` +
+      `La anulación queda en el historial.</p>`,
+    okText: "Sí, anular",
+    okClass: "danger"
+  });
+  if (!ok) return;
+  try {
+    const res = await api(`/api/probation/payments/${id}`, { method: "DELETE" });
+    showAlert(`Pago anulado. ${res.released_days || 0} día(s) disponibles de nuevo.`, "success");
+    await Promise.all([loadProbCalendar(), loadProbPayments()]);
   } catch (err) { showAlert(err.message, "error"); }
 }
 
 async function loadProbPayments() {
-  const weekStart = $("#probWeekStart").value;
-  if (!weekStart) return;
+  const month = (($("#probPayListMonth") || {}).value || "").slice(0, 7);
+  const empId = ($("#probPayListEmployee") || {}).value || "";
+  const qs = [];
+  if (month) qs.push("month=" + encodeURIComponent(month));
+  if (empId) qs.push("employee_id=" + encodeURIComponent(empId));
   try {
-    const rows = await api("/api/probation/payments?week_start=" + weekStart);
-    renderProbPayments(rows, "Aún no hay pagos registrados para esta semana.",
-      `${weekStart} · ${rows.length} pago(s) registrado(s).`);
+    const rows = await api("/api/probation/payments" + (qs.length ? "?" + qs.join("&") : ""));
+    state.probPayments = rows || [];
+    renderProbPayments();
   } catch (err) { showAlert(err.message, "error"); }
+}
+
+function renderProbPayments() {
+  const rows = state.probPayments || [];
+  const tbody = $("#probPayTable");
+  const hint = $("#probPayHint");
+  const month = (($("#probPayListMonth") || {}).value || "").slice(0, 7);
+  const total = rows.reduce((s, r) => s + Number(r.amount || 0), 0);
+  if (hint) {
+    hint.innerHTML = `${month ? probMonthText(month) + " · " : ""}<b>${rows.length}</b> pago(s) · Total pagado: <b>${fmtMoney(total)}</b>`;
+  }
+  if (!tbody) return;
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="10" class="empty">No hay pagos individuales registrados para este filtro.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(p => {
+    const days = (p.days || []).map(d =>
+      `${esc(fmtDateShort(d.date))}${d.kind === "festivo" ? " ★" : ""}`).join(", ") || "—";
+    const legacy = p.legacy ? `<div class="hint" style="margin:0">Pago semanal anterior (migrado)</div>` : "";
+    return `<tr>
+      <td>${esc(fmtDateShort(p.payment_date))}</td>
+      <td><b>${esc(p.full_name || "")}</b>${legacy}<div class="hint" style="margin:0">${esc(p.code || "")}</div></td>
+      <td>${esc(p.position || "")}</td>
+      <td class="hint" style="white-space:normal;margin:0">${days}${p.notes ? `<div><i>${esc(p.notes)}</i></div>` : ""}</td>
+      <td class="num">${esc(String(p.days_count || 0))}</td>
+      <td class="num">${fmtMoney(p.gross_amount)}</td>
+      <td class="num">${Number(p.discount_amount) > 0 ? "−" + fmtMoney(p.discount_amount) : fmtMoney(0)}</td>
+      <td class="num"><b>${fmtMoney(p.amount)}</b></td>
+      <td class="hint" style="white-space:normal;margin:0">${esc(p.notes || "")}</td>
+      <td><button class="btn small danger" type="button" onclick="annulProbPay(${p.id})">Anular</button></td>
+    </tr>`;
+  }).join("");
+}
+
+function openNewProbationEmployee() {
+  activateTab("employees");
+  openEmployeeForm(null);
+  const pos = $("#empPosition");
+  if (pos) pos.value = "Aux. Bodega Antiguo";
+  const hire = $("#empHire");
+  if (hire && !hire.value) hire.value = state.today || localIsoDate();
+  applyRoleSalary();
+  const nameEl = $("#empName");
+  if (nameEl) { nameEl.focus(); nameEl.scrollIntoView({ behavior: "smooth", block: "center" }); }
 }
 
 async function saveFestiveWork() {
   const eid = Number($("#festiveEmployee").value || 0);
   const date = $("#festiveDate").value;
   if (!eid || !date) { showAlert("Selecciona empleado y fecha", "error"); return; }
+  const observation = (($("#festiveObservation") || {}).value || "").trim();
   try {
     const res = await apiWithHolidayConfirm("/api/festive-work", {
       method: "POST",
       body: {
         employee_id: eid, date: date,
         entry_time: $("#festiveEntry").value || "07:00",
-        exit_time: $("#festiveExit").value || "19:00"
+        exit_time: $("#festiveExit").value || "19:00",
+        observation: observation
       }
     });
     showAlert(`Domingo/festivo registrado: pago adicional ${fmtMoney(res.bonus)}`, "success");
-    await Promise.all([loadProbationSummary(), loadProbPayments(), loadDashboard()]);
+    await Promise.all([loadFestiveWorks(), loadProbationSummary(), loadProbPayments(), loadDashboard()]);
   } catch (err) { if (!err.cancelled) showAlert(err.message, "error"); }
+}
+
+async function loadFestiveWorks() {
+  const monthEl = $("#festiveMonth");
+  const month = monthEl ? monthEl.value : "";
+  try {
+    const rows = await api("/api/festive-works" + (month ? `?month=${encodeURIComponent(month)}` : ""));
+    state.festiveWorks = rows || [];
+    renderFestiveWorks();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function renderFestiveWorks() {
+  const rows = state.festiveWorks || [];
+  const tbody = $("#festiveWorksTable");
+  const hint = $("#festiveWorksHint");
+  const total = rows.reduce((s, r) => s + Number(r.festive_bonus || 0), 0);
+  if (hint && !hint.dataset.locked) {
+    hint.innerHTML = `<b>${rows.length}</b> registro(s) en el mes · Pago adicional total: <b>${fmtMoney(total)}</b>`;
+  }
+  if (!tbody) return;
+  if (!rows.length) {
+    tbody.innerHTML = `<tr><td colspan="9" class="empty">No hay domingos ni festivos trabajados en este mes.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(r => `<tr>
+      <td>${esc(fmtDateShort(r.work_date))}</td>
+      <td><b>${esc(r.full_name || "")}</b><div class="hint" style="margin:0">${esc(r.code || "")} · ${esc(r.position || "")}</div></td>
+      <td>${esc(r.entry_time || "—")}</td>
+      <td>${esc(r.exit_time || "—")}</td>
+      <td class="num">${fmtNum(r.worked_hours)}</td>
+      <td class="num"><b>${fmtMoney(r.festive_bonus)}</b></td>
+      <td class="hint" style="white-space:normal;margin:0">${esc(r.observation || "")}</td>
+      <td>${r.updated_by_name ? `<b>${esc(r.updated_by_name)}</b>` : `<span class="hint">Sin edición</span>`}${r.edited_at ? `<div class="hint" style="margin:0">${esc(String(r.edited_at).slice(0, 16))}</div>` : ""}</td>
+      <td>
+        <button class="btn small secondary" type="button" onclick="openFestiveEdit(${r.id})">Editar</button>
+        <button class="btn small danger" type="button" onclick="deleteFestiveWork(${r.id})">Eliminar registro</button>
+      </td>
+    </tr>`).join("");
+}
+
+function openFestiveEdit(id) {
+  const r = (state.festiveWorks || []).find(x => Number(x.id) === Number(id));
+  if (!r) { showAlert("No encontré el registro. Actualiza la tabla e inténtalo de nuevo.", "error"); return; }
+  const modal = $("#festiveEditModal");
+  if (!modal) return;
+  $("#festiveEditId").value = r.id;
+  $("#festiveEditIntro").textContent =
+    `${r.full_name || "Empleado"} (${r.code || ""}) · ${fmtDateShort(r.work_date)}`;
+  $("#festiveEditDate").value = r.work_date || "";
+  $("#festiveEditEntry").value = r.entry_time || "07:00";
+  $("#festiveEditExit").value = r.exit_time || "19:00";
+  $("#festiveEditObservation").value = r.observation || "";
+  const notice = $("#festiveEditNotice");
+  notice.classList.add("hidden");
+  notice.textContent = "";
+  modal.classList.remove("hidden");
+}
+
+function closeFestiveEdit() {
+  const modal = $("#festiveEditModal");
+  if (modal) modal.classList.add("hidden");
+  const idEl = $("#festiveEditId");
+  if (idEl) idEl.value = "";
+}
+
+async function saveFestiveEdit() {
+  const id = Number($("#festiveEditId").value || 0);
+  const notice = $("#festiveEditNotice");
+  notice.classList.add("hidden");
+  if (!id) return;
+  const date = $("#festiveEditDate").value;
+  const entry = $("#festiveEditEntry").value;
+  const exit = $("#festiveEditExit").value;
+  const observation = $("#festiveEditObservation").value.trim();
+  if (!date) { notice.textContent = "Selecciona la fecha."; notice.classList.remove("hidden"); return; }
+  if (!entry || !exit) { notice.textContent = "Indica hora de entrada y salida."; notice.classList.remove("hidden"); return; }
+  const btn = $("#festiveEditSave");
+  btn.disabled = true;
+  btn.textContent = "Guardando…";
+  try {
+    const res = await apiWithHolidayConfirm(`/api/festive-works/${id}`, {
+      method: "PUT",
+      body: { date: date, entry_time: entry, exit_time: exit, observation: observation || undefined }
+    });
+    closeFestiveEdit();
+    showAlert(`Domingo/festivo actualizado: pago adicional ${fmtMoney(res.bonus)}`, "success");
+    await Promise.all([loadFestiveWorks(), loadProbationSummary(), loadProbPayments(), loadDashboard()]);
+  } catch (err) {
+    if (!err.cancelled) {
+      notice.textContent = err.message;
+      notice.classList.remove("hidden");
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Guardar cambios";
+  }
+}
+
+async function deleteFestiveWork(id) {
+  const r = (state.festiveWorks || []).find(x => Number(x.id) === Number(id));
+  const label = r
+    ? `${r.full_name || "Empleado"} · ${fmtDateShort(r.work_date)} · pago adicional ${fmtMoney(r.festive_bonus)}`
+    : `Registro #${id}`;
+  const ok = await askConfirm({
+    title: "Eliminar domingo/festivo trabajado",
+    html: `<p>¿Eliminar <b>${esc(label)}</b>?</p><p>Se quita del historial de adicionales y de la nómina. Esta acción no se puede deshacer.</p>`,
+    okText: "Sí, eliminar",
+    okClass: "danger"
+  });
+  if (!ok) return;
+  try {
+    await api(`/api/festive-works/${id}`, { method: "DELETE" });
+    showAlert("Registro de domingo/festivo eliminado", "success");
+    await Promise.all([loadFestiveWorks(), loadProbationSummary(), loadProbPayments(), loadDashboard()]);
+  } catch (err) { showAlert(err.message, "error"); }
 }
 
 $("#quincenaSwitch").addEventListener("click", (ev) => {
@@ -3603,15 +4237,40 @@ $("#probationReports").addEventListener("click", (ev) => {
   }
 });
 
-$("#btnPayProbationWeek").addEventListener("click", payProbationWeek);
+$("#btnNewProbEmployee").addEventListener("click", openNewProbationEmployee);
 $("#btnLoadProbPayments").addEventListener("click", loadProbPayments);
 $("#btnLoadProbation").addEventListener("click", loadProbationTab);
 $("#probMonth").addEventListener("change", () => {
-  const def = currentQuincena($("#probMonth").value);
+  const val = $("#probMonth").value;
+  const def = currentQuincena(val);
   if (def) setProbPeriod(def);
+  ["probPayMonth", "probPayListMonth"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el && val) el.value = val;
+  });
   loadProbationTab();
 });
-$("#probWeekStart").addEventListener("change", loadProbPayments);
+$("#probPayEmployee").addEventListener("change", loadProbCalendar);
+$("#probPayMonth").addEventListener("change", () => {
+  const m = $("#probPayMonth").value;
+  const listMonth = $("#probPayListMonth");
+  if (listMonth && m) listMonth.value = m;
+  loadProbCalendar();
+  loadProbPayments();
+});
+$("#btnLoadProbCalendar").addEventListener("click", loadProbCalendar);
+$("#probCalendar").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-date]");
+  if (!btn || btn.disabled) return;
+  toggleProbPayDate(btn.dataset.date);
+});
+$("#btnProbSelectAll").addEventListener("click", probSelectAllPending);
+$("#btnProbClearSel").addEventListener("click", probClearSelection);
+$("#btnPayProbSelected").addEventListener("click", registerProbPay);
+$("#probCalPrev").addEventListener("click", () => shiftProbPayMonth(-1));
+$("#probCalNext").addEventListener("click", () => shiftProbPayMonth(1));
+$("#probPayListMonth").addEventListener("change", loadProbPayments);
+$("#probPayListEmployee").addEventListener("change", loadProbPayments);
 $("#btnSaveFestive").addEventListener("click", saveFestiveWork);
 
 /* ---------------- novedades ---------------- */
@@ -3645,8 +4304,8 @@ function renderNovelties(data) {
   const label = data.period === "q1" ? "1.ª quincena" : data.period === "q2" ? "2.ª quincena" : "Mes completo";
   $("#novPeriodInfo").textContent =
     `${label} · ${data.start} a ${data.end} · ${t.novelty_records} novedad(es) · ` +
-    `${t.missing_document} sin anexo · suspensión: ${t.suspension_days_total} día(s) ` +
-    `(${t.suspension_extra_days} adicionales por bloque).`;
+    `${t.missing_document} sin anexo · sanciones de planta: ${t.suspension_days_total} día(s) ` +
+    `(${t.suspension_extra_days} dominical(es) semanal(es), máx. 1 por semana).`;
   $("#novTotal").textContent = t.novelty_records;
   $("#novWithDoc").textContent = t.with_document;
   $("#novMissing").textContent = t.missing_document;
@@ -3655,6 +4314,8 @@ function renderNovelties(data) {
   $("#novRuleHint").textContent =
     "Requieren anexo: " + data.requires_document.join(", ") + ". " +
     "Las demás novedades se validan por horas o por descuento, sin documento. " +
+    "Sanción de planta: 1 día por cada Falta injustificada o Suspensión + 1 dominical por semana (lunes a domingo) con al menos una sanción, " +
+    "máximo 1 por semana; el dominical se cobra en la quincena donde cae ese domingo y solo si está dentro de la vinculación. " +
     "Las renuncias y bajas se toman de la fecha de retiro registrada en Empleados.";
 
   const empRows = data.by_employee.map(e => {
@@ -3802,23 +4463,40 @@ function openNovEmployeeDetail(employeeId) {
   const modal = $("#novEmployeeModal");
   if (!data || !modal) return;
   const emp = (data.by_employee || []).find(e => Number(e.employee_id) === Number(employeeId));
-  if (!emp) return;
+  if (!emp) {
+    // El empleado pudo quedarse sin novedades tras eliminar la última.
+    if (state.novEmployeeOpenId == null) return;
+    return renderNovEmployeeModal(Number(employeeId), state.novEmployeeName || "Empleado", "");
+  }
+  state.novEmployeeOpenId = Number(employeeId);
+  state.novEmployeeName = emp.full_name || "Empleado";
+  renderNovEmployeeModal(Number(employeeId), state.novEmployeeName, emp.position || "");
+}
+
+function renderNovEmployeeModal(employeeId, fullName, position) {
+  const data = state.novelties;
+  const modal = $("#novEmployeeModal");
+  if (!data || !modal) return;
   const periodLabel = data.period === "q1" ? "1.ª quincena" : data.period === "q2" ? "2.ª quincena" : "Mes completo";
   const list = (data.details || []).filter(r => Number(r.employee_id) === Number(employeeId) && r.type && r.type !== "Ninguna");
-  $("#novEmployeeTitle").textContent = "Novedades de " + emp.full_name;
+  $("#novEmployeeTitle").textContent = "Novedades de " + fullName;
   const totalHours = list.reduce((s, r) => s + Number(r.discounted_hours || 0), 0);
   const totalDays = list.reduce((s, r) => s + Number(r.discounted_days || 0), 0);
   const totalMoney = list.reduce((s, r) => s + Number(r.discount_money || 0), 0);
   $("#novEmployeeSummary").innerHTML = `<div class="hint" style="margin-bottom:8px">
     ${esc(data.month || "")} · ${periodLabel} · ${esc(data.start || "")} a ${esc(data.end || "")} ·
-    ${esc(emp.position || "")} · ${list.length} novedad(es) · Horas desc.: <b>${fmtNum(Math.round(totalHours * 100) / 100)}</b> ·
+    ${esc(position || "")} · ${list.length} novedad(es) · Horas desc.: <b>${fmtNum(Math.round(totalHours * 100) / 100)}</b> ·
     Días desc.: <b>${fmtNum(Math.round(totalDays * 100) / 100)}</b> · Descuento: <b>${fmtMoney(totalMoney)}</b>
   </div>`;
-  $("#novEmployeeHead").innerHTML = "<th>Fecha</th><th>Tipo</th><th>Entrada</th><th>Salida</th><th class=\"num\">Horas desc.</th><th class=\"num\">Días desc.</th><th class=\"num\">Descuento $</th><th>Anexo</th><th>Estado</th><th>Observación</th>";
+  $("#novEmployeeHead").innerHTML = "<th>Fecha</th><th>Tipo</th><th>Entrada</th><th>Salida</th><th class=\"num\">Horas desc.</th><th class=\"num\">Días desc.</th><th class=\"num\">Descuento $</th><th>Anexo</th><th>Estado</th><th>Observación</th><th>Acciones</th>";
   $("#novEmployeeBody").innerHTML = list.map(r => {
     const anexo = r.has_document
       ? `<a href="/api/file?path=${encodeURIComponent(r.attachment_path)}" target="_blank" rel="noopener">📎 ${esc(r.attachment_name || "Ver archivo")}</a>`
       : (r.requires_document ? '<span class="badge inactive">Falta</span>' : '<span class="badge neutral">—</span>');
+    const actions = r.id
+      ? `<button class="btn small secondary" type="button" onclick="openAttendanceEdit(${r.id}, 'novelties')">Editar</button>
+         <button class="btn small danger" type="button" onclick="deleteAttendance(${r.id})">Eliminar</button>`
+      : `<span class="hint">—</span>`;
     return `<tr>
       <td>${esc(r.date)}</td>
       <td><b>${esc(r.type)}</b></td>
@@ -3830,14 +4508,33 @@ function openNovEmployeeDetail(employeeId) {
       <td>${anexo}</td>
       <td><span class="badge ${r.status_key}">${esc(r.status)}</span></td>
       <td class="hint" style="white-space:normal;margin:0">${esc(r.observation || "—")}</td>
+      <td>${actions}</td>
     </tr>`;
-  }).join("") || `<tr><td colspan="10" class="empty">Sin novedades para este empleado en el periodo.</td></tr>`;
+  }).join("") || `<tr><td colspan="11" class="empty">Sin novedades para este empleado en el periodo.</td></tr>`;
   modal.classList.remove("hidden");
 }
 
 function closeNovEmployee() {
   const modal = $("#novEmployeeModal");
   if (modal) modal.classList.add("hidden");
+  state.novEmployeeOpenId = null;
+  state.novEmployeeName = "";
+}
+
+async function refreshNoveltiesAfterChange() {
+  try { await loadNovelties(); } catch (e) { return; }
+  if (state.novEmployeeOpenId == null) return;
+  const emp = ((state.novelties && state.novelties.by_employee) || [])
+    .find(e => Number(e.employee_id) === Number(state.novEmployeeOpenId));
+  renderNovEmployeeModal(
+    state.novEmployeeOpenId,
+    (emp && emp.full_name) || state.novEmployeeName || "Empleado",
+    (emp && emp.position) || ""
+  );
+}
+
+async function refreshNovEmployeeModal() {
+  await refreshNoveltiesAfterChange();
 }
 
 $("#novPeriod").addEventListener("click", (ev) => {
@@ -3940,13 +4637,16 @@ async function initFestiveTab() {
   if (!state.activeEmployees) await loadActiveEmployeesForSelects();
   const dateEl = $("#festiveDate");
   if (dateEl && !dateEl.value) dateEl.value = state.today;
+  const monthEl = $("#festiveMonth");
+  if (monthEl && !monthEl.value) monthEl.value = (state.today || localIsoDate()).slice(0, 7);
   await loadHolidays();
   renderHolidayList();
+  await loadFestiveWorks();
 }
 
 /* ---------------- descuentos ---------------- */
 async function initDiscountsTab() {
-  if (!state.discountEmployees) await loadDiscountEmployees();
+  if (!state.discountEmployees || !state.discountEmployees.length) await loadDiscountEmployees();
   const dateEl = $("#discDate");
   if (dateEl && !dateEl.value) dateEl.value = state.today;
   await loadDiscounts();
@@ -3977,12 +4677,85 @@ async function searchDiscountEmployees() {
   if (found) sel.value = found.id;
 }
 
+function ensureDiscountLoanDefaults() {
+  const today = state.today || localIsoDate();
+  const setIfEmpty = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && !el.value) el.value = val;
+  };
+  setIfEmpty("loanFirstDate", today);
+  setIfEmpty("loanRequestDate", today);
+  setIfEmpty("loanStartDate", today);
+  const concept = $("#loanConcept");
+  if (concept && !concept.value) concept.value = "Préstamo";
+  syncLoanInstallmentCalc("#loanAmount", "#loanCount", "#loanInstallment");
+  updateDiscountLoanHint();
+}
+
+function syncLoanInstallmentCalc(amountId, countId, installmentId) {
+  const amountEl = $(amountId);
+  const countEl = $(countId);
+  const instEl = $(installmentId);
+  if (!amountEl || !countEl || !instEl) return;
+  const amount = Number(amountEl.value || 0);
+  const count = Math.max(1, Math.round(Number(countEl.value || 1)));
+  const suggested = amount > 0 ? Math.ceil(amount / count) : 0;
+  const current = Number(instEl.value || 0);
+  const auto = instEl.dataset.auto !== "manual";
+  if (auto || !current) {
+    instEl.value = suggested;
+    instEl.dataset.auto = "auto";
+  }
+  instEl.dataset.lastAuto = String(suggested);
+}
+
+function loanCalcSummary(amount, frequency, count, cuota, fecha) {
+  const parts = [];
+  parts.push(frequency === "mensual"
+    ? "1 cuota por mes (conserva la quincena de la primera cuota)"
+    : "1 cuota por quincena (1–15 y 16–fin de mes)");
+  if (cuota > 0 && count > 0) {
+    parts.push(`Total programado: ${fmtMoney(Math.round(cuota * count * 100) / 100)} en ${count} cuota(s)`);
+  }
+  if (amount > 0 && cuota > 0 && count > 0) {
+    const total = Math.round(cuota * count * 100) / 100;
+    if (amount > total + 0.01) {
+      parts.push("⚠ La cuota × número de cuotas no cubre el monto del préstamo.");
+    } else if (count > 1 && amount <= Math.round(cuota * (count - 1) * 100) / 100) {
+      parts.push("⚠ La cuota es demasiado alta para el número de cuotas indicado.");
+    } else {
+      parts.push("La última cuota se ajusta para que la suma sea exactamente el monto.");
+    }
+  }
+  if (fecha) parts.push(`Primera cuota: ${fmtDateShort(fecha)}`);
+  return parts.join(" · ");
+}
+
+function updateDiscountLoanHint() {
+  const hint = $("#loanFormHint");
+  if (!hint) return;
+  hint.style.color = "";
+  hint.textContent = loanCalcSummary(
+    Number($("#loanAmount").value || 0),
+    $("#loanFrequency").value || "quincenal",
+    Math.max(1, Math.round(Number($("#loanCount").value || 1))),
+    Number($("#loanInstallment").value || 0),
+    $("#loanFirstDate").value || ""
+  );
+}
+
 function updateDiscountCustom() {
   const reason = $("#discReason") ? $("#discReason").value : "";
   const wrap = $("#discCustomRow");
   const input = $("#discCustomReason");
   if (wrap) wrap.style.display = reason === "Otro" ? "" : "none";
   if (input) input.required = reason === "Otro";
+  const isLoan = reason === "Préstamos";
+  const loanBox = $("#discLoanBox");
+  if (loanBox) loanBox.classList.toggle("hidden", !isLoan);
+  const amountRow = $("#discAmountRow");
+  if (amountRow) amountRow.classList.toggle("hidden", isLoan);
+  if (isLoan) ensureDiscountLoanDefaults();
 }
 
 function clearDiscountForm() {
@@ -3998,6 +4771,24 @@ function clearDiscountForm() {
   if (amount) amount.value = 0;
   const notes = $("#discNotes");
   if (notes) notes.value = "";
+  ["loanAmount", "loanInstallment"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = 0;
+  });
+  const count = $("#loanCount");
+  if (count) count.value = 1;
+  const freq = $("#loanFrequency");
+  if (freq) freq.value = "quincenal";
+  ["loanFirstDate", "loanApprovalDate", "loanRequestDate", "loanStartDate", "loanNotes"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  const concept = $("#loanConcept");
+  if (concept) concept.value = "Préstamo";
+  const file = $("#loanFile");
+  if (file) file.value = "";
+  const inst = $("#loanInstallment");
+  if (inst) inst.dataset.auto = "auto";
   updateDiscountCustom();
 }
 
@@ -4005,6 +4796,10 @@ async function saveDiscount() {
   const eid = $("#discEmployee").value;
   const date = $("#discDate").value;
   const reason = $("#discReason").value;
+  if (reason === "Préstamos") {
+    await saveLoanFromDiscount();
+    return;
+  }
   const custom = $("#discCustomReason").value.trim();
   const amount = Number($("#discAmount").value || 0);
   const notes = $("#discNotes").value.trim();
@@ -4024,6 +4819,64 @@ async function saveDiscount() {
   } catch (err) { showAlert(err.message, "error"); }
 }
 
+async function saveLoanFromDiscount() {
+  const eid = Number($("#discEmployee").value || 0);
+  const amount = Number($("#loanAmount").value || 0);
+  const frequency = $("#loanFrequency").value || "quincenal";
+  const count = Math.round(Number($("#loanCount").value || 0));
+  const cuota = Number($("#loanInstallment").value || 0);
+  const firstDate = $("#loanFirstDate").value;
+  const today = state.today || localIsoDate();
+  const requestDate = $("#loanRequestDate").value || $("#discDate").value || today;
+  const approvalDate = $("#loanApprovalDate").value || null;
+  const startDate = $("#loanStartDate").value || requestDate;
+  const concept = ($("#loanConcept").value || "").trim() || "Préstamo";
+  const notes = ($("#loanNotes").value || "").trim();
+  const hint = $("#loanFormHint");
+  const fail = (msg) => {
+    if (hint) { hint.textContent = "⚠ " + msg; hint.style.color = "#8A1F1B"; }
+    showAlert(msg, "error");
+  };
+  if (!eid) return fail("Selecciona un empleado");
+  if (!(amount > 0)) return fail("El monto del préstamo debe ser mayor a cero");
+  if (!(count >= 1 && count <= 120)) return fail("El número de cuotas debe estar entre 1 y 120");
+  if (!(cuota > 0)) return fail("El valor de la cuota debe ser mayor a cero");
+  if (!firstDate) return fail("Selecciona la fecha de la primera cuota");
+  if (amount > Math.round(cuota * count * 100) / 100 + 0.01) {
+    return fail("El valor de la cuota y el número de cuotas no cubren el monto del préstamo");
+  }
+  if (count > 1 && amount <= Math.round(cuota * (count - 1) * 100) / 100) {
+    return fail("El valor de la cuota es demasiado alto para el número de cuotas indicado");
+  }
+  const btn = $("#btnSaveDiscountLoan");
+  btn.disabled = true;
+  btn.textContent = "Guardando…";
+  try {
+    let attachment_path = null;
+    if ($("#loanFile").files && $("#loanFile").files.length) {
+      try {
+        attachment_path = await uploadIfAny($("#loanFile"), "prestamos", "prestamo_" + eid + "_" + firstDate);
+      } catch (e) { throw new Error("No se pudo subir el soporte: " + e.message); }
+    }
+    await api("/api/loans", {
+      method: "POST",
+      body: {
+        employee_id: eid, concept: concept, disbursed_amount: amount,
+        frequency: frequency, installments_count: count, installment_amount: cuota,
+        first_payment_date: firstDate, request_date: requestDate, approval_date: approvalDate,
+        start_date: startDate, notes: notes, attachment_path: attachment_path
+      }
+    });
+    showAlert(`Préstamo registrado por ${fmtMoney(amount)} en ${count} cuota(s). Adminístralo en la pestaña Préstamos.`, "success");
+    clearDiscountForm();
+  } catch (err) {
+    fail(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Registrar préstamo";
+  }
+}
+
 async function loadDiscounts() {
   const month = $("#discMonth") ? $("#discMonth").value : "";
   const eid = $("#discListEmployee") ? $("#discListEmployee").value : "";
@@ -4038,6 +4891,12 @@ async function loadDiscounts() {
     }
     tbody.innerHTML = rows.map(d => {
       const reason = d.reason + (d.reason === "Otro" && d.custom_reason ? ` (${d.custom_reason})` : "");
+      const isLegacyLoan = d.reason === "Préstamos";
+      const actions = isLegacyLoan
+        ? `<div class="hint" style="margin:0 0 4px">Se administra en la pestaña Préstamos</div>
+           <button class="btn small danger" onclick="deleteDiscount(${d.id})">Eliminar</button>`
+        : `<button class="btn small secondary" onclick="openDiscountEdit(${d.id})">Editar</button>
+           <button class="btn small danger" onclick="deleteDiscount(${d.id})">Eliminar</button>`;
       return `<tr>
         <td>${esc(d.work_date)}</td>
         <td><b>${esc(d.full_name)}</b><div class="hint" style="margin:0">${esc(d.code || "")}</div></td>
@@ -4046,10 +4905,81 @@ async function loadDiscounts() {
         <td>${esc(reason)}</td>
         <td class="hint" style="white-space:normal;margin:0">${esc(d.notes || "")}</td>
         <td class="num">${fmtMoney2(d.amount)}</td>
-        <td><button class="btn small danger" onclick="deleteDiscount(${d.id})">Eliminar</button></td>
+        <td>${actions}</td>
       </tr>`;
     }).join("");
   } catch (err) { showAlert(err.message, "error"); }
+}
+
+function updateDiscountEditCustom() {
+  const sel = $("#discountEditReason");
+  const wrap = $("#discountEditCustomWrap");
+  if (!sel || !wrap) return;
+  wrap.classList.toggle("hidden", sel.value !== "Otro");
+}
+
+function openDiscountEdit(id) {
+  const d = (state.discounts || []).find(x => Number(x.id) === Number(id));
+  if (!d) { showAlert("No encontré el descuento. Actualiza la tabla e inténtalo de nuevo.", "error"); return; }
+  if (d.reason === "Préstamos") {
+    showAlert("Los descuentos de préstamos se administran desde la pestaña Préstamos.", "error");
+    return;
+  }
+  state.discountEditId = Number(d.id);
+  $("#discountEditId").value = d.id;
+  $("#discountEditIntro").textContent =
+    `${d.full_name || "Empleado"} (${d.code || ""}) · ${d.position || ""} · ${d.pay_group || ""}`;
+  $("#discountEditDate").value = d.work_date || "";
+  const reasonSel = $("#discountEditReason");
+  reasonSel.value = DISCOUNT_REASONS.includes(d.reason) ? d.reason : "Otro";
+  $("#discountEditCustom").value = d.custom_reason || "";
+  $("#discountEditAmount").value = d.amount || 0;
+  $("#discountEditNotes").value = d.notes || "";
+  const notice = $("#discountEditNotice");
+  notice.classList.add("hidden");
+  notice.textContent = "";
+  updateDiscountEditCustom();
+  $("#discountEditModal").classList.remove("hidden");
+}
+
+function closeDiscountEdit() {
+  const modal = $("#discountEditModal");
+  if (modal) modal.classList.add("hidden");
+  state.discountEditId = null;
+}
+
+async function saveDiscountEdit() {
+  const id = state.discountEditId;
+  const notice = $("#discountEditNotice");
+  notice.classList.add("hidden");
+  if (!id) return;
+  const workDate = $("#discountEditDate").value;
+  const reason = $("#discountEditReason").value;
+  const custom = $("#discountEditCustom").value.trim();
+  const amount = Number($("#discountEditAmount").value || 0);
+  const notes = $("#discountEditNotes").value.trim();
+  const fail = (msg) => { notice.textContent = msg; notice.classList.remove("hidden"); };
+  if (!workDate) return fail("Selecciona la fecha del descuento.");
+  if (!reason) return fail("Selecciona el motivo del descuento.");
+  if (reason === "Otro" && !custom) return fail("Especifica el motivo cuando eliges 'Otro'.");
+  if (!(amount > 0)) return fail("El monto a descontar debe ser mayor a cero.");
+  const btn = $("#discountEditSave");
+  btn.disabled = true;
+  btn.textContent = "Guardando…";
+  try {
+    await api("/api/discounts/" + id, {
+      method: "PUT",
+      body: { work_date: workDate, reason: reason, custom_reason: custom, amount: amount, notes: notes }
+    });
+    closeDiscountEdit();
+    showAlert("Descuento actualizado", "success");
+    await loadDiscounts();
+  } catch (err) {
+    fail(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Guardar cambios";
+  }
 }
 
 async function deleteDiscount(id) {
@@ -4057,28 +4987,642 @@ async function deleteDiscount(id) {
   try {
     await api("/api/discounts/" + id, { method: "DELETE" });
     showAlert("Descuento eliminado", "success");
+    if (state.discountEditId != null && Number(state.discountEditId) === Number(id)) closeDiscountEdit();
     await loadDiscounts();
   } catch (err) { showAlert(err.message, "error"); }
 }
 
-/* ---------------- historial ---------------- */
-async function loadHistory() {
-  const limit = $("#historyLimit").value || 100;
+/* ---------------- prestamos ---------------- */
+const LOAN_STATUS_LABELS = { activo: "Activo", pagado: "Pagado", liquidacion: "Liquidación", anulado: "Anulado" };
+
+function loanStatusBadge(status) {
+  const cls = status === "activo" ? "gold" : status === "pagado" ? "active"
+    : status === "liquidacion" ? "inactive" : "neutral";
+  return `<span class="badge ${cls}">${esc(LOAN_STATUS_LABELS[status] || status || "—")}</span>`;
+}
+
+function loanPeriodText(key) {
+  if (!key) return "—";
+  const m = String(key).match(/^(\d{4})-(\d{2})-Q([12])$/);
+  return m ? `${m[2]}/${m[1]} · Q${m[3]}` : String(key);
+}
+
+async function initLoansTab() {
+  await loadLoanEmployees();
+  await loadLoans();
+}
+
+async function loadLoanEmployees() {
   try {
-    const rows = await api("/api/history?limit=" + limit);
-    const tbody = $("#historyTable");
-    if (!rows.length) {
-      tbody.innerHTML = `<tr><td colspan="5" class="empty">Sin movimientos.</td></tr>`;
+    const all = await api("/api/employees?status=Activo");
+    state.activeEmployees = all || [];
+    const sel = $("#loanModalEmployee");
+    if (sel) {
+      const prev = sel.value;
+      sel.innerHTML = `<option value="">Selecciona un empleado</option>` +
+        state.activeEmployees.map(e => `<option value="${e.id}">${esc(e.full_name)}${e.code ? " · " + esc(e.code) : ""}</option>`).join("");
+      if (prev) sel.value = prev;
+    }
+  } catch (e) { /* silencioso */ }
+}
+
+async function loadLoans() {
+  const status = ($("#loanStatus") || {}).value || "";
+  const month = ($("#loanMonth") || {}).value || "";
+  const qs = [];
+  if (status) qs.push("status=" + encodeURIComponent(status));
+  if (month) qs.push("month=" + encodeURIComponent(month));
+  try {
+    const rows = await api("/api/loans" + (qs.length ? "?" + qs.join("&") : ""));
+    state.loans = rows || [];
+    renderLoans();
+  } catch (err) { showAlert(err.message, "error"); }
+}
+
+function renderLoans() {
+  const search = (($("#loanSearch") || {}).value || "").trim().toLowerCase();
+  const all = state.loans || [];
+  const rows = search
+    ? all.filter(l => `${l.full_name || ""} ${l.code || ""} ${l.id_number || ""} ${l.concept || ""}`.toLowerCase().includes(search))
+    : all;
+  const activeLoans = all.filter(l => l.status === "activo");
+  const totalBalance = activeLoans.reduce((s, l) => s + Number(l.balance || 0), 0);
+  const totalSettled = all.filter(l => l.status === "liquidacion").reduce((s, l) => s + Number(l.balance || 0), 0);
+  const summary = $("#loanSummary");
+  if (summary) {
+    summary.innerHTML = `<b>${rows.length}</b> préstamo(s) mostrado(s) · ` +
+      `<b>${activeLoans.length}</b> activo(s) con saldo <b>${fmtMoney(totalBalance)}</b>` +
+      (totalSettled > 0 ? ` · Saldo en liquidación: <b>${fmtMoney(totalSettled)}</b>` : "");
+  }
+  const tbody = $("#loansTable");
+  if (!tbody) return;
+  if (!rows.length) {
+    const filtered = !!(search || ($("#loanStatus") && $("#loanStatus").value) || ($("#loanMonth") && $("#loanMonth").value));
+    tbody.innerHTML = `<tr><td colspan="9" class="empty">No hay préstamos${filtered ? " con estos filtros" : " registrados"}.</td></tr>`;
+    return;
+  }
+  tbody.innerHTML = rows.map(l => {
+    const insts = l.installments || [];
+    const paidInst = insts.filter(i => i.status === "pagada").length;
+    const annulledInst = insts.filter(i => i.status === "anulada").length;
+    const totalInst = insts.length || l.installments_count || 0;
+    const countText = annulledInst ? `${paidInst}/${totalInst} (${annulledInst} anulada(s))` : `${paidInst}/${totalInst}`;
+    return `<tr>
+      <td><b>${esc(l.full_name)}</b><div class="hint" style="margin:0">${esc(l.code || "")} · ${esc(l.position || "")}</div></td>
+      <td>${esc(l.concept || "Préstamo")}<div class="hint" style="margin:0">Inicio: ${esc(l.start_date || "—")} · 1.ª cuota: ${esc(l.first_payment_date || "—")}</div></td>
+      <td class="num">${fmtMoney(l.disbursed_amount)}<div class="hint" style="margin:0">Pagado: ${fmtMoney(l.paid_total)}</div></td>
+      <td>${esc(l.frequency_label || l.frequency || "")}</td>
+      <td class="num">${countText}</td>
+      <td class="num">${fmtMoney(l.installment_amount)}</td>
+      <td class="num"><b>${fmtMoney(l.balance)}</b>${l.status === "liquidacion" ? `<div class="hint" style="margin:0">A liquidación</div>` : ""}</td>
+      <td>${loanStatusBadge(l.status)}</td>
+      <td>
+        <button class="btn small secondary" type="button" onclick="openLoanDetail(${l.id})">Administrar</button>
+        <button class="btn small gold" type="button" onclick="openLoanPdf(${l.id})">PDF</button>
+      </td>
+    </tr>`;
+  }).join("");
+}
+
+function openLoanPdf(id) {
+  window.open(`/api/loans/${id}/pdf?inline=1`, "_blank");
+}
+
+function updateLoanModalHint() {
+  const hint = $("#loanModalSchedule");
+  if (!hint) return;
+  const locked = $("#loanModalAmount") && $("#loanModalAmount").disabled;
+  const text = loanCalcSummary(
+    Number($("#loanModalAmount").value || 0),
+    $("#loanModalFrequency").value || "quincenal",
+    Math.max(1, Math.round(Number($("#loanModalCount").value || 1))),
+    Number($("#loanModalInstallment").value || 0),
+    $("#loanModalFirstDate").value || ""
+  );
+  hint.textContent = locked
+    ? "Monto, frecuencia, cuotas y primera cuota bloqueados porque el préstamo ya tiene pagos registrados."
+    : text;
+}
+
+async function openLoanModal(loan, reopenDetailId) {
+  if (!loan) await loadLoanEmployees();
+  else if (!(state.activeEmployees && state.activeEmployees.length)) await loadLoanEmployees();
+  const editing = !!loan;
+  state.loanModalEditingId = editing ? Number(loan.id) : null;
+  state.loanReopenDetailId = reopenDetailId != null ? Number(reopenDetailId) : null;
+  const today = state.today || localIsoDate();
+  $("#loanModalTitle").textContent = editing ? "Editar préstamo" : "Nuevo préstamo";
+  $("#loanModalIntro").textContent = editing
+    ? "Ajusta los datos del préstamo. Si ya tiene pagos registrados no se puede reprogramar monto, cuotas ni frecuencia."
+    : "Registra las condiciones del préstamo. El sistema programa las cuotas según la frecuencia elegida.";
+  $("#loanModalId").value = editing ? loan.id : "";
+  const empSel = $("#loanModalEmployee");
+  const empWrap = $("#loanModalEmployeeWrap");
+  if (empWrap) empWrap.style.display = editing ? "none" : "";
+  if (empSel) empSel.value = editing ? String(loan.employee_id) : "";
+  const hasPayments = editing && (loan.payments || []).length > 0;
+  const setVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.value = val == null ? "" : val;
+  };
+  setVal("loanModalConcept", editing ? (loan.concept || "Préstamo") : "Préstamo");
+  setVal("loanModalAmount", editing ? loan.disbursed_amount : 0);
+  setVal("loanModalFrequency", editing ? (loan.frequency || "quincenal") : "quincenal");
+  setVal("loanModalCount", editing ? (loan.installments_count || 1) : 1);
+  setVal("loanModalInstallment", editing ? loan.installment_amount : 0);
+  setVal("loanModalFirstDate", editing ? (loan.first_payment_date || "") : today);
+  setVal("loanModalRequestDate", editing ? (loan.request_date || "") : today);
+  setVal("loanModalApprovalDate", editing ? (loan.approval_date || "") : "");
+  setVal("loanModalStartDate", editing ? (loan.start_date || "") : today);
+  setVal("loanModalNotes", editing ? (loan.notes || "") : "");
+  const fileEl = $("#loanModalFile");
+  if (fileEl) fileEl.value = "";
+  ["loanModalAmount", "loanModalFrequency", "loanModalCount", "loanModalInstallment", "loanModalFirstDate"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.disabled = hasPayments;
+  });
+  const instEl = $("#loanModalInstallment");
+  if (instEl) instEl.dataset.auto = editing ? "manual" : "auto";
+  state.loanModalExistingFile = editing ? (loan.attachment_path || "") : "";
+  const cur = $("#loanModalCurrentFile");
+  if (cur) {
+    cur.textContent = state.loanModalExistingFile
+      ? `📎 ${String(state.loanModalExistingFile).split("/").pop()} (deja vacío para conservar)`
+      : "Sin soporte cargado";
+  }
+  const notice = $("#loanModalNotice");
+  notice.classList.add("hidden");
+  notice.textContent = "";
+  if (hasPayments) {
+    notice.textContent = "Este préstamo ya tiene pagos: monto, frecuencia, cuotas y primera cuota quedan bloqueados. Puedes editar concepto, fechas, observación y soporte.";
+    notice.classList.remove("hidden");
+  }
+  updateLoanModalHint();
+  $("#loanModal").classList.remove("hidden");
+}
+
+function hideLoanModal() {
+  const modal = $("#loanModal");
+  if (modal) modal.classList.add("hidden");
+  state.loanModalEditingId = null;
+  state.loanReopenDetailId = null;
+  state.loanModalExistingFile = "";
+}
+
+function closeLoanModal() {
+  const reopenId = state.loanReopenDetailId;
+  hideLoanModal();
+  if (reopenId) openLoanDetail(reopenId);
+}
+
+async function saveLoanModal() {
+  const editingId = state.loanModalEditingId;
+  const reopenDetailId = state.loanReopenDetailId;
+  const notice = $("#loanModalNotice");
+  const fail = (msg) => {
+    notice.textContent = msg;
+    notice.classList.remove("hidden");
+    showAlert(msg, "error");
+  };
+  const today = state.today || localIsoDate();
+  const eid = editingId ? null : Number($("#loanModalEmployee").value || 0);
+  const concept = ($("#loanModalConcept").value || "").trim() || "Préstamo";
+  const amount = Number($("#loanModalAmount").value || 0);
+  const frequency = $("#loanModalFrequency").value || "quincenal";
+  const count = Math.round(Number($("#loanModalCount").value || 0));
+  const cuota = Number($("#loanModalInstallment").value || 0);
+  const firstDate = $("#loanModalFirstDate").value;
+  const requestDate = $("#loanModalRequestDate").value || today;
+  const approvalDate = $("#loanModalApprovalDate").value || null;
+  const startDate = $("#loanModalStartDate").value || requestDate;
+  const notes = $("#loanModalNotes").value.trim();
+  const locked = ["loanModalAmount", "loanModalFrequency", "loanModalCount", "loanModalInstallment", "loanModalFirstDate"]
+    .some(id => { const el = document.getElementById(id); return el && el.disabled; });
+  if (!editingId && !eid) return fail("Selecciona un empleado.");
+  if (!locked) {
+    if (!(amount > 0)) return fail("El monto desembolsado debe ser mayor a cero.");
+    if (!(count >= 1 && count <= 120)) return fail("El número de cuotas debe estar entre 1 y 120.");
+    if (!(cuota > 0)) return fail("El valor de la cuota debe ser mayor a cero.");
+    if (!firstDate) return fail("Selecciona la fecha de la primera cuota.");
+    if (amount > Math.round(cuota * count * 100) / 100 + 0.01) {
+      return fail("El valor de la cuota y el número de cuotas no cubren el monto del préstamo.");
+    }
+    if (count > 1 && amount <= Math.round(cuota * (count - 1) * 100) / 100) {
+      return fail("El valor de la cuota es demasiado alto para el número de cuotas indicado.");
+    }
+  }
+  const btn = $("#loanModalSave");
+  btn.disabled = true;
+  btn.textContent = "Guardando…";
+  try {
+    let attachment_path = state.loanModalExistingFile || null;
+    if ($("#loanModalFile").files && $("#loanModalFile").files.length) {
+      try {
+        attachment_path = await uploadIfAny($("#loanModalFile"), "prestamos", "prestamo_" + (eid || editingId || "emp") + "_" + (firstDate || today));
+      } catch (e) { throw new Error("No se pudo subir el soporte: " + e.message); }
+    }
+    let savedId = editingId;
+    if (editingId) {
+      const body = {
+        concept: concept, request_date: requestDate, approval_date: approvalDate,
+        start_date: startDate, notes: notes, attachment_path: attachment_path
+      };
+      if (!locked) {
+        body.disbursed_amount = amount;
+        body.frequency = frequency;
+        body.installments_count = count;
+        body.installment_amount = cuota;
+        body.first_payment_date = firstDate;
+      }
+      await api("/api/loans/" + editingId, { method: "PUT", body: body });
+      showAlert("Préstamo actualizado", "success");
+    } else {
+      const res = await api("/api/loans", {
+        method: "POST",
+        body: {
+          employee_id: eid, concept: concept, disbursed_amount: amount,
+          frequency: frequency, installments_count: count, installment_amount: cuota,
+          first_payment_date: firstDate, request_date: requestDate, approval_date: approvalDate,
+          start_date: startDate, notes: notes, attachment_path: attachment_path
+        }
+      });
+      savedId = res && res.id;
+      showAlert(`Préstamo registrado por ${fmtMoney(amount)} en ${count} cuota(s)`, "success");
+    }
+    hideLoanModal();
+    await loadLoans();
+    if (reopenDetailId) await openLoanDetail(reopenDetailId);
+    else if (savedId) { /* el listado ya quedó actualizado */ }
+  } catch (err) {
+    notice.textContent = err.message;
+    notice.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Guardar préstamo";
+  }
+}
+
+async function openLoanDetail(loanId) {
+  let loan;
+  try {
+    loan = await api("/api/loans/" + loanId);
+  } catch (err) { showAlert(err.message, "error"); return; }
+  state.loanDetail = loan;
+  $("#loanDetailTitle").textContent = `Préstamo #${loan.id} · ${loan.full_name}`;
+  const next = loan.next_installment;
+  const settleNote = loan.status === "liquidacion"
+    ? `<div class="modal-warning" style="margin-top:8px">Préstamo trasladado a <b>liquidación</b> por retiro del empleado. Saldo registrado: <b>${fmtMoney(loan.balance)}</b>. No se descuenta en nómina.</div>`
+    : "";
+  $("#loanDetailSummary").innerHTML = `
+    <table class="modal-info"><tbody>
+      <tr><td>Empleado</td><td><b>${esc(loan.full_name)}</b> · ${esc(loan.code || "")} · ${esc(loan.position || "")}</td></tr>
+      <tr><td>Concepto / estado</td><td>${esc(loan.concept || "Préstamo")} · ${loanStatusBadge(loan.status)}</td></tr>
+      <tr><td>Monto / condiciones</td><td><b>${fmtMoney(loan.disbursed_amount)}</b> · ${esc(loan.frequency_label || loan.frequency || "")} · ${esc(String(loan.installments_count || 0))} cuota(s) de ${fmtMoney(loan.installment_amount)}</td></tr>
+      <tr><td>Fechas</td><td>Solicitud: ${esc(loan.request_date || "—")} · Aprobación: ${esc(loan.approval_date || "—")} · Inicio: ${esc(loan.start_date || "—")} · Primera cuota: ${esc(loan.first_payment_date || "—")}</td></tr>
+      <tr><td>Pagado / saldo</td><td>Pagado: <b>${fmtMoney(loan.paid_total)}</b> · Saldo pendiente: <b>${fmtMoney(loan.balance)}</b>${next ? ` · Próxima cuota #${esc(String(next.number))} (${esc(loanPeriodText(next.period))}): ${fmtMoney(Math.max(0, Number(next.amount) - Number(next.paid_amount || 0)))}` : ""}</td></tr>
+      <tr><td>Soporte</td><td>${loan.attachment_path
+        ? `<a href="/api/file?path=${encodeURIComponent(loan.attachment_path)}" target="_blank" rel="noopener">📎 ${esc(String(loan.attachment_path).split("/").pop())}</a>`
+        : "Sin soporte cargado"}</td></tr>
+      <tr><td>Observación</td><td>${esc(loan.notes || "—")}</td></tr>
+    </tbody></table>${settleNote}`;
+  $("#loanDetailInstallments").innerHTML = (loan.installments || []).map(i => {
+    const saldo = Math.max(0, Number(i.amount) - Number(i.paid_amount || 0));
+    const stLabel = i.status === "pagada" ? "Pagada" : i.status === "parcial" ? "Parcial"
+      : i.status === "anulada" ? "Anulada" : i.status === "liquidacion" ? "Liquidación" : "Pendiente";
+    const stCls = i.status === "pagada" ? "active" : i.status === "parcial" ? "gold"
+      : i.status === "anulada" ? "neutral" : "inactive";
+    return `<tr>
+      <td class="num">${esc(String(i.number))}</td>
+      <td>${esc(loanPeriodText(i.period))}</td>
+      <td>${esc(i.due_date || "—")}</td>
+      <td class="num">${fmtMoney(i.amount)}</td>
+      <td class="num">${fmtMoney(i.paid_amount)}</td>
+      <td class="num"><b>${fmtMoney(saldo)}</b></td>
+      <td><span class="badge ${stCls}">${esc(stLabel)}</span></td>
+      <td>${esc(i.payment_origin || "—")}${i.paid_at ? `<div class="hint" style="margin:0">${esc(String(i.paid_at).slice(0, 10))}</div>` : ""}</td>
+    </tr>`;
+  }).join("") || `<tr><td colspan="8" class="empty">Sin cuotas programadas.</td></tr>`;
+  const payLabels = { cuota: "Pago de cuota", extraordinario: "Abono extraordinario", nomina: "Cierre de quincena (nómina)" };
+  $("#loanDetailPayments").innerHTML = (loan.payments || []).map(p => `<tr>
+      <td>${esc(p.payment_date || "")}</td>
+      <td class="num">${p.installment_number != null ? "#" + esc(String(p.installment_number)) : "—"}</td>
+      <td>${esc(loanPeriodText(p.period))}</td>
+      <td>${esc(payLabels[p.payment_type] || p.payment_type || "")}</td>
+      <td class="num"><b>${fmtMoney(p.amount)}</b></td>
+      <td>${esc(p.method || "—")}</td>
+      <td class="hint" style="white-space:normal;margin:0">${esc(p.notes || "")}</td>
+      <td>${p.attachment_path ? `<a href="/api/file?path=${encodeURIComponent(p.attachment_path)}" target="_blank" rel="noopener">📎 Ver</a>` : "—"}</td>
+    </tr>`).join("") || `<tr><td colspan="8" class="empty">Sin pagos registrados.</td></tr>`;
+  const payBox = $("#loanPaymentBox");
+  if (payBox) payBox.classList.toggle("hidden", loan.status !== "activo");
+  const nextDue = next ? Math.max(0, Number(next.amount) - Number(next.paid_amount || 0)) : 0;
+  const payAmountEl = $("#loanPayAmount");
+  if (payAmountEl) payAmountEl.value = nextDue > 0 ? Math.round(nextDue) : 0;
+  const payTypeEl = $("#loanPayType");
+  if (payTypeEl) payTypeEl.value = "cuota";
+  const payDateEl = $("#loanPayDate");
+  if (payDateEl) payDateEl.value = state.today || localIsoDate();
+  $("#loanPayMethod").value = "";
+  $("#loanPayNotes").value = "";
+  const payFile = $("#loanPayFile");
+  if (payFile) payFile.value = "";
+  const editBtn = $("#btnLoanDetailEdit");
+  if (editBtn) editBtn.disabled = loan.status !== "activo";
+  const cancelBtn = $("#btnLoanDetailCancelDoc");
+  if (cancelBtn) cancelBtn.disabled = loan.status !== "activo";
+  const delBtn = $("#btnLoanDetailDelete");
+  const hasPays = (loan.payments || []).length > 0;
+  if (delBtn) {
+    delBtn.disabled = hasPays;
+    delBtn.title = hasPays ? "Tiene pagos registrados: usa Anular para conservar el historial." : "";
+  }
+  const notice = $("#loanDetailNotice");
+  notice.classList.add("hidden");
+  notice.textContent = "";
+  $("#loanDetailModal").classList.remove("hidden");
+}
+
+function closeLoanDetail() {
+  const modal = $("#loanDetailModal");
+  if (modal) modal.classList.add("hidden");
+  state.loanDetail = null;
+}
+
+function syncLoanPayAmount() {
+  const loan = state.loanDetail;
+  if (!loan) return;
+  const type = $("#loanPayType").value;
+  const amountEl = $("#loanPayAmount");
+  if (type === "extraordinario") {
+    amountEl.value = Math.round(Number(loan.balance || 0));
+  } else {
+    const next = loan.next_installment;
+    amountEl.value = next ? Math.round(Math.max(0, Number(next.amount) - Number(next.paid_amount || 0))) : 0;
+  }
+}
+
+async function registerLoanPayment() {
+  const loan = state.loanDetail;
+  const notice = $("#loanDetailNotice");
+  const fail = (msg) => {
+    notice.textContent = msg;
+    notice.classList.remove("hidden");
+    showAlert(msg, "error");
+  };
+  if (!loan) return;
+  const amount = Number($("#loanPayAmount").value || 0);
+  const paymentType = $("#loanPayType").value || "cuota";
+  const paymentDate = $("#loanPayDate").value || state.today || localIsoDate();
+  const method = $("#loanPayMethod").value.trim();
+  const notes = $("#loanPayNotes").value.trim();
+  if (!(amount > 0)) return fail("El monto del pago debe ser mayor a cero.");
+  if (amount > Number(loan.balance || 0) + 0.01) {
+    return fail(`El pago supera el saldo pendiente (${fmtMoney(loan.balance)}).`);
+  }
+  const btn = $("#btnLoanRegisterPayment");
+  btn.disabled = true;
+  btn.textContent = "Registrando…";
+  try {
+    let attachment_path = null;
+    if ($("#loanPayFile").files && $("#loanPayFile").files.length) {
+      try {
+        attachment_path = await uploadIfAny($("#loanPayFile"), "prestamos", "pago_prestamo_" + loan.id + "_" + paymentDate);
+      } catch (e) { throw new Error("No se pudo subir el soporte del pago: " + e.message); }
+    }
+    const res = await api(`/api/loans/${loan.id}/payments`, {
+      method: "POST",
+      body: {
+        amount: amount, payment_type: paymentType, payment_date: paymentDate,
+        method: method, notes: notes, attachment_path: attachment_path
+      }
+    });
+    showAlert(`Pago aplicado: ${fmtMoney(res.amount || amount)}`, "success");
+    await loadLoans();
+    await openLoanDetail(loan.id);
+  } catch (err) {
+    fail(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Registrar pago";
+  }
+}
+
+function editLoanFromDetail() {
+  const loan = state.loanDetail;
+  if (!loan) return;
+  $("#loanDetailModal").classList.add("hidden");
+  openLoanModal(loan, loan.id);
+}
+
+async function cancelLoanFromDetail() {
+  const loan = state.loanDetail;
+  if (!loan) return;
+  const ok = await askConfirm({
+    title: "Anular préstamo",
+    html: `<p>¿Anular el préstamo <b>#${loan.id}</b> de ${esc(loan.full_name)} por ${fmtMoney(loan.disbursed_amount)}?</p>
+           <p>Se anulan las cuotas pendientes y el saldo de <b>${fmtMoney(loan.balance)}</b> se condona. El historial de pagos se conserva.</p>`,
+    okText: "Sí, anular",
+    okClass: "danger"
+  });
+  if (!ok) return;
+  try {
+    const res = await api(`/api/loans/${loan.id}/cancel`, { method: "POST", body: { reason: "Anulado desde el módulo de préstamos" } });
+    showAlert(`Préstamo anulado. Saldo cancelado: ${fmtMoney(res.cancelled_balance || 0)}`, "success");
+    await loadLoans();
+    await openLoanDetail(loan.id);
+  } catch (err) {
+    const notice = $("#loanDetailNotice");
+    notice.textContent = err.message;
+    notice.classList.remove("hidden");
+  }
+}
+
+async function deleteLoanFromDetail() {
+  const loan = state.loanDetail;
+  if (!loan) return;
+  const ok = await askConfirm({
+    title: "Eliminar préstamo",
+    html: `<p>¿Eliminar definitivamente el préstamo <b>#${loan.id}</b> de ${esc(loan.full_name)}?</p>
+           <p>Solo se permite si no tiene pagos registrados. Esta acción no se puede deshacer.</p>`,
+    okText: "Sí, eliminar",
+    okClass: "danger"
+  });
+  if (!ok) return;
+  try {
+    await api(`/api/loans/${loan.id}`, { method: "DELETE" });
+    closeLoanDetail();
+    showAlert("Préstamo eliminado", "success");
+    await loadLoans();
+  } catch (err) {
+    const notice = $("#loanDetailNotice");
+    notice.textContent = err.message;
+    notice.classList.remove("hidden");
+  }
+}
+
+/* ---------------- historial ---------------- */
+async function loadHistoryOptions() {
+  try {
+    const opts = await api("/api/history/options");
+    const entSel = $("#histEntity");
+    const actSel = $("#histAction");
+    if (entSel) {
+      const prev = entSel.value;
+      entSel.innerHTML = `<option value="">Todos los módulos</option>` +
+        (opts.entities || []).map(e => `<option value="${esc(e.value)}">${esc(e.label)} (${e.count})</option>`).join("");
+      entSel.value = prev;
+    }
+    if (actSel) {
+      const prev = actSel.value;
+      actSel.innerHTML = `<option value="">Todas las acciones</option>` +
+        (opts.actions || []).map(a => `<option value="${esc(a.value)}">${esc(a.label)} (${a.count})</option>`).join("");
+      actSel.value = prev;
+    }
+    state.historyOptionsLoaded = true;
+  } catch (e) { /* silencioso */ }
+}
+
+function historyFiltersQuery() {
+  const params = new URLSearchParams();
+  params.set("limit", ($("#historyLimit") || {}).value || "100");
+  const entity = ($("#histEntity") || {}).value || "";
+  const action = ($("#histAction") || {}).value || "";
+  const q = (($("#histSearch") || {}).value || "").trim();
+  const from = ($("#histFrom") || {}).value || "";
+  const to = ($("#histTo") || {}).value || "";
+  if (entity) params.set("entity_type", entity);
+  if (action) params.set("action", action);
+  if (q) params.set("q", q);
+  if (from) params.set("date_from", from);
+  if (to) params.set("date_to", to);
+  return params.toString();
+}
+
+async function loadHistory() {
+  if (!state.historyOptionsLoaded) await loadHistoryOptions();
+  const tbody = $("#historyTable");
+  const hint = $("#historyHint");
+  try {
+    const rows = await api("/api/history?" + historyFiltersQuery());
+    state.historyRows = rows || [];
+    if (hint) {
+      const filters = [];
+      const entSel = $("#histEntity");
+      const actSel = $("#histAction");
+      if (entSel && entSel.value && entSel.selectedOptions[0]) {
+        filters.push("módulo: " + entSel.selectedOptions[0].textContent.replace(/\s*\(\d+\)$/, ""));
+      }
+      if (actSel && actSel.value && actSel.selectedOptions[0]) {
+        filters.push("acción: " + actSel.selectedOptions[0].textContent.replace(/\s*\(\d+\)$/, ""));
+      }
+      if (($("#histSearch") || {}).value.trim()) filters.push(`texto: "${$("#histSearch").value.trim()}"`);
+      if (($("#histFrom") || {}).value) filters.push("desde " + $("#histFrom").value);
+      if (($("#histTo") || {}).value) filters.push("hasta " + $("#histTo").value);
+      hint.innerHTML = `<b>${state.historyRows.length}</b> registro(s) mostrado(s)` +
+        (filters.length ? ` · Filtros: ${esc(filters.join(" · "))}` : " · Sin filtros") +
+        ` · Últimos ${esc(($("#historyLimit") || {}).value || "100")} en el rango`;
+    }
+    if (!tbody) return;
+    if (!state.historyRows.length) {
+      tbody.innerHTML = `<tr><td colspan="7" class="empty">Sin movimientos con estos filtros.</td></tr>`;
       return;
     }
-    tbody.innerHTML = rows.map(h => `<tr>
-      <td>${esc(h.created_at)}</td>
-      <td>${esc(h.user_name || h.user_username || "—")}</td>
-      <td>${esc(h.entity_type)}</td>
-      <td>${esc(h.action)}</td>
-      <td>${esc(h.details || "")}</td>
-    </tr>`).join("");
+    tbody.innerHTML = state.historyRows.map(h => {
+      const user = h.user_name || h.user_username || "Sistema";
+      const parts = (h.details_parts && h.details_parts.length) ? h.details_parts : [h.details || "(sin detalle)"];
+      const detailHtml = parts.map((p, i) =>
+        i === 0 ? `<div class="hist-main">${esc(p)}</div>` : `<div class="hist-sub">${esc(p)}</div>`).join("");
+      const hasEmpName = parts.join(" ").toLowerCase().includes(String(h.employee_name || "").toLowerCase());
+      const empChip = (h.employee_name && !hasEmpName)
+        ? `<div class="hint" style="margin:0 0 2px">Empleado: <b>${esc(h.employee_name)}</b></div>` : "";
+      const edited = h.was_edited
+        ? `<span class="badge gold">Editado</span><div class="hint" style="margin:0">${esc(h.editor_name || "—")}<br>${esc(String(h.edited_at || "").slice(0, 16))}</div>`
+        : `<span class="hint">Original</span>`;
+      const orig = h.original_details
+        ? `<details class="hist-orig"><summary>Ver detalle original</summary><div>${esc(h.original_details)}</div></details>` : "";
+      return `<tr>
+        <td style="white-space:nowrap">${esc(String(h.created_at || "").slice(0, 16))}</td>
+        <td>${esc(user)}</td>
+        <td><span class="badge neutral">${esc(h.entity_label || h.entity_type || "")}</span></td>
+        <td><b>${esc(h.action_label || h.action || "")}</b></td>
+        <td class="hist-detail">${empChip}${detailHtml}${orig}</td>
+        <td>${edited}</td>
+        <td><button class="btn small secondary" type="button" onclick="openHistoryEdit(${h.id})">Editar</button></td>
+      </tr>`;
+    }).join("");
   } catch (err) { showAlert(err.message, "error"); }
+}
+
+function clearHistoryFilters() {
+  ["histEntity", "histAction", "histSearch", "histFrom", "histTo"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  loadHistory();
+}
+
+function openHistoryEdit(id) {
+  const h = (state.historyRows || []).find(x => Number(x.id) === Number(id));
+  if (!h) { showAlert("No encontré el registro. Actualiza el historial e inténtalo de nuevo.", "error"); return; }
+  state.historyEditId = Number(h.id);
+  $("#historyEditId").value = h.id;
+  $("#historyEditIntro").textContent = `Registro #${h.id} · ${h.entity_label || h.entity_type} · ${h.action_label || h.action}`;
+  const rows = [
+    ["Fecha y hora", String(h.created_at || "").slice(0, 19)],
+    ["Usuario", h.user_name || h.user_username || "Sistema"],
+    ["Módulo", h.entity_label || h.entity_type || "—"],
+    ["Acción", h.action_label || h.action || "—"],
+  ];
+  if (h.employee_name) rows.push(["Empleado relacionado", h.employee_name]);
+  if (h.was_edited) rows.push(["Editado por", `${h.editor_name || "—"} · ${String(h.edited_at || "").slice(0, 16)}`]);
+  $("#historyEditMeta").innerHTML = rows.map(([k, v]) =>
+    `<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join("");
+  const origWrap = $("#historyEditOriginalWrap");
+  const origText = h.original_details || "";
+  if (origWrap) origWrap.classList.toggle("hidden", !origText);
+  const origEl = $("#historyEditOriginal");
+  if (origEl) origEl.textContent = origText || "—";
+  $("#historyEditDetails").value = h.details || "";
+  const notice = $("#historyEditNotice");
+  notice.classList.add("hidden");
+  notice.textContent = "";
+  $("#historyEditModal").classList.remove("hidden");
+  setTimeout(() => $("#historyEditDetails").focus(), 40);
+}
+
+function closeHistoryEdit() {
+  const modal = $("#historyEditModal");
+  if (modal) modal.classList.add("hidden");
+  state.historyEditId = null;
+}
+
+async function saveHistoryEdit() {
+  const id = state.historyEditId;
+  const notice = $("#historyEditNotice");
+  notice.classList.add("hidden");
+  if (!id) return;
+  const details = $("#historyEditDetails").value.trim();
+  if (!details) {
+    notice.textContent = "El detalle no puede quedar vacío.";
+    notice.classList.remove("hidden");
+    return;
+  }
+  const btn = $("#historyEditSave");
+  btn.disabled = true;
+  btn.textContent = "Guardando…";
+  try {
+    await api(`/api/history/${id}`, { method: "PUT", body: { details: details } });
+    closeHistoryEdit();
+    showAlert("Registro del historial actualizado (se conservó el detalle original)", "success");
+    state.historyOptionsLoaded = false;
+    await loadHistory();
+  } catch (err) {
+    notice.textContent = err.message;
+    notice.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Guardar cambios";
+  }
 }
 
 /* ---------------- dashboard ---------------- */
@@ -4183,6 +5727,11 @@ document.addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   if (isConfirmOpen()) { resolveConfirm(false); return; }
   if (state.employeeMenuId != null) { closeEmployeeMenu(); return; }
+  if (!$("#loanModal").classList.contains("hidden")) { closeLoanModal(); return; }
+  if (!$("#loanDetailModal").classList.contains("hidden")) { closeLoanDetail(); return; }
+  if (!$("#discountEditModal").classList.contains("hidden")) { closeDiscountEdit(); return; }
+  if (!$("#festiveEditModal").classList.contains("hidden")) { closeFestiveEdit(); return; }
+  if (!$("#rehireModal").classList.contains("hidden")) { closeRehireModal(); return; }
   if (!$("#attendanceEditModal").classList.contains("hidden")) closeAttendanceEdit();
   if (!$("#payrollValuesModal").classList.contains("hidden")) closePayrollValuesModal();
   if (!$("#payrollApplyModal").classList.contains("hidden")) closePayrollApply();
@@ -4194,6 +5743,7 @@ document.addEventListener("keydown", (e) => {
   if (!$("#noveltyConfirmModal").classList.contains("hidden")) closePermissionConfirm();
   if (!$("#resetPassModal").classList.contains("hidden")) closeResetAdminModal();
   if (!$("#deactivateModal").classList.contains("hidden")) closeDeactivateModal();
+  if (!$("#historyEditModal").classList.contains("hidden")) closeHistoryEdit();
 });
 $("#permType").addEventListener("change", updatePermTypeHint);
 $("#permEmployee").addEventListener("change", () => {
@@ -4318,6 +5868,19 @@ $("#bonusMonth").addEventListener("change", async () => {
 
 $("#btnLoadHistory").addEventListener("click", loadHistory);
 $("#historyLimit").addEventListener("change", loadHistory);
+$("#histEntity").addEventListener("change", loadHistory);
+$("#histAction").addEventListener("change", loadHistory);
+$("#histFrom").addEventListener("change", loadHistory);
+$("#histTo").addEventListener("change", loadHistory);
+$("#histSearch").addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); loadHistory(); }
+});
+$("#btnHistClear").addEventListener("click", clearHistoryFilters);
+$("#historyEditCancel").addEventListener("click", closeHistoryEdit);
+$("#historyEditSave").addEventListener("click", saveHistoryEdit);
+$("#historyEditModal").addEventListener("click", e => {
+  if (e.target.id === "historyEditModal") closeHistoryEdit();
+});
 
 $("#btnDashRefresh").addEventListener("click", loadDashboard);
 $("#dashMonth").addEventListener("change", loadDashboard);
@@ -4331,6 +5894,80 @@ $("#btnDiscClear").addEventListener("click", clearDiscountForm);
 $("#btnLoadDiscounts").addEventListener("click", loadDiscounts);
 $("#discListEmployee").addEventListener("change", loadDiscounts);
 $("#discMonth").addEventListener("change", loadDiscounts);
+
+/* ---------------- descuentos: prestamo y edicion ---------------- */
+$("#btnSaveDiscountLoan").addEventListener("click", saveLoanFromDiscount);
+["loanAmount", "loanCount"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("input", () => {
+    syncLoanInstallmentCalc("#loanAmount", "#loanCount", "#loanInstallment");
+    updateDiscountLoanHint();
+  });
+});
+$("#loanInstallment").addEventListener("input", () => {
+  $("#loanInstallment").dataset.auto = "manual";
+  updateDiscountLoanHint();
+});
+$("#loanFrequency").addEventListener("change", updateDiscountLoanHint);
+$("#loanFirstDate").addEventListener("change", updateDiscountLoanHint);
+$("#discountEditReason").addEventListener("change", updateDiscountEditCustom);
+$("#discountEditCancel").addEventListener("click", closeDiscountEdit);
+$("#discountEditSave").addEventListener("click", saveDiscountEdit);
+$("#discountEditModal").addEventListener("click", e => { if (e.target.id === "discountEditModal") closeDiscountEdit(); });
+
+/* ---------------- prestamos: eventos ---------------- */
+$("#btnLoadLoans").addEventListener("click", loadLoans);
+$("#btnNewLoan").addEventListener("click", () => openLoanModal(null));
+$("#btnLoanClearMonth").addEventListener("click", () => {
+  const monthEl = $("#loanMonth");
+  if (monthEl) monthEl.value = "";
+  loadLoans();
+});
+$("#loanStatus").addEventListener("change", loadLoans);
+$("#loanMonth").addEventListener("change", loadLoans);
+$("#loanSearch").addEventListener("input", renderLoans);
+$("#loanSearch").addEventListener("keydown", e => { if (e.key === "Enter") renderLoans(); });
+$("#loanModalCancel").addEventListener("click", closeLoanModal);
+$("#loanModalSave").addEventListener("click", saveLoanModal);
+$("#loanModal").addEventListener("click", e => { if (e.target.id === "loanModal") closeLoanModal(); });
+["loanModalAmount", "loanModalCount"].forEach(id => {
+  const el = document.getElementById(id);
+  if (el) el.addEventListener("input", () => {
+    syncLoanInstallmentCalc("#loanModalAmount", "#loanModalCount", "#loanModalInstallment");
+    updateLoanModalHint();
+  });
+});
+$("#loanModalInstallment").addEventListener("input", () => {
+  $("#loanModalInstallment").dataset.auto = "manual";
+  updateLoanModalHint();
+});
+$("#loanModalFrequency").addEventListener("change", updateLoanModalHint);
+$("#loanModalFirstDate").addEventListener("change", updateLoanModalHint);
+$("#loanDetailClose").addEventListener("click", closeLoanDetail);
+$("#loanDetailModal").addEventListener("click", e => { if (e.target.id === "loanDetailModal") closeLoanDetail(); });
+$("#btnLoanRegisterPayment").addEventListener("click", registerLoanPayment);
+$("#loanPayType").addEventListener("change", syncLoanPayAmount);
+$("#btnLoanDetailEdit").addEventListener("click", editLoanFromDetail);
+$("#btnLoanDetailCancelDoc").addEventListener("click", cancelLoanFromDetail);
+$("#btnLoanDetailDelete").addEventListener("click", deleteLoanFromDetail);
+$("#btnLoanDetailPdf").addEventListener("click", () => {
+  if (state.loanDetail) openLoanPdf(state.loanDetail.id);
+});
+
+/* ---------------- domingos y festivos trabajados: eventos ---------------- */
+$("#btnLoadFestiveWorks").addEventListener("click", loadFestiveWorks);
+$("#festiveMonth").addEventListener("change", loadFestiveWorks);
+$("#festiveEditCancel").addEventListener("click", closeFestiveEdit);
+$("#festiveEditSave").addEventListener("click", saveFestiveEdit);
+$("#festiveEditModal").addEventListener("click", e => { if (e.target.id === "festiveEditModal") closeFestiveEdit(); });
+
+/* ---------------- retirados y reincorporacion: eventos ---------------- */
+$("#btnRetSearch").addEventListener("click", loadRetired);
+$("#btnRetRefresh").addEventListener("click", loadRetired);
+$("#retSearch").addEventListener("keydown", e => { if (e.key === "Enter") loadRetired(); });
+$("#rehireCancel").addEventListener("click", closeRehireModal);
+$("#rehireConfirm").addEventListener("click", confirmRehire);
+$("#rehireModal").addEventListener("click", e => { if (e.target.id === "rehireModal") closeRehireModal(); });
 
 /* ---------------- sesion y cuentas de administracion: eventos ---------------- */
 $("#loginForm").addEventListener("submit", doLogin);

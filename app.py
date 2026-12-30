@@ -39,7 +39,7 @@ ABSENCE_TYPES = [
     ("Permiso no remunerado", "No",
      "SE DESCUENTA EL DIA COMPLETO segun el grupo: planta $85.000 (sueldo minimo + auxilio + bono); en periodo de prueba el valor del dia del cargo ($70.000 auxiliar / $80.000 conductor).", 0),
     ("Falta injustificada", "No",
-     "SANCION: se descuenta el dia completo segun el grupo MAS 1 dia adicional por bloque/sancion.", 1),
+     "SANCION: se descuenta el dia completo segun el grupo. En planta se suma 1 dominical por semana (lunes a domingo) con al menos una sancion.", 1),
     ("Vacaciones", "Si",
      "SE PAGA AL MINIMO ($58.363,50/dia), sin auxilio ni bono. Derecho legal: 15 dias habiles al ano (art. 186 CST).", 1),
     ("Incapacidad", "Si",
@@ -51,10 +51,11 @@ ABSENCE_TYPES = [
     ("Descanso autorizado", "No",
      "Dia pagado como normal: el personal descansa. No descuenta ni genera falta.", 0),
     ("Suspension", "No",
-     "SANCION: se descuenta el dia completo segun el grupo MAS 1 dia adicional por bloque continuo.", 1),
+     "SANCION: se descuenta el dia completo segun el grupo. En planta se suma 1 dominical por semana (lunes a domingo) con al menos una sancion.", 1),
 ]
 
-# Sanciones: cada dia registrado cuesta un dia completo y se suma 1 dia por bloque.
+# Sanciones: cada dia registrado cuesta un dia completo. En planta se suma
+# exactamente 1 dominical por semana (lunes a domingo) con al menos una sancion.
 SANCTION_TYPES = {"Falta injustificada", "Suspension"}
 # Tipos en que el dia se paga al minimo, pero no genera auxilio ni bono.
 MINIMUM_ONLY_TYPES = {NEW_ABSENCE_NAME, "Vacaciones", "Incapacidad"}
@@ -96,7 +97,7 @@ PENSION_DAILY = round(PENSION_MONTHLY / 30.0, 2)
 
 # Pago por dia domingo/festivo trabajado.
 FESTIVE_BONUS_PLANT = 52527.00
-# Sancion: 1 dia adicional por cada bloque continuo.
+# Sancion: 1 dominical adicional por cada semana con al menos una sancion.
 SANCTION_EXTRA_DAYS = 1
 
 # Montos fijos del bono por cumplimiento (puestos 1 a 5). Se pagan en la
@@ -175,9 +176,48 @@ def colombia_holidays(start_year=HOLIDAY_YEAR_START, end_year=HOLIDAY_YEAR_END):
 
 COLOMBIA_HOLIDAYS = colombia_holidays()
 
-# Descuentos manuales por motivo (pestaña "Descuentos").
-DISCOUNT_REASONS = ["Préstamos", "Rotura", "Compra de huevo", "Vales", "Otro"]
+# Descuentos manuales por motivo (pestaña "Descuentos"). Los préstamos ya no
+# son un descuento manual: se registran en el módulo de préstamos con cuotas.
+LOAN_REASON = "Préstamos"
+DISCOUNT_REASONS = ["Rotura", "Compra de huevo", "Vales", "Otro"]
 DISCOUNT_REASON_KEYS = {r.lower(): r for r in DISCOUNT_REASONS}
+# Razon social que se imprime en el formato de préstamo.
+LOAN_COMPANY_NAME = "INVERSIONES AVICOLA EL GRANJERO SAS"
+LOAN_FREQUENCIES = {"quincenal": "Quincenal", "mensual": "Mensual"}
+
+# Etiquetas legibles para la pestana Historial.
+HISTORY_ENTITY_LABELS = {
+    "employee": "Empleados", "attendance": "Asistencia y novedades", "permission": "Permisos",
+    "discount": "Descuentos", "loan": "Préstamos", "weekly_payment": "Pago semanal (anterior)",
+    "probation_payment": "Pago prueba (por días)", "bonus": "Bonos",
+    "bonus_position": "Puestos de bono", "period": "Cierre de quincena",
+    "payroll_values": "Valores de nómina", "holiday": "Festivos",
+    "work_center": "Sedes de marcación", "user": "Cuentas de administración",
+    "access": "Accesos de empleados", "auth": "Sesiones", "mark": "Marcaciones",
+    "arrival": "Llegadas y puntualidad", "history": "Historial", "system": "Sistema",
+}
+HISTORY_ACTION_LABELS = {
+    "create": "Creó", "update": "Editó", "delete": "Eliminó", "deactivate": "Dio de baja",
+    "reactivate": "Reincorporó", "promotion_to_plant": "Pasó a planta",
+    "sync_username": "Sincronizó usuario de acceso",
+    "settlement_debt": "Registró saldo a liquidación", "pay": "Registró pago",
+    "payment": "Registró pago", "payment_close": "Descontó cuota al cerrar quincena",
+    "cancel": "Anuló", "range": "Registró permiso", "day": "Registró permiso",
+    "skipped": "Omitió días no laborales", "close": "Cerró quincena",
+    "festive_work": "Registró domingo/festivo trabajado",
+    "festive_update": "Editó domingo/festivo trabajado",
+    "festive_delete": "Eliminó domingo/festivo trabajado",
+    "batch_save": "Guardó registros", "clear_auto_absences": "Quitó faltas automáticas",
+    "auto_absence": "Generó faltas automáticas", "rest_day_all": "Marcó descanso",
+    "load_co": "Cargó festivos de Colombia", "auto": "Asignó automáticamente",
+    "apply_employees": "Aplicó valores a empleados", "login": "Inició sesión",
+    "logout": "Cerró sesión", "change_password": "Cambió contraseña",
+    "change_pin": "Cambió PIN", "reset_pin": "Restableció PIN", "set_pin": "Asignó PIN",
+    "unlock": "Desbloqueó cuenta", "close_sessions": "Cerró sesiones",
+    "activate": "Activó", "create_admin": "Creó cuenta de administración",
+    "block_admin": "Bloqueó cuenta", "unblock_admin": "Desbloqueó cuenta",
+    "reset_password": "Restableció contraseña", "edit": "Editó registro del historial",
+}
 
 # Grupos de nomina.
 GROUP_PLANT = "planta"
@@ -201,6 +241,14 @@ PROBATION_ROLES = {
     "Conductor en periodo de prueba": {
         "normal": "Conductor", "daily": 80000.0,
         "value_key": "probation_driver_daily",
+        "transport": 0.0, "ask_hours": False
+    },
+    # Personal antiguo de bodega que se sigue pagando por dia en la pestana de
+    # periodo de prueba. La tarifa es editable por ano en Valores de nomina
+    # (valor base 2026: $85.000 por dia).
+    "Aux. Bodega Antiguo": {
+        "normal": "Auxiliar de Bodega", "daily": 85000.0,
+        "value_key": "probation_legacy_daily",
         "transport": 0.0, "ask_hours": False
     },
 }
@@ -317,6 +365,7 @@ def payroll_values(year=None, conn=None):
             conn.close()
     default_prob_aux = PROBATION_ROLES["Auxiliar de bodega en periodo de prueba"]["daily"]
     default_prob_driver = PROBATION_ROLES["Conductor en periodo de prueba"]["daily"]
+    default_prob_legacy = PROBATION_ROLES["Aux. Bodega Antiguo"]["daily"]
     if row is not None:
         source_year = int(row["year"])
         min_monthly = float(row["min_monthly_salary"])
@@ -325,11 +374,13 @@ def payroll_values(year=None, conn=None):
         festive = float(row["festive_bonus_plant"])
         probation_aux = float(_row_value(row, "probation_aux_daily", default_prob_aux))
         probation_driver = float(_row_value(row, "probation_driver_daily", default_prob_driver))
+        probation_legacy = float(_row_value(row, "probation_legacy_daily", default_prob_legacy))
     else:
         source_year = 2026
         min_monthly, transport_monthly = MIN_MONTHLY_SALARY, TRANSPORT_MONTHLY
         bonus_monthly, festive = BONUS_MONTHLY, FESTIVE_BONUS_PLANT
         probation_aux, probation_driver = default_prob_aux, default_prob_driver
+        probation_legacy = default_prob_legacy
     min_daily = round(min_monthly / 30.0, 2)
     transport_daily = round(transport_monthly / 30.0, 2)
     bonus_daily = round(bonus_monthly / 30.0, 2)
@@ -353,6 +404,7 @@ def payroll_values(year=None, conn=None):
         "pension_daily": round(pension_monthly / 30.0, 2),
         "probation_aux_daily": probation_aux,
         "probation_driver_daily": probation_driver,
+        "probation_legacy_daily": probation_legacy,
     }
 
 
@@ -566,6 +618,56 @@ def init_db():
         UNIQUE(employee_id, week_start),
         FOREIGN KEY(employee_id) REFERENCES employees(id) ON DELETE CASCADE
     )""")
+    try:
+        c.execute("ALTER TABLE weekly_payments ADD COLUMN migrated INTEGER NOT NULL DEFAULT 0")
+    except sqlite3.OperationalError:
+        pass
+    # Pagos individuales de periodo de prueba: se registran los dias
+    # seleccionados en el calendario (uno o varios por empleado). Un dia solo
+    # se puede pagar una vez (UNIQUE employee_id, work_date).
+    c.execute("""CREATE TABLE IF NOT EXISTS probation_payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        employee_id INTEGER NOT NULL,
+        payment_date TEXT NOT NULL,
+        days_count INTEGER NOT NULL DEFAULT 0,
+        daily_rate REAL NOT NULL DEFAULT 0,
+        gross_amount REAL NOT NULL DEFAULT 0,
+        discount_amount REAL NOT NULL DEFAULT 0,
+        amount REAL NOT NULL DEFAULT 0,
+        notes TEXT,
+        legacy_weekly_id INTEGER,
+        created_by INTEGER,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )""")
+    c.execute("""CREATE INDEX IF NOT EXISTS idx_probation_payments_emp
+        ON probation_payments(employee_id, payment_date)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS probation_payment_days (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        payment_id INTEGER NOT NULL,
+        employee_id INTEGER NOT NULL,
+        work_date TEXT NOT NULL,
+        kind TEXT NOT NULL DEFAULT 'normal',
+        daily_rate REAL NOT NULL DEFAULT 0,
+        discount_amount REAL NOT NULL DEFAULT 0,
+        amount REAL NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        UNIQUE(employee_id, work_date),
+        FOREIGN KEY(payment_id) REFERENCES probation_payments(id) ON DELETE CASCADE
+    )""")
+    c.execute("""CREATE INDEX IF NOT EXISTS idx_probation_payment_days_pago
+        ON probation_payment_days(payment_id)""")
+    c.execute("""CREATE INDEX IF NOT EXISTS idx_probation_payment_days_emp
+        ON probation_payment_days(employee_id, work_date)""")
+    for ddl in (
+        "ALTER TABLE history ADD COLUMN original_details TEXT",
+        "ALTER TABLE history ADD COLUMN edited_by INTEGER",
+        "ALTER TABLE history ADD COLUMN edited_at TEXT",
+    ):
+        try:
+            c.execute(ddl)
+        except sqlite3.OperationalError:
+            pass
     c.execute("""CREATE TABLE IF NOT EXISTS schema_meta (
         key TEXT PRIMARY KEY,
         value TEXT
@@ -585,6 +687,97 @@ def init_db():
         created_at TEXT NOT NULL,
         PRIMARY KEY (employee_id, work_date)
     )""")
+    # Historial de vinculaciones: cada ingreso o reincorporacion abre un periodo.
+    # La nomina y los reportes usan estas fechas para incluir o excluir al
+    # empleado y para prorratear la quincena de ingreso, retiro o reingreso.
+    c.execute("""CREATE TABLE IF NOT EXISTS employment_periods (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        employee_id INTEGER NOT NULL,
+        start_date TEXT NOT NULL,
+        end_date TEXT,
+        end_reason TEXT,
+        kind TEXT NOT NULL DEFAULT 'ingreso',
+        notes TEXT,
+        created_by INTEGER,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )""")
+    c.execute("""CREATE INDEX IF NOT EXISTS idx_employment_periods_emp
+        ON employment_periods(employee_id, start_date)""")
+    # Prestamos: una fila por prestamo y una por cuota programada. La cuota se
+    # descuenta en la nomina de su periodo (AAAA-MM-Q1/Q2), se puede pagar
+    # manualmente o se marca pagada automaticamente al cerrar la quincena.
+    c.execute("""CREATE TABLE IF NOT EXISTS loans (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        employee_id INTEGER NOT NULL,
+        concept TEXT,
+        request_date TEXT,
+        approval_date TEXT,
+        start_date TEXT,
+        disbursed_amount REAL NOT NULL DEFAULT 0,
+        frequency TEXT NOT NULL DEFAULT 'quincenal',
+        installments_count INTEGER NOT NULL DEFAULT 1,
+        installment_amount REAL NOT NULL DEFAULT 0,
+        first_payment_date TEXT,
+        notes TEXT,
+        attachment_path TEXT,
+        status TEXT NOT NULL DEFAULT 'activo',
+        settled_amount REAL NOT NULL DEFAULT 0,
+        settled_at TEXT,
+        closed_at TEXT,
+        created_by INTEGER,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(employee_id) REFERENCES employees(id) ON DELETE CASCADE
+    )""")
+    c.execute("""CREATE INDEX IF NOT EXISTS idx_loans_employee
+        ON loans(employee_id, status)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS loan_installments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        loan_id INTEGER NOT NULL,
+        number INTEGER NOT NULL,
+        period TEXT NOT NULL,
+        due_date TEXT,
+        amount REAL NOT NULL DEFAULT 0,
+        paid_amount REAL NOT NULL DEFAULT 0,
+        status TEXT NOT NULL DEFAULT 'pendiente',
+        payment_origin TEXT,
+        paid_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(loan_id, number),
+        FOREIGN KEY(loan_id) REFERENCES loans(id) ON DELETE CASCADE
+    )""")
+    c.execute("""CREATE INDEX IF NOT EXISTS idx_loan_installments_period
+        ON loan_installments(period, status)""")
+    c.execute("""CREATE TABLE IF NOT EXISTS loan_payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        loan_id INTEGER NOT NULL,
+        installment_id INTEGER,
+        payment_date TEXT NOT NULL,
+        amount REAL NOT NULL DEFAULT 0,
+        payment_type TEXT NOT NULL DEFAULT 'cuota',
+        period TEXT,
+        method TEXT,
+        notes TEXT,
+        attachment_path TEXT,
+        created_by INTEGER,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY(loan_id) REFERENCES loans(id) ON DELETE CASCADE,
+        FOREIGN KEY(installment_id) REFERENCES loan_installments(id) ON DELETE SET NULL
+    )""")
+    c.execute("""CREATE INDEX IF NOT EXISTS idx_loan_payments_loan
+        ON loan_payments(loan_id, payment_date)""")
+    for ddl in (
+        "ALTER TABLE loans ADD COLUMN settled_amount REAL NOT NULL DEFAULT 0",
+        "ALTER TABLE loans ADD COLUMN settled_at TEXT",
+        "ALTER TABLE loans ADD COLUMN closed_at TEXT",
+        "ALTER TABLE loan_installments ADD COLUMN payment_origin TEXT",
+    ):
+        try:
+            c.execute(ddl)
+        except sqlite3.OperationalError:
+            pass
     # Valores de nomina por ano (SMMLV, auxilio, bono, festivo de planta y
     # tarifas diarias de periodo de prueba). 2026 se siembra con los valores base;
     # los demas anos se configuran en la app.
@@ -596,12 +789,14 @@ def init_db():
         festive_bonus_plant REAL NOT NULL,
         probation_aux_daily REAL NOT NULL DEFAULT 70000,
         probation_driver_daily REAL NOT NULL DEFAULT 80000,
+        probation_legacy_daily REAL NOT NULL DEFAULT 85000,
         updated_by INTEGER,
         updated_at TEXT
     )""")
     for ddl in (
         "ALTER TABLE payroll_values ADD COLUMN probation_aux_daily REAL NOT NULL DEFAULT 70000",
         "ALTER TABLE payroll_values ADD COLUMN probation_driver_daily REAL NOT NULL DEFAULT 80000",
+        "ALTER TABLE payroll_values ADD COLUMN probation_legacy_daily REAL NOT NULL DEFAULT 85000",
     ):
         try:
             c.execute(ddl)
@@ -609,16 +804,19 @@ def init_db():
             pass
     default_prob_aux = PROBATION_ROLES["Auxiliar de bodega en periodo de prueba"]["daily"]
     default_prob_driver = PROBATION_ROLES["Conductor en periodo de prueba"]["daily"]
+    default_prob_legacy = PROBATION_ROLES["Aux. Bodega Antiguo"]["daily"]
     c.execute("""UPDATE payroll_values SET probation_aux_daily=? WHERE probation_aux_daily IS NULL OR probation_aux_daily<=0""",
               (default_prob_aux,))
     c.execute("""UPDATE payroll_values SET probation_driver_daily=? WHERE probation_driver_daily IS NULL OR probation_driver_daily<=0""",
               (default_prob_driver,))
+    c.execute("""UPDATE payroll_values SET probation_legacy_daily=? WHERE probation_legacy_daily IS NULL OR probation_legacy_daily<=0""",
+              (default_prob_legacy,))
     c.execute("""INSERT OR IGNORE INTO payroll_values
         (year, min_monthly_salary, transport_monthly, bonus_monthly, festive_bonus_plant,
-         probation_aux_daily, probation_driver_daily, updated_at)
-        VALUES (2026,?,?,?,?,?,?,?)""",
+         probation_aux_daily, probation_driver_daily, probation_legacy_daily, updated_at)
+        VALUES (2026,?,?,?,?,?,?,?,?)""",
               (MIN_MONTHLY_SALARY, TRANSPORT_MONTHLY, BONUS_MONTHLY, FESTIVE_BONUS_PLANT,
-               default_prob_aux, default_prob_driver, now_iso()))
+               default_prob_aux, default_prob_driver, default_prob_legacy, now_iso()))
 
     # v0.14.0+: Falta justificada se unifica con Remunerado.
     c.execute("UPDATE attendance SET absence_type=?, updated_at=? WHERE absence_type=?",
@@ -662,6 +860,37 @@ def init_db():
     # Todos descansan el domingo; el campo ya no se muestra en el formulario.
     c.execute("""UPDATE employees SET rest_day='Domingo'
         WHERE rest_day IS NULL OR TRIM(rest_day)='' OR rest_day <> 'Domingo'""")
+    # Migracion de vinculaciones: cada empleado existente sin periodos recibe
+    # su ingreso (y su retiro si esta Inactivo). Los cambios posteriores los
+    # hacen la baja y la reincorporacion.
+    for emp in c.execute("SELECT * FROM employees").fetchall():
+        has_period = c.execute(
+            "SELECT 1 FROM employment_periods WHERE employee_id=? LIMIT 1",
+            (emp["id"],),
+        ).fetchone()
+        if has_period:
+            continue
+        start_d = _valid_iso_or(emp["hire_date"]) or _valid_iso_or(
+            str(emp["created_at"] or "")[:10]
+        ) or date.today().isoformat()
+        active = (emp["status"] or "Activo") == "Activo"
+        end_d = None if active else (
+            _valid_iso_or(emp["termination_date"])
+            or _valid_iso_or(str(emp["updated_at"] or "")[:10])
+            or date.today().isoformat()
+        )
+        if end_d and end_d < start_d:
+            end_d = start_d
+        c.execute("""INSERT INTO employment_periods
+            (employee_id, start_date, end_date, end_reason, kind, notes, created_at)
+            VALUES (?,?,?,?,?,?,?)""",
+            (emp["id"], start_d, end_d,
+             None if active else (emp["termination_reason"] or "Baja"),
+             "ingreso", "Migrado automáticamente", now_iso()))
+    try:
+        migrate_legacy_weekly_payments(conn)
+    except Exception as exc:  # no bloquear el arranque por datos antiguos
+        print(f"No se pudieron migrar los pagos semanales anteriores: {exc}")
     conn.commit()
     conn.close()
     auth.init_schema()
@@ -918,6 +1147,445 @@ def period_bounds(month, period):
     if period == "q2":
         return f"{month}-16", f"{month}-{last:02d}"
     return f"{month}-01", f"{month}-{last:02d}"
+
+
+def _valid_iso_or(value):
+    """Devuelve AAAA-MM-DD válido o None (sin lanzar error)."""
+    try:
+        return date.fromisoformat(str(value)[:10]).isoformat()
+    except (TypeError, ValueError):
+        return None
+
+
+def _month_add(month, delta):
+    y, m = (int(x) for x in str(month)[:7].split("-"))
+    total = y * 12 + (m - 1) + int(delta)
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def payroll_period_keys(month, period):
+    """Claves de quincena que abarca un periodo de nómina (AAAA-MM-Qn)."""
+    if period in ("q1", "q2"):
+        return [f"{month}-{period.upper()}"]
+    return [f"{month}-Q1", f"{month}-Q2"]
+
+
+def loan_period_from_date(value):
+    """Quincena en la que cae una fecha: día 1-15 => Q1; 16-fin => Q2."""
+    ds = _valid_iso_or(value)
+    if not ds:
+        raise ValueError("Fecha de primera cuota inválida")
+    return f"{ds[:7]}-{'Q1' if int(ds[8:10]) <= 15 else 'Q2'}"
+
+
+def next_loan_period_key(period_key, frequency):
+    """Siguiente periodo de cobro según la frecuencia del préstamo."""
+    key = str(period_key or "")
+    if len(key) != 10 or key[4] != "-" or key[7] != "-" or key[8] != "Q" or key[-1] not in ("1", "2"):
+        raise ValueError("Periodo de préstamo inválido")
+    month = key[:7]
+    q = key[-1]
+    if frequency == "mensual":
+        return f"{_month_add(month, 1)}-Q{q}"
+    if q == "1":
+        return f"{month}-Q2"
+    return f"{_month_add(month, 1)}-Q1"
+
+
+def loan_period_due_date(period_key):
+    """Fecha de referencia de una cuota: 15 para Q1 y último día para Q2."""
+    import calendar
+    y, m = (int(x) for x in period_key[:7].split("-"))
+    if period_key.endswith("Q1"):
+        return f"{y:04d}-{m:02d}-15"
+    return f"{y:04d}-{m:02d}-{calendar.monthrange(y, m)[1]:02d}"
+
+
+def period_key_label(period_key):
+    """Etiqueta legible de una clave AAAA-MM-Q1/Q2."""
+    key = str(period_key or "")
+    if len(key) < 8:
+        return key
+    return f"{'1.ª' if key.endswith('Q1') else '2.ª'} quincena {key[:7]}"
+
+
+def load_employment_periods(conn):
+    """Mapa employee_id -> lista de vinculaciones ordenadas por inicio."""
+    result = {}
+    rows = conn.execute(
+        "SELECT * FROM employment_periods ORDER BY employee_id, start_date, id"
+    ).fetchall()
+    for r in rows:
+        result.setdefault(r["employee_id"], []).append(dict(r))
+    return result
+
+
+def employee_periods(emp, periods_map):
+    """Vinculaciones del empleado; si faltara el dato, se infiere de su ficha."""
+    eid = emp["id"] if not isinstance(emp, dict) else emp.get("id")
+    periods = list((periods_map or {}).get(eid) or [])
+    if periods:
+        return periods
+    if isinstance(emp, dict):
+        start = _valid_iso_or(emp.get("hire_date")) or _valid_iso_or(
+            str(emp.get("created_at") or "")[:10]
+        ) or date.today().isoformat()
+        status = emp.get("status") or "Activo"
+        end = None if status == "Activo" else (
+            _valid_iso_or(emp.get("termination_date"))
+            or _valid_iso_or(str(emp.get("updated_at") or "")[:10])
+            or date.today().isoformat()
+        )
+        reason = None if status == "Activo" else (emp.get("termination_reason") or "Baja")
+    else:
+        start = _valid_iso_or(emp["hire_date"]) or _valid_iso_or(
+            str(emp["created_at"] or "")[:10]
+        ) or date.today().isoformat()
+        status = emp["status"] or "Activo"
+        end = None if status == "Activo" else (
+            _valid_iso_or(emp["termination_date"])
+            or _valid_iso_or(str(emp["updated_at"] or "")[:10])
+            or date.today().isoformat()
+        )
+        reason = None if status == "Activo" else (emp["termination_reason"] or "Baja")
+    return [{
+        "employee_id": eid, "start_date": start, "end_date": end,
+        "end_reason": reason, "kind": "ingreso",
+    }]
+
+
+def _merge_date_intervals(intervals):
+    """Une intervalos [inicio, fin] (date) contiguos o superpuestos."""
+    cleaned = sorted((a, b) for a, b in intervals if a and b and a <= b)
+    merged = []
+    for a, b in cleaned:
+        if merged and a <= merged[-1][1] + timedelta(days=1):
+            if b > merged[-1][1]:
+                merged[-1] = (merged[-1][0], b)
+        else:
+            merged.append((a, b))
+    return merged
+
+
+def employment_coverage(periods, start_iso, end_iso):
+    """Cobertura laboral dentro de [start_iso, end_iso].
+
+    Devuelve (dias_calendario, cobertura_completa, intervalos_unidos). La
+    cobertura completa significa que la vinculación cubre todos los días del
+    periodo, aunque el mes tenga 28 días (la quincena/mes se liquidan a 15/30).
+    """
+    pstart = date.fromisoformat(str(start_iso)[:10])
+    pend = date.fromisoformat(str(end_iso)[:10])
+    clipped = []
+    for p in periods or []:
+        try:
+            a = date.fromisoformat(str(p.get("start_date") or "")[:10])
+        except ValueError:
+            continue
+        end_raw = p.get("end_date")
+        try:
+            b = date.fromisoformat(str(end_raw)[:10]) if end_raw else pend
+        except ValueError:
+            b = pend
+        a = max(a, pstart)
+        b = min(b, pend)
+        if a <= b:
+            clipped.append((a, b))
+    merged = _merge_date_intervals(clipped)
+    days = sum((b - a).days + 1 for a, b in merged)
+    full = bool(merged and len(merged) == 1 and merged[0][0] == pstart and merged[0][1] == pend)
+    return days, full, merged
+
+
+def is_employed_on(periods, work_date):
+    """True si la fecha está dentro de alguna vinculación laboral."""
+    ds = _valid_iso_or(work_date)
+    if not ds:
+        return False
+    for p in periods or []:
+        start = _valid_iso_or(p.get("start_date"))
+        end = _valid_iso_or(p.get("end_date"))
+        if start and start <= ds and (not end or ds <= end):
+            return True
+    return False
+
+
+def plant_sanction_breakdown(conn, emp, start, end, periods):
+    """Sanciones del periodo y dominicales semanales (regla 1 por semana).
+
+    Solo planta. Cuenta las faltas injustificadas y suspensiones activas de la
+    semana lunes-domingo que cae dentro del periodo. El dominical se cobra en la
+    quincena donde cae el domingo, aunque la sanción sea de días anteriores
+    (incluso de la quincena previa). Si el domingo no está dentro de la
+    vinculación (retiro o reingreso), no se cobra.
+    """
+    start_d = date.fromisoformat(start)
+    end_d = date.fromisoformat(end)
+    lookback = (start_d - timedelta(days=6)).isoformat()
+    rows = conn.execute(
+        """SELECT work_date FROM attendance
+           WHERE employee_id=? AND work_date BETWEEN ? AND ?
+             AND absence_type IN ('Falta injustificada', 'Suspension')""",
+        (emp["id"], lookback, end),
+    ).fetchall()
+    sanction_dates = set()
+    for r in rows:
+        ds = r["work_date"]
+        if not is_employed_on(periods, ds):
+            continue
+        if group_for_employee_on_date(emp, ds) != GROUP_PLANT:
+            continue
+        sanction_dates.add(ds)
+    period_dates = sorted(d for d in sanction_dates if start <= d <= end)
+    weeks = []
+    cursor = start_d
+    while cursor <= end_d:
+        if cursor.weekday() == 6:  # domingo
+            sunday = cursor.isoformat()
+            monday = (cursor - timedelta(days=6)).isoformat()
+            if (is_employed_on(periods, sunday)
+                    and group_for_employee_on_date(emp, sunday) == GROUP_PLANT):
+                week_sanctions = sorted(d for d in sanction_dates if monday <= d <= sunday)
+                if week_sanctions:
+                    weeks.append({
+                        "sunday": sunday, "monday": monday,
+                        "sanctions": week_sanctions,
+                    })
+        cursor += timedelta(days=1)
+    dominical_dates = [w["sunday"] for w in weeks]
+    sanction_money = round(
+        sum(employee_daily_package(emp, d) for d in period_dates)
+        + sum(employee_daily_package(emp, d) for d in dominical_dates), 2
+    )
+    return {
+        "period_dates": period_dates,
+        "weeks": weeks,
+        "dominical_dates": dominical_dates,
+        "extra_days": len(dominical_dates),
+        "unpaid_days": len(period_dates) + len(dominical_dates),
+        "sanction_money": sanction_money,
+    }
+
+
+def loan_remaining_balance(conn, loan_id):
+    """Saldo pendiente del préstamo (incluye cuotas trasladadas a liquidación)."""
+    row = conn.execute(
+        """SELECT COALESCE(SUM(amount - paid_amount), 0) AS saldo
+           FROM loan_installments
+           WHERE loan_id=? AND status IN ('pendiente', 'parcial', 'liquidacion')""",
+        (loan_id,),
+    ).fetchone()
+    return round(float(row["saldo"] or 0), 2)
+
+
+def sync_loan_status(conn, loan_id):
+    """Actualiza activo/pagado según las cuotas. No toca anulado ni liquidación."""
+    loan = conn.execute("SELECT * FROM loans WHERE id=?", (loan_id,)).fetchone()
+    if not loan or loan["status"] in ("anulado", "liquidacion"):
+        return loan["status"] if loan else None
+    remaining = loan_remaining_balance(conn, loan_id)
+    if remaining <= 0.009:
+        conn.execute(
+            """UPDATE loans SET status='pagado', closed_at=COALESCE(closed_at, ?),
+               updated_at=? WHERE id=?""",
+            (now_iso(), now_iso(), loan_id),
+        )
+        return "pagado"
+    conn.execute(
+        """UPDATE loans SET status='activo', closed_at=NULL, updated_at=? WHERE id=?""",
+        (now_iso(), loan_id),
+    )
+    return "activo"
+
+
+def build_loan_schedule(total, installment_amount, count, first_payment_date, frequency):
+    """Genera la lista de cuotas (numero, periodo, fecha, valor).
+
+    La última cuota se ajusta para que la suma sea exactamente el monto
+    desembolsado. La frecuencia mensual mantiene la quincena (Q1/Q2) de la
+    primera fecha y avanza un mes; la quincenal avanza media mes.
+    """
+    if frequency not in LOAN_FREQUENCIES:
+        raise ValueError("Forma de pago inválida: usa quincenal o mensual")
+    try:
+        total = round(float(total), 2)
+        cuota = round(float(installment_amount), 2)
+        count = int(count)
+    except (TypeError, ValueError):
+        raise ValueError("Monto, valor de cuota y número de cuotas inválidos")
+    if total <= 0:
+        raise ValueError("El monto del préstamo debe ser mayor a cero")
+    if count < 1 or count > 120:
+        raise ValueError("El número de cuotas debe estar entre 1 y 120")
+    if cuota <= 0:
+        raise ValueError("El valor de la cuota debe ser mayor a cero")
+    if total > round(cuota * count, 2) + 0.01:
+        raise ValueError(
+            "El valor de la cuota y el número de cuotas no cubren el monto del préstamo"
+        )
+    if count > 1 and total <= round(cuota * (count - 1), 2):
+        raise ValueError(
+            "El valor de la cuota es demasiado alto para el número de cuotas indicado"
+        )
+    key = loan_period_from_date(first_payment_date)
+    schedule = []
+    accumulated = 0.0
+    for number in range(1, count + 1):
+        if number == count:
+            amount = round(total - accumulated, 2)
+        else:
+            amount = cuota
+        if amount <= 0:
+            raise ValueError("La programación de cuotas genera una cuota inválida")
+        schedule.append({
+            "number": number, "period": key,
+            "due_date": loan_period_due_date(key), "amount": round(amount, 2),
+        })
+        accumulated = round(accumulated + amount, 2)
+        key = next_loan_period_key(key, frequency)
+    return schedule
+
+
+def create_loan_installments(conn, loan_id, schedule):
+    """Inserta las cuotas programadas de un préstamo."""
+    now = now_iso()
+    for inst in schedule:
+        conn.execute(
+            """INSERT INTO loan_installments
+               (loan_id, number, period, due_date, amount, paid_amount, status,
+                created_at, updated_at)
+               VALUES (?,?,?,?,?,0,'pendiente',?,?)""",
+            (loan_id, inst["number"], inst["period"], inst["due_date"],
+             inst["amount"], now, now),
+        )
+
+
+def apply_loan_payment(conn, loan, amount, payment_date=None, payment_type="cuota",
+                       method=None, notes=None, attachment_path=None):
+    """Aplica un pago manual o extraordinario a las cuotas más antiguas.
+
+    Devuelve el detalle aplicado por cuota. El saldo nunca queda negativo.
+    """
+    try:
+        amount = round(float(amount), 2)
+    except (TypeError, ValueError):
+        raise ValueError("Monto de pago inválido")
+    if amount <= 0:
+        raise ValueError("El monto del pago debe ser mayor a cero")
+    balance = loan_remaining_balance(conn, loan["id"])
+    if amount > balance + 0.01:
+        raise ValueError(f"El pago supera el saldo pendiente ({money_co(balance)})")
+    payment_date = _valid_iso_or(payment_date) or date.today().isoformat()
+    notes = (notes or "").strip()
+    method = (method or "").strip() or None
+    attachment_path = (attachment_path or "").strip() or None
+    installments = conn.execute(
+        """SELECT * FROM loan_installments
+           WHERE loan_id=? AND status IN ('pendiente', 'parcial')
+           ORDER BY number""",
+        (loan["id"],),
+    ).fetchall()
+    remaining = amount
+    applied_total = 0.0
+    applied = []
+    now = now_iso()
+    actor = current_actor_id()
+    for inst in installments:
+        if remaining <= 0.009:
+            break
+        due = round(float(inst["amount"]) - float(inst["paid_amount"] or 0), 2)
+        if due <= 0:
+            continue
+        use = round(min(due, remaining), 2)
+        new_paid = round(float(inst["paid_amount"] or 0) + use, 2)
+        fully = new_paid >= float(inst["amount"]) - 0.009
+        conn.execute(
+            """UPDATE loan_installments SET paid_amount=?, status=?,
+               payment_origin=?, paid_at=?, updated_at=? WHERE id=?""",
+            (float(inst["amount"]) if fully else new_paid,
+             "pagada" if fully else "parcial",
+             payment_type, now, now, inst["id"]),
+        )
+        conn.execute(
+            """INSERT INTO loan_payments
+               (loan_id, installment_id, payment_date, amount, payment_type, period,
+                method, notes, attachment_path, created_by, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (loan["id"], inst["id"], payment_date, use, payment_type,
+             inst["period"], method, notes, attachment_path, actor, now),
+        )
+        remaining = round(remaining - use, 2)
+        applied_total = round(applied_total + use, 2)
+        applied.append({"installment_id": inst["id"], "number": inst["number"],
+                        "period": inst["period"], "amount": use})
+    if remaining > 0.01:
+        raise ValueError("No se pudo aplicar el pago completo al préstamo")
+    sync_loan_status(conn, loan["id"])
+    return applied
+
+
+def pay_installment_from_payroll(conn, loan, inst):
+    """Marca una cuota como pagada por descuento de nómina (cierre de quincena)."""
+    due = round(float(inst["amount"]) - float(inst["paid_amount"] or 0), 2)
+    if due <= 0.009:
+        return 0.0
+    now = now_iso()
+    conn.execute(
+        """UPDATE loan_installments SET paid_amount=amount, status='pagada',
+           payment_origin='Cierre de quincena', paid_at=?, updated_at=? WHERE id=?""",
+        (now, now, inst["id"]),
+    )
+    conn.execute(
+        """INSERT INTO loan_payments
+           (loan_id, installment_id, payment_date, amount, payment_type, period,
+            method, notes, created_by, created_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?)""",
+        (loan["id"], inst["id"], date.today().isoformat(), due, "nomina",
+         inst["period"], "Nómina", "Descontada automáticamente al cerrar la quincena",
+         current_actor_id(), now),
+    )
+    return due
+
+
+def loan_payroll_deduction(conn, employee_id, period_keys):
+    """Cuota de préstamos que corresponde descontar en la nómina del periodo.
+
+    Incluye:
+      - cuotas activas pendientes/parciales del periodo (aún no descontadas), y
+      - cuotas ya descontadas por nómina en el periodo (para que el recibo y
+        los reportes sigan mostrando el descuento después del cierre).
+    No incluye cuotas pagadas manualmente ni saldos trasladados a liquidación.
+    """
+    if not period_keys:
+        return 0.0, []
+    marks = ",".join("?" for _ in period_keys)
+    rows = conn.execute(
+        f"""SELECT i.*, l.concept, l.status AS loan_status, l.frequency
+            FROM loan_installments i JOIN loans l ON l.id=i.loan_id
+            WHERE l.employee_id=? AND l.status<>'anulado' AND i.period IN ({marks})
+            ORDER BY i.period, i.number""",
+        [employee_id] + list(period_keys),
+    ).fetchall()
+    total = 0.0
+    detail = []
+    for inst in rows:
+        nomina_row = conn.execute(
+            """SELECT COALESCE(SUM(amount),0) AS pagado FROM loan_payments
+               WHERE installment_id=? AND payment_type='nomina'""",
+            (inst["id"],),
+        ).fetchone()
+        nomina_paid = round(float(nomina_row["pagado"] or 0), 2)
+        pending = 0.0
+        if inst["loan_status"] == "activo" and inst["status"] in ("pendiente", "parcial"):
+            pending = round(float(inst["amount"]) - float(inst["paid_amount"] or 0), 2)
+        amount = round(nomina_paid + pending, 2)
+        if amount > 0:
+            total = round(total + amount, 2)
+            detail.append({
+                "loan_id": inst["loan_id"], "concept": inst["concept"],
+                "period": inst["period"], "number": inst["number"], "amount": amount,
+            })
+    return total, detail
 
 
 def to_minutes(t):
@@ -1369,6 +2037,219 @@ def festive_pay_for(emp, group=None, work_date=None):
     return payroll_values(work_date)["festive_bonus_plant"]
 
 
+def _probation_worked(att):
+    """True si la fila de asistencia representa un dia efectivamente trabajado."""
+    if not att:
+        return False
+    try:
+        worked_hours = float(att["worked_hours"] or 0)
+    except (TypeError, ValueError):
+        worked_hours = 0.0
+    try:
+        origin = att["origin"] or ""
+    except (KeyError, IndexError):
+        origin = ""
+    return bool(att["entry_time"] or att["exit_time"] or worked_hours > 0
+                or origin == "Inicio de jornada")
+
+
+def probation_payable_days(conn, emp, start_iso, end_iso):
+    """Dias pagables de un empleado de periodo de prueba entre dos fechas.
+
+    Mismas reglas que la nomina de periodo de prueba:
+      - Dia normal trabajado (Ninguna / Retardo / Salida anticipada) de lunes a
+        sabado: 1 dia del cargo.
+      - Descanso autorizado de lunes a sabado: 1 dia del cargo.
+      - Domingo o festivo trabajado (Descanso / Festivo con trabajo): 1 dia
+        adicional del cargo.
+    Solo cuentan fechas dentro de la vinculacion y en las que el empleado
+    pertenece a periodo de prueba (antes de un pase a planta). Los descuentos
+    manuales del dia se restan del dia. Los descuentos antiguos con motivo
+    Prestamos siguen en la tabla discounts y tambien se restan; los prestamos
+    nuevos viven en las tablas de prestamos y no generan filas en discounts.
+    """
+    if not start_iso or not end_iso or start_iso > end_iso:
+        return []
+    periods_map = load_employment_periods(conn)
+    periods = employee_periods(emp, periods_map)
+    discount_map = {}
+    for d in conn.execute(
+        """SELECT work_date, reason, amount FROM discounts
+           WHERE employee_id=? AND work_date BETWEEN ? AND ?""",
+        (emp["id"], start_iso, end_iso),
+    ).fetchall():
+        ds = str(d["work_date"])[:10]
+        discount_map[ds] = round(discount_map.get(ds, 0.0) + float(d["amount"] or 0), 2)
+    rows = conn.execute(
+        """SELECT * FROM attendance
+           WHERE employee_id=? AND work_date BETWEEN ? AND ?
+           ORDER BY work_date""",
+        (emp["id"], start_iso, end_iso),
+    ).fetchall()
+    out = []
+    for att in rows:
+        ds = str(att["work_date"])[:10]
+        if not is_employed_on(periods, ds):
+            continue
+        if group_for_employee_on_date(emp, ds) != GROUP_PROBATION:
+            continue
+        atype = att["absence_type"] or "Ninguna"
+        wd = date.fromisoformat(ds).weekday()
+        worked = _probation_worked(att)
+        kind = None
+        if atype == "Descanso / Festivo" and worked:
+            kind = "festivo"
+        elif atype in ("Ninguna", "Retardo", "Salida anticipada") and worked and wd < 6:
+            kind = "normal"
+        elif atype == "Descanso autorizado" and wd < 6:
+            kind = "normal"
+        if not kind:
+            continue
+        daily = round(float(probation_employee_daily(emp, ds) or 0), 2)
+        disc = round(float(discount_map.get(ds, 0.0) or 0), 2)
+        out.append({
+            "date": ds, "weekday": wd, "kind": kind,
+            "daily": daily, "discount": disc,
+            "amount": round(max(0.0, daily - disc), 2),
+            "entry": att["entry_time"], "exit": att["exit_time"],
+            "worked_hours": float(att["worked_hours"] or 0),
+            "absence_type": atype,
+            "origin": att["origin"] if "origin" in att.keys() else None,
+        })
+    return out
+
+
+def probation_payment_days_for_range(conn, employee_id, start_iso, end_iso):
+    """Mapa fecha -> datos del pago individual que ya cubrio ese dia."""
+    rows = conn.execute(
+        """SELECT d.work_date, d.payment_id, d.kind, d.amount, d.discount_amount,
+                  p.payment_date, p.created_at
+           FROM probation_payment_days d
+           JOIN probation_payments p ON p.id=d.payment_id
+           WHERE d.employee_id=? AND d.work_date BETWEEN ? AND ?
+           ORDER BY d.work_date""",
+        (employee_id, start_iso, end_iso),
+    ).fetchall()
+    return {
+        str(r["work_date"])[:10]: {
+            "payment_id": r["payment_id"], "kind": r["kind"],
+            "amount": float(r["amount"] or 0),
+            "discount_amount": float(r["discount_amount"] or 0),
+            "payment_date": r["payment_date"],
+            "created_at": r["created_at"],
+        }
+        for r in rows
+    }
+
+
+def migrate_legacy_weekly_payments(conn):
+    """Pasa los pagos semanales antiguos al pago individual por dias.
+
+    Por cada fila de weekly_payments crea un probation_payment y marca como
+    pagados solo los dias que cubria ese pago (los dias con marca de reloj o
+    trabajo, segun details["days"]). El pago semanal antiguo no contaba como
+    pagado un Descanso autorizado sin marca; por eso no se marcan dias de mas.
+    El monto pagado se conserva y se reparte entre los dias marcados.
+    Es idempotente: usa weekly_payments.migrated.
+    """
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(weekly_payments)").fetchall()}
+    if "migrated" not in cols:
+        return 0
+    rows = conn.execute(
+        "SELECT * FROM weekly_payments WHERE COALESCE(migrated,0)=0 ORDER BY id"
+    ).fetchall()
+    migrated = 0
+    for w in rows:
+        emp = conn.execute("SELECT * FROM employees WHERE id=?", (w["employee_id"],)).fetchone()
+        if not emp:
+            conn.execute("UPDATE weekly_payments SET migrated=1 WHERE id=?", (w["id"],))
+            continue
+        try:
+            d0 = date.fromisoformat(str(w["week_start"])[:10])
+        except ValueError:
+            conn.execute("UPDATE weekly_payments SET migrated=1 WHERE id=?", (w["id"],))
+            continue
+        d1 = d0 + timedelta(days=6)
+        try:
+            details = json.loads(w["details"] or "{}") or {}
+        except (TypeError, ValueError):
+            details = {}
+        payable = probation_payable_days(conn, emp, d0.isoformat(), d1.isoformat())
+        already = probation_payment_days_for_range(conn, emp["id"], d0.isoformat(), d1.isoformat())
+        payable = [p for p in payable if p["date"] not in already]
+        # El pago semanal viejo solo contaba dias con entrada/salida u horas
+        # trabajadas. Se prefiere esos dias y se completa con el resto solo si
+        # el pago antiguo cubrio mas dias que los que tienen marca de reloj.
+        clock_dates = {
+            str(r["work_date"])[:10]
+            for r in conn.execute(
+                """SELECT work_date FROM attendance
+                   WHERE employee_id=? AND work_date BETWEEN ? AND ?
+                     AND (entry_time IS NOT NULL OR exit_time IS NOT NULL
+                          OR COALESCE(worked_hours,0) > 0)""",
+                (emp["id"], d0.isoformat(), d1.isoformat()),
+            ).fetchall()
+        }
+        daily = round(float(details.get("daily") or 0), 2)
+        if daily <= 0:
+            daily = round(float(probation_employee_daily(emp, d0.isoformat()) or 0), 2)
+        legacy_amount = round(float(w["amount"] or 0), 2)
+        try:
+            legacy_days = int(details.get("days") or 0)
+        except (TypeError, ValueError):
+            legacy_days = 0
+        if legacy_days <= 0 and daily > 0:
+            legacy_days = int(round(legacy_amount / daily))
+        if legacy_days > 0:
+            preferred = [p for p in payable if p["date"] in clock_dates]
+            rest = [p for p in payable if p["date"] not in clock_dates]
+            chosen = sorted((preferred + rest)[:legacy_days], key=lambda p: p["date"])
+        else:
+            chosen = list(payable)
+        # Se reparte el monto realmente pagado entre los dias elegidos para que
+        # la suma de los dias coincida con el pago antiguo (sin descuentos
+        # posteriores al pago que distorsionen el historial).
+        amounts = []
+        remaining = legacy_amount
+        for idx, p in enumerate(chosen):
+            if idx == len(chosen) - 1:
+                amt = round(max(0.0, remaining), 2)
+            else:
+                amt = round(min(float(p["daily"]), max(0.0, remaining)), 2)
+            amounts.append(amt)
+            remaining = round(remaining - amt, 2)
+        gross = round(sum(float(p["daily"]) for p in chosen), 2)
+        discount = round(max(0.0, gross - legacy_amount), 2)
+        paid_date = str(w["paid_at"] or "")[:10]
+        if not _valid_iso_or(paid_date):
+            paid_date = now_iso()[:10]
+        days_count = len(chosen) if chosen else legacy_days
+        cur = conn.execute(
+            """INSERT INTO probation_payments
+               (employee_id, payment_date, days_count, daily_rate, gross_amount,
+                discount_amount, amount, notes, legacy_weekly_id, created_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (emp["id"], paid_date, days_count,
+             daily, gross, discount, legacy_amount,
+             f"Pago semanal anterior migrado ({d0.isoformat()} a {d1.isoformat()})",
+             w["id"], w["paid_at"] or now_iso()),
+        )
+        pid = cur.lastrowid
+        for p, amt in zip(chosen, amounts):
+            day_discount = round(max(0.0, float(p["daily"]) - amt), 2)
+            conn.execute(
+                """INSERT OR IGNORE INTO probation_payment_days
+                   (payment_id, employee_id, work_date, kind, daily_rate,
+                    discount_amount, amount, created_at)
+                   VALUES (?,?,?,?,?,?,?,?)""",
+                (pid, emp["id"], p["date"], p["kind"], p["daily"],
+                 day_discount, amt, now_iso()),
+            )
+        conn.execute("UPDATE weekly_payments SET migrated=1 WHERE id=?", (w["id"],))
+        migrated += 1
+    return migrated
+
+
 def salary_table(year=None):
     """Valores de la calculadora: sueldos, auxilio, bono y aportes del ano."""
     rows = []
@@ -1713,24 +2594,9 @@ class Handler(BaseHTTPRequestHandler):
                 conn.close()
                 self.json_response([row_to_dict(r) for r in rows])
             elif path == "/api/probation/payments":
-                week_start = qs.get("week_start", [None])[0]
-                emp_id = qs.get("employee_id", [None])[0]
-                sql = "SELECT p.*, e.full_name FROM weekly_payments p JOIN employees e ON e.id=p.employee_id"
-                clauses = []
-                params = []
-                if week_start:
-                    clauses.append("p.week_start=?")
-                    params.append(week_start)
-                if emp_id:
-                    clauses.append("p.employee_id=?")
-                    params.append(int(emp_id))
-                if clauses:
-                    sql += " WHERE " + " AND ".join(clauses)
-                sql += " ORDER BY p.week_start DESC, e.full_name"
-                conn = get_conn()
-                rows = conn.execute(sql, params).fetchall()
-                conn.close()
-                self.json_response([row_to_dict(r) for r in rows])
+                self.list_probation_payments(qs)
+            elif path == "/api/probation/payable-days":
+                self.get_probation_payable_days(qs)
             elif path == "/api/bonuses":
                 month = qs.get("month", [None])[0]
                 emp_id = qs.get("employee_id", [None])[0]
@@ -1795,20 +2661,36 @@ class Handler(BaseHTTPRequestHandler):
                 month = qs.get("month", [datetime.now().strftime("%Y-%m")])[0]
                 self.export_attendance_csv(month)
             elif path == "/api/history":
-                limit = int(qs.get("limit", ["100"])[0])
-                conn = get_conn()
-                rows = conn.execute(
-                    """SELECT h.*, u.username AS user_username, u.display_name AS user_name
-                       FROM history h LEFT JOIN users u ON u.id=h.user_id
-                       ORDER BY h.id DESC LIMIT ?""",
-                    (limit,),
-                ).fetchall()
-                conn.close()
-                self.json_response([row_to_dict(r) for r in rows])
+                self.list_history(qs)
+            elif path == "/api/history/options":
+                self.history_options()
             elif path == "/api/discounts":
                 self.json_response(self.list_discounts(qs))
+            elif path == "/api/festive-works":
+                self.list_festive_works(qs)
+            elif path == "/api/retired":
+                self.list_retired(qs)
+            elif path == "/api/loans":
+                self.json_response(self.list_loans(qs))
+            elif re.match(r"^/api/loans/\d+/pdf$", path):
+                self.loan_pdf(int(path.split("/")[3]), inline=qs.get("inline", ["0"])[0] == "1")
+            elif re.match(r"^/api/loans/\d+$", path):
+                loan_id = int(path.split("/")[3])
+                conn = get_conn()
+                try:
+                    payload = self._get_loan_payload(conn, loan_id)
+                except ValueError as e:
+                    conn.close()
+                    self.json_response({"error": str(e)}, 404)
+                    return
+                conn.close()
+                self.json_response(payload)
+            elif re.match(r"^/api/employees/\d+/settlement-preview$", path):
+                self.employee_settlement_preview(int(path.split("/")[3]))
             else:
                 self.json_response({"error": "Not found"}, 404)
+        except ValueError as e:
+            self.json_response({"error": str(e)}, 400)
         except Exception as e:
             self.json_response({"error": str(e)}, 500)
 
@@ -1877,8 +2759,11 @@ class Handler(BaseHTTPRequestHandler):
                 self.promote_to_plant(body)
             elif path == "/api/employees/promote-to-planta":
                 self.promote_to_plant(body)
+            elif path == "/api/probation/payments":
+                self.create_probation_payment(body)
             elif path == "/api/probation/pay":
-                self.pay_probation_week(body)
+                raise ValueError("El pago semanal en grupo fue reemplazado por el pago individual por dias. "
+                                 "Selecciona empleado y dias en la pestana de periodo de prueba.")
             elif path == "/api/festive-work":
                 self.save_festive_work(body)
             elif path == "/api/payroll-values":
@@ -1894,7 +2779,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.deactivate_employee(eid, body)
             elif path.startswith("/api/employees/") and path.endswith("/activate"):
                 eid = int(path.split("/")[3])
-                self.activate_employee(eid)
+                self.activate_employee(eid, body)
+            elif path == "/api/loans":
+                self.create_loan(body)
+            elif re.match(r"^/api/loans/\d+/payments$", path):
+                self.register_loan_payment(int(path.split("/")[3]), body)
+            elif re.match(r"^/api/loans/\d+/cancel$", path):
+                self.cancel_loan(int(path.split("/")[3]), body)
             elif path == "/api/attendance/batch":
                 self.save_attendance_batch(body)
             elif path == "/api/attendance/rest-day-all":
@@ -1940,6 +2831,14 @@ class Handler(BaseHTTPRequestHandler):
             elif path.startswith("/api/attendance/"):
                 aid = int(path.split("/")[3])
                 self.update_attendance(aid, body)
+            elif path.startswith("/api/discounts/"):
+                self.update_discount(int(path.split("/")[3]), body)
+            elif re.match(r"^/api/loans/\d+$", path):
+                self.update_loan(int(path.split("/")[3]), body)
+            elif re.match(r"^/api/festive-works/\d+$", path):
+                self.update_festive_work(int(path.split("/")[3]), body)
+            elif re.match(r"^/api/history/\d+$", path):
+                self.update_history(int(path.split("/")[3]), body)
             else:
                 self.json_response({"error": "Not found"}, 404)
         except ValueError as e:
@@ -1968,7 +2867,9 @@ class Handler(BaseHTTPRequestHandler):
                 aid = int(path.split("/")[3])
                 conn = get_conn()
                 row = conn.execute(
-                    "SELECT employee_id, work_date, absence_type, origin FROM attendance WHERE id=?",
+                    """SELECT a.employee_id, a.work_date, a.absence_type, a.origin, e.full_name
+                       FROM attendance a LEFT JOIN employees e ON e.id=a.employee_id
+                       WHERE a.id=?""",
                     (aid,)
                 ).fetchone()
                 if not row:
@@ -1994,7 +2895,8 @@ class Handler(BaseHTTPRequestHandler):
                 conn.commit()
                 conn.close()
                 log_history("attendance", aid, "delete",
-                            f"{row['work_date']} | {row['absence_type']} eliminado")
+                            f"{row['full_name'] or ('Empleado #' + str(row['employee_id']))} | "
+                            f"{row['work_date']} | Novedad eliminada: {row['absence_type']}")
                 self.json_response({"ok": True})
             elif path.startswith("/api/holidays/"):
                 self.delete_holiday(path.split("/")[3])
@@ -2007,8 +2909,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.json_response({"ok": True})
             elif path.startswith("/api/discounts/"):
                 self.delete_discount(int(path.split("/")[3]))
+            elif re.match(r"^/api/loans/\d+$", path):
+                self.delete_loan(int(path.split("/")[3]))
+            elif re.match(r"^/api/festive-works/\d+$", path):
+                self.delete_festive_work(int(path.split("/")[3]))
+            elif re.match(r"^/api/probation/payments/\d+$", path):
+                self.delete_probation_payment(int(path.rstrip("/").split("/")[-1]))
             else:
                 self.json_response({"error": "Not found"}, 404)
+        except ValueError as e:
+            self.json_response({"error": str(e)}, 400)
         except Exception as e:
             self.json_response({"error": str(e)}, 500)
 
@@ -2403,11 +3313,11 @@ class Handler(BaseHTTPRequestHandler):
             "values": values,
             "year_min": PAYROLL_VALUES_YEAR_MIN,
             "year_max": PAYROLL_VALUES_YEAR_MAX,
-            "can_edit": bool(user and user["role"] == "superadmin"),
+            "can_edit": bool(user and user["role"] in auth.ROLES_ADMIN),
         })
 
     def save_payroll_values(self, body):
-        actor = self.require_auth(("superadmin",))
+        actor = self.require_auth(auth.ROLES_ADMIN)
         if not actor:
             return
         try:
@@ -2431,6 +3341,7 @@ class Handler(BaseHTTPRequestHandler):
         festive_bonus = amount("festive_bonus_plant", "El pago festivo de planta")
         probation_aux = amount("probation_aux_daily", "La tarifa diaria del auxiliar en periodo de prueba", allow_zero=False)
         probation_driver = amount("probation_driver_daily", "La tarifa diaria del conductor en periodo de prueba", allow_zero=False)
+        probation_legacy = amount("probation_legacy_daily", "La tarifa diaria de Aux. Bodega Antiguo", allow_zero=False)
         conn = get_conn()
         try:
             existed = conn.execute("SELECT 1 FROM payroll_values WHERE year=?", (year,)).fetchone()
@@ -2438,8 +3349,8 @@ class Handler(BaseHTTPRequestHandler):
             conn.execute("""
                 INSERT INTO payroll_values
                     (year, min_monthly_salary, transport_monthly, bonus_monthly, festive_bonus_plant,
-                     probation_aux_daily, probation_driver_daily, updated_by, updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?)
+                     probation_aux_daily, probation_driver_daily, probation_legacy_daily, updated_by, updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(year) DO UPDATE SET
                     min_monthly_salary=excluded.min_monthly_salary,
                     transport_monthly=excluded.transport_monthly,
@@ -2447,10 +3358,11 @@ class Handler(BaseHTTPRequestHandler):
                     festive_bonus_plant=excluded.festive_bonus_plant,
                     probation_aux_daily=excluded.probation_aux_daily,
                     probation_driver_daily=excluded.probation_driver_daily,
+                    probation_legacy_daily=excluded.probation_legacy_daily,
                     updated_by=excluded.updated_by,
                     updated_at=excluded.updated_at
             """, (year, min_monthly, transport_monthly, bonus_monthly, festive_bonus,
-                  probation_aux, probation_driver, actor["id"], now))
+                  probation_aux, probation_driver, probation_legacy, actor["id"], now))
             conn.commit()
             result = payroll_values(year, conn)
         finally:
@@ -2458,11 +3370,12 @@ class Handler(BaseHTTPRequestHandler):
         log_history("payroll_values", year, "update" if existed else "create",
                     f"Valores de nomina {year}: SMMLV ${min_monthly:,.2f}/mes, auxilio ${transport_monthly:,.2f}/mes, "
                     f"bono ${bonus_monthly:,.2f}/mes, festivo planta ${festive_bonus:,.2f}, "
-                    f"auxiliar prueba ${probation_aux:,.2f}/dia, conductor prueba ${probation_driver:,.2f}/dia")
+                    f"auxiliar prueba ${probation_aux:,.2f}/dia, conductor prueba ${probation_driver:,.2f}/dia, "
+                    f"Aux. Bodega Antiguo ${probation_legacy:,.2f}/dia")
         self.json_response({"ok": True, "created": not existed, "values": result})
 
     def apply_payroll_values(self, body):
-        actor = self.require_auth(("superadmin",))
+        actor = self.require_auth(auth.ROLES_ADMIN)
         if not actor:
             return
         try:
@@ -2553,7 +3466,8 @@ class Handler(BaseHTTPRequestHandler):
                     f"Valores {year} aplicados a {updated} empleado(s) activo(s) de planta y periodo de prueba "
                     f"(de {len(changes)}; bono 0 conservado). Planta: sueldo diario {pv['min_daily_salary']}, "
                     f"auxilio {pv['transport_monthly']}, bono {pv['bonus_monthly']}; "
-                    f"prueba: auxiliar {pv['probation_aux_daily']}/dia, conductor {pv['probation_driver_daily']}/dia")
+                    f"prueba: auxiliar {pv['probation_aux_daily']}/dia, conductor {pv['probation_driver_daily']}/dia, "
+                    f"Aux. Bodega Antiguo {pv['probation_legacy_daily']}/dia")
         self.json_response({
             "ok": True, "preview": False, "year": year, "updated": updated,
             "total": len(changes), "pending": pending, "values": pv,
@@ -2631,8 +3545,16 @@ class Handler(BaseHTTPRequestHandler):
             transport, entry_time, exit_time, work_days, meal_minutes, bonus_monthly,
             eps, pension_fund, now_iso(), now_iso()
         ))
-        conn.commit()
         eid = cur.lastrowid
+        period_start = _valid_iso_or(body.get("hire_date")) or date.today().isoformat()
+        now = now_iso()
+        conn.execute(
+            """INSERT INTO employment_periods
+               (employee_id, start_date, end_date, kind, notes, created_by, created_at)
+               VALUES (?,?,NULL,'ingreso',?,?,?)""",
+            (eid, period_start, "Vinculación inicial", current_actor_id(), now),
+        )
+        conn.commit()
         conn.close()
         extra = f" | {position}: ${daily:,.2f}/dia"
         if transport:
@@ -2688,6 +3610,13 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             conn.close()
             raise
+        code_final = body.get("code", existing["code"])
+        name_final = body.get("full_name", existing["full_name"])
+        hire_final = body.get("hire_date", existing["hire_date"])
+        phone_final = body.get("phone", existing["phone"])
+        em_contact_final = body.get("emergency_contact", existing["emergency_contact"])
+        em_phone_final = body.get("emergency_phone", existing["emergency_phone"])
+        notes_final = body.get("notes", existing["notes"])
         conn.execute("""
             UPDATE employees SET code=?, full_name=?, position=?, pay_group=?, hire_date=?,
             daily_salary=?, workday_hours=?, rest_day=?, id_number=?, phone=?,
@@ -2696,26 +3625,82 @@ class Handler(BaseHTTPRequestHandler):
             eps=?, pension_fund=?, updated_at=?
             WHERE id=?
         """, (
-            body.get("code", existing["code"]),
-            body.get("full_name", existing["full_name"]),
+            code_final,
+            name_final,
             position,
             group_for_position(position),
-            body.get("hire_date", existing["hire_date"]),
+            hire_final,
             daily, hours,
             "Domingo",
             new_id_number,
-            body.get("phone", existing["phone"]),
-            body.get("emergency_contact", existing["emergency_contact"]),
-            body.get("emergency_phone", existing["emergency_phone"]),
-            body.get("notes", existing["notes"]),
+            phone_final,
+            em_contact_final,
+            em_phone_final,
+            notes_final,
             transport,
             promo_date, entry_time, exit_time, work_days, meal_minutes, bonus_monthly,
             eps, pension_fund, now_iso(), eid
         ))
         auth.apply_employee_username(conn, username_change)
+        # La fecha de ingreso editable es la del primer periodo cuando aun no
+        # hay reincorporaciones; con historial de reingresos no se reescribe.
+        new_hire = _valid_iso_or(body.get("hire_date", existing["hire_date"]))
+        if new_hire:
+            periods = conn.execute(
+                "SELECT id FROM employment_periods WHERE employee_id=? ORDER BY start_date, id",
+                (eid,),
+            ).fetchall()
+            if len(periods) == 1:
+                conn.execute("UPDATE employment_periods SET start_date=? WHERE id=?",
+                             (new_hire, periods[0]["id"]))
         conn.commit()
         conn.close()
-        log_history("employee", eid, "update", f"Datos de empleado actualizados{salary_note}")
+
+        def _hist_txt(v):
+            return str(v).strip() if v not in (None, "") else "—"
+
+        def _hist_money(v):
+            try:
+                return f"${float(v or 0):,.2f}"
+            except (TypeError, ValueError):
+                return str(v or "—")
+
+        changes = []
+
+        def _hist_change(label, old, new, fmt=None):
+            o = fmt(old) if fmt else _hist_txt(old)
+            n = fmt(new) if fmt else _hist_txt(new)
+            if o != n:
+                changes.append(f"{label}: {o} -> {n}")
+
+        _hist_change("Codigo", existing["code"], code_final)
+        _hist_change("Nombre", existing["full_name"], name_final)
+        _hist_change("Cargo", existing["position"], position)
+        _hist_change("Grupo", existing["pay_group"], group_for_position(position))
+        _hist_change("Fecha de ingreso", existing["hire_date"], hire_final)
+        _hist_change("Cedula", existing["id_number"], new_id_number)
+        _hist_change("Telefono", existing["phone"], phone_final)
+        _hist_change("Contacto de emergencia", existing["emergency_contact"], em_contact_final)
+        _hist_change("Telefono de emergencia", existing["emergency_phone"], em_phone_final)
+        _hist_change("Observaciones", existing["notes"], notes_final)
+        _hist_change("Sueldo diario", existing["daily_salary"], daily, _hist_money)
+        _hist_change("Auxilio de transporte", existing["transport_allowance"], transport, _hist_money)
+        _hist_change("Bono mensual", existing["bonus_monthly"], bonus_monthly, _hist_money)
+        _hist_change("Jornada", existing["workday_hours"], hours, lambda v: f"{float(v or 0):g} h")
+        _hist_change("Hora de entrada", existing["entry_time"], entry_time)
+        _hist_change("Hora de salida", existing["exit_time"], exit_time)
+        _hist_change("Dias laborales", existing["work_days"], work_days)
+        _hist_change("Tiempo de comida", existing["meal_minutes"], meal_minutes,
+                     lambda v: f"{int(float(v or 0))} min")
+        _hist_change("EPS", existing["eps"], eps)
+        _hist_change("Fondo de pensiones", existing["pension_fund"], pension_fund)
+        _hist_change("Fecha de pase a planta", existing["promotion_date"], promo_date)
+        detail = f"{name_final} | Datos de empleado actualizados"
+        if changes:
+            detail += " | " + " | ".join(changes)
+        else:
+            detail += " | Sin cambios en los campos editables"
+        log_history("employee", eid, "update", detail)
         if username_change:
             log_history(
                 "employee", eid, "sync_username",
@@ -2781,91 +3766,376 @@ class Handler(BaseHTTPRequestHandler):
                             "bonus_monthly": new_bonus,
                             "promotion_date": promo_date, "workday_hours": hours})
 
-    def pay_probation_week(self, body):
-        """Genera el reporte de 7 dias (lunes a domingo) y marca la semana pagada."""
-        week_start = body.get("week_start")
-        if not week_start:
-            raise ValueError("Selecciona el lunes de la semana")
-        d0 = date.fromisoformat(week_start)
-        if d0.weekday() != 0:
-            raise ValueError("La semana debe iniciar en lunes")
-        d1 = d0 + timedelta(days=6)
-        emp_id = body.get("employee_id")
+    # ---- pagos individuales de periodo de prueba ----
+    def get_probation_payable_days(self, qs):
+        """Dias pagables del mes para un empleado de prueba (calendario)."""
+        emp_id = int(qs.get("employee_id", ["0"])[0] or 0)
+        month = (qs.get("month", [""])[0] or "").strip()[:7]
+        if not re.match(r"^\d{4}-\d{2}$", month):
+            month = date.today().strftime("%Y-%m")
         conn = get_conn()
-        sql = """SELECT e.* FROM employees e WHERE e.status='Activo' AND (
-            e.pay_group=? OR (e.promotion_date IS NOT NULL
-                              AND e.promotion_date > ? AND e.promotion_date <= ?))"""
-        sql_params = [GROUP_PROBATION, d0.isoformat(), d1.isoformat()]
-        if emp_id:
-            sql += " AND e.id=?"
-            sql_params.append(int(emp_id))
-        emps = conn.execute(sql + " ORDER BY e.full_name", sql_params).fetchall()
-        rows = []
-        for emp in emps:
-            promo = emp["promotion_date"]
-            prob_end = d1
-            if promo:
-                prob_end = min(d1, date.fromisoformat(str(promo)) - timedelta(days=1))
-            if prob_end < d0:
-                continue
-            atts = conn.execute("""SELECT work_date, absence_type, worked_hours, entry_time,
-                exit_time, festive_bonus FROM attendance
-                WHERE employee_id=? AND work_date BETWEEN ? AND ?""",
-                (emp["id"], d0.isoformat(), prob_end.isoformat())).fetchall()
-            payable_days = 0
-            festive_days = 0
-            festive_amount = 0.0
-            for a in atts:
-                wd = date.fromisoformat(a["work_date"]).weekday()
-                worked = (a["entry_time"] or a["exit_time"] or float(a["worked_hours"] or 0) > 0)
-                if a["absence_type"] == "Descanso / Festivo" and worked:
-                    # Domingo/festivo trabajado: se paga como un dia adicional del cargo.
-                    festive_days += 1
-                    festive_amount += float(a["festive_bonus"] or festive_pay_for(emp, GROUP_PROBATION))
-                elif wd < 5 and worked:
-                    payable_days += 1
-                elif wd == 5 and worked:
-                    payable_days += 1
-            daily = probation_employee_daily(emp, d0.isoformat())
-            amount = round((payable_days + festive_days) * daily, 2)
-            # Descuentos manuales registrados (pestaña Descuentos) se restan del pago semanal.
-            manual_discount = 0.0
-            for d in conn.execute(
-                """SELECT amount FROM discounts
-                   WHERE employee_id=? AND work_date BETWEEN ? AND ?""",
-                (emp["id"], d0.isoformat(), d1.isoformat()),
-            ).fetchall():
-                manual_discount += float(d["amount"] or 0)
-            manual_discount = round(manual_discount, 2)
-            if manual_discount:
-                amount = round(amount - manual_discount, 2)
-            prev = conn.execute("""SELECT amount FROM weekly_payments
-                WHERE employee_id=? AND week_start=?""", (emp["id"], d0.isoformat())).fetchone()
-            already_paid = bool(prev)
-            if not already_paid:
-                conn.execute("""INSERT INTO weekly_payments (employee_id, week_start, amount, details, paid_at)
-                    VALUES (?,?,?,?,?)""",
-                    (emp["id"], d0.isoformat(), amount,
-                     json.dumps({"days": payable_days + festive_days, "daily": daily,
-                                 "festive_days": festive_days, "festive_amount": festive_amount,
-                                 "manual_discount": manual_discount}),
-                     now_iso()))
-            rows.append({
-                "employee_id": emp["id"], "employee": emp["full_name"],
-                "position": emp["promotion_from_position"] or emp["position"],
-                "days": payable_days + festive_days, "daily": daily,
-                "festive_days": festive_days, "festive_amount": round(festive_amount, 2),
-                "amount": amount, "already_paid": already_paid,
-                "manual_discount": manual_discount,
+        try:
+            emp = conn.execute("SELECT * FROM employees WHERE id=?", (emp_id,)).fetchone()
+            if not emp:
+                raise ValueError("Empleado no encontrado")
+            start, end = period_bounds(month, "all")
+            payable = probation_payable_days(conn, emp, start, end)
+            paid_map = probation_payment_days_for_range(conn, emp_id, start, end)
+            days = []
+            pending_count = 0
+            pending_amount = 0.0
+            pending_gross = 0.0
+            pending_discount = 0.0
+            paid_count = 0
+            paid_amount = 0.0
+            for p in payable:
+                paid = paid_map.get(p["date"])
+                item = dict(p)
+                item["status"] = "pagado" if paid else "pendiente"
+                item["payment_id"] = paid.get("payment_id") if paid else None
+                item["paid_payment_date"] = paid.get("payment_date") if paid else None
+                item["paid_amount"] = paid.get("amount") if paid else None
+                if paid:
+                    paid_count += 1
+                    paid_amount += float(paid.get("amount") or 0)
+                else:
+                    pending_count += 1
+                    pending_amount += float(p["amount"] or 0)
+                    pending_gross += float(p["daily"] or 0)
+                    pending_discount += float(p["discount"] or 0)
+                days.append(item)
+            daily_rate = round(float(probation_employee_daily(emp, start) or 0), 2)
+            self.json_response({
+                "employee": {
+                    "id": emp["id"], "full_name": emp["full_name"], "code": emp["code"],
+                    "position": emp["position"], "status": emp["status"],
+                    "pay_group": emp["pay_group"], "promotion_date": emp["promotion_date"],
+                    "daily_rate": daily_rate,
+                },
+                "month": month, "start": start, "end": end,
+                "days": days,
+                "totals": {
+                    "pending_count": pending_count,
+                    "pending_gross": round(pending_gross, 2),
+                    "pending_discount": round(pending_discount, 2),
+                    "pending_amount": round(pending_amount, 2),
+                    "paid_count": paid_count,
+                    "paid_amount": round(paid_amount, 2),
+                },
             })
-        conn.commit()
+        finally:
+            conn.close()
+
+    def _probation_payment_payload(self, conn, row):
+        pay = row_to_dict(row)
+        pay["amount"] = round(float(pay.get("amount") or 0), 2)
+        pay["gross_amount"] = round(float(pay.get("gross_amount") or 0), 2)
+        pay["discount_amount"] = round(float(pay.get("discount_amount") or 0), 2)
+        pay["daily_rate"] = round(float(pay.get("daily_rate") or 0), 2)
+        days = conn.execute(
+            """SELECT work_date, kind, daily_rate, discount_amount, amount
+               FROM probation_payment_days WHERE payment_id=? ORDER BY work_date""",
+            (pay["id"],),
+        ).fetchall()
+        pay["days"] = [{
+            "date": d["work_date"], "kind": d["kind"],
+            "daily_rate": round(float(d["daily_rate"] or 0), 2),
+            "discount_amount": round(float(d["discount_amount"] or 0), 2),
+            "amount": round(float(d["amount"] or 0), 2),
+        } for d in days]
+        pay["dates"] = [d["work_date"] for d in days]
+        pay["legacy"] = bool(pay.get("legacy_weekly_id"))
+        pay["days_count"] = int(pay.get("days_count") or len(days))
+        return pay
+
+    def list_probation_payments(self, qs):
+        month = (qs.get("month", [""])[0] or "").strip()[:7]
+        emp_id = qs.get("employee_id", [None])[0]
+        conn = get_conn()
+        sql = """SELECT p.*, e.full_name, e.code, e.position
+                 FROM probation_payments p JOIN employees e ON e.id=p.employee_id"""
+        clauses = []
+        params = []
+        if month:
+            clauses.append(
+                """(EXISTS (SELECT 1 FROM probation_payment_days d
+                            WHERE d.payment_id=p.id AND substr(d.work_date,1,7)=?)
+                    OR (NOT EXISTS (SELECT 1 FROM probation_payment_days d WHERE d.payment_id=p.id)
+                        AND substr(p.payment_date,1,7)=?))"""
+            )
+            params.extend([month, month])
+        if emp_id:
+            clauses.append("p.employee_id=?")
+            params.append(int(emp_id))
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY p.payment_date DESC, p.id DESC"
+        rows = conn.execute(sql, params).fetchall()
+        result = [self._probation_payment_payload(conn, r) for r in rows]
         conn.close()
-        total = round(sum(r["amount"] for r in rows), 2)
-        log_history("weekly_payment", None, "pay",
-                    f"Pago semanal {d0.isoformat()} a {d1.isoformat()}: {len(rows)} empleados, total {total}")
-        self.json_response({"week_start": d0.isoformat(), "week_end": d1.isoformat(),
-                            "rows": rows, "total": total,
-                            "newly_paid": sum(1 for r in rows if not r["already_paid"])})
+        self.json_response(result)
+
+    def create_probation_payment(self, body):
+        """Registra un pago individual con los dias seleccionados del calendario."""
+        emp_id = int(body.get("employee_id") or 0)
+        raw_dates = body.get("dates") or []
+        if isinstance(raw_dates, str):
+            raw_dates = [x.strip() for x in raw_dates.split(",") if x.strip()]
+        dates = []
+        for ds in raw_dates:
+            ds = str(ds or "").strip()[:10]
+            if not _valid_iso_or(ds):
+                raise ValueError(f"Fecha invalida en la seleccion: {ds or '(vacia)'}")
+            if ds not in dates:
+                dates.append(ds)
+        if not dates:
+            raise ValueError("Selecciona al menos un dia en el calendario")
+        dates.sort()
+        notes = (body.get("notes") or "").strip()[:300]
+        payment_date = _valid_iso_or(body.get("payment_date")) or date.today().isoformat()
+        conn = get_conn()
+        try:
+            emp = conn.execute("SELECT * FROM employees WHERE id=?", (emp_id,)).fetchone()
+            if not emp:
+                raise ValueError("Empleado no encontrado")
+            start, end = dates[0], dates[-1]
+            payable = {p["date"]: p for p in probation_payable_days(conn, emp, start, end)}
+            paid_map = probation_payment_days_for_range(conn, emp_id, start, end)
+            selected = []
+            for ds in dates:
+                if ds not in payable:
+                    raise ValueError(
+                        f"El dia {fmt_date_dmy(ds)} no es un dia pagable de periodo de prueba "
+                        f"para {emp['full_name']} (no tiene asistencia trabajada valida)."
+                    )
+                if ds in paid_map:
+                    raise ValueError(
+                        f"El dia {fmt_date_dmy(ds)} ya fue pagado en el pago "
+                        f"#{paid_map[ds]['payment_id']} ({paid_map[ds]['payment_date']})."
+                    )
+                selected.append(payable[ds])
+            gross = round(sum(float(p["daily"] or 0) for p in selected), 2)
+            discount = round(sum(float(p["discount"] or 0) for p in selected), 2)
+            amount = round(sum(float(p["amount"] or 0) for p in selected), 2)
+            daily_rate = round(gross / len(selected), 2) if selected else 0.0
+            now = now_iso()
+            cur = conn.execute(
+                """INSERT INTO probation_payments
+                   (employee_id, payment_date, days_count, daily_rate, gross_amount,
+                    discount_amount, amount, notes, created_by, created_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (emp_id, payment_date, len(selected), daily_rate, gross, discount,
+                 amount, notes, current_actor_id(), now),
+            )
+            pid = cur.lastrowid
+            for p in selected:
+                conn.execute(
+                    """INSERT INTO probation_payment_days
+                       (payment_id, employee_id, work_date, kind, daily_rate,
+                        discount_amount, amount, created_at)
+                       VALUES (?,?,?,?,?,?,?,?)""",
+                    (pid, emp_id, p["date"], p["kind"], p["daily"],
+                     p["discount"], p["amount"], now),
+                )
+            conn.commit()
+            row = conn.execute(
+                """SELECT p.*, e.full_name, e.code, e.position
+                   FROM probation_payments p JOIN employees e ON e.id=p.employee_id
+                   WHERE p.id=?""", (pid,)
+            ).fetchone()
+            payload = self._probation_payment_payload(conn, row)
+        finally:
+            conn.close()
+        labels = ", ".join(
+            f"{fmt_date_dmy(p['date'])}{' (festivo)' if p['kind'] == 'festivo' else ''}"
+            for p in selected
+        )
+        log_history(
+            "probation_payment", pid, "pay",
+            f"{emp['full_name']} | Pago individual de {len(selected)} dia(s): {labels} | "
+            f"Dias ${gross:,.2f} - descuentos ${discount:,.2f} = ${amount:,.2f} | "
+            f"Tarifa ${daily_rate:,.2f}/dia | Fecha de pago {payment_date}"
+            + (f" | Nota: {notes}" if notes else ""),
+        )
+        self.json_response({"ok": True, "id": pid, "payment": payload}, 201)
+
+    def delete_probation_payment(self, pid):
+        conn = get_conn()
+        try:
+            row = conn.execute(
+                """SELECT p.*, e.full_name FROM probation_payments p
+                   JOIN employees e ON e.id=p.employee_id WHERE p.id=?""", (pid,)
+            ).fetchone()
+            if not row:
+                raise ValueError("Pago no encontrado")
+            day_rows = conn.execute(
+                "SELECT work_date, kind, amount FROM probation_payment_days WHERE payment_id=? ORDER BY work_date",
+                (pid,),
+            ).fetchall()
+            conn.execute("DELETE FROM probation_payment_days WHERE payment_id=?", (pid,))
+            conn.execute("DELETE FROM probation_payments WHERE id=?", (pid,))
+            conn.commit()
+        finally:
+            conn.close()
+        dates_txt = ", ".join(fmt_date_dmy(d["work_date"]) for d in day_rows) or "sin dias"
+        log_history(
+            "probation_payment", pid, "cancel",
+            f"{row['full_name']} | Pago anulado: {len(day_rows)} dia(s) ({dates_txt}) | "
+            f"${float(row['amount'] or 0):,.2f} | Los dias quedan disponibles para volver a pagar",
+        )
+        self.json_response({"ok": True, "released_days": len(day_rows)})
+
+    # ---- historial ----
+    def _history_employee_map(self, conn, rows):
+        """Nombres de empleado relacionados con cada fila del historial."""
+        by_type = {}
+        for r in rows:
+            eid = r["entity_id"]
+            if eid is None:
+                continue
+            by_type.setdefault(r["entity_type"], set()).add(eid)
+        maps = {}
+
+        def fetch(sql, ids):
+            if not ids:
+                return {}
+            marks = ",".join("?" for _ in ids)
+            return {r["id"]: r["name"] for r in conn.execute(sql.format(marks=marks), list(ids)).fetchall()}
+
+        def single(table):
+            return f"""SELECT x.id, e.full_name AS name FROM {table} x
+                       JOIN employees e ON e.id=x.employee_id WHERE x.id IN ({{marks}})"""
+
+        ids = by_type.get("employee", set()) | by_type.get("access", set())
+        if ids:
+            m = fetch("SELECT id, full_name AS name FROM employees WHERE id IN ({marks})", ids)
+            maps["employee"] = maps["access"] = m
+        for et in ("attendance", "permission"):
+            if by_type.get(et):
+                maps[et] = fetch(single("attendance"), by_type[et])
+        if by_type.get("discount"):
+            maps["discount"] = fetch(single("discounts"), by_type["discount"])
+        if by_type.get("loan"):
+            maps["loan"] = fetch(single("loans"), by_type["loan"])
+        if by_type.get("probation_payment"):
+            maps["probation_payment"] = fetch(single("probation_payments"), by_type["probation_payment"])
+        if by_type.get("weekly_payment"):
+            maps["weekly_payment"] = fetch(single("weekly_payments"), by_type["weekly_payment"])
+        if by_type.get("bonus"):
+            maps["bonus"] = fetch(single("bonuses"), by_type["bonus"])
+        if by_type.get("bonus_position"):
+            maps["bonus_position"] = fetch(single("bonus_positions"), by_type["bonus_position"])
+        return maps
+
+    def list_history(self, qs):
+        try:
+            limit = max(1, min(5000, int(qs.get("limit", ["100"])[0] or 100)))
+        except (TypeError, ValueError):
+            limit = 100
+        entity = (qs.get("entity_type", [""])[0] or "").strip()
+        action = (qs.get("action", [""])[0] or "").strip()
+        q = (qs.get("q", [""])[0] or "").strip()
+        date_from = _valid_iso_or(qs.get("date_from", [""])[0])
+        date_to = _valid_iso_or(qs.get("date_to", [""])[0])
+        clauses = ["1=1"]
+        params = []
+        if entity:
+            clauses.append("h.entity_type=?")
+            params.append(entity)
+        if action:
+            clauses.append("h.action=?")
+            params.append(action)
+        if date_from:
+            clauses.append("substr(h.created_at,1,10) >= ?")
+            params.append(date_from)
+        if date_to:
+            clauses.append("substr(h.created_at,1,10) <= ?")
+            params.append(date_to)
+        if q:
+            like = f"%{q.lower()}%"
+            clauses.append(
+                "(lower(COALESCE(h.details,'')) LIKE ? OR lower(COALESCE(h.action,'')) LIKE ? "
+                "OR lower(COALESCE(h.entity_type,'')) LIKE ? OR lower(COALESCE(u.display_name,'')) LIKE ? "
+                "OR lower(COALESCE(u.username,'')) LIKE ?)"
+            )
+            params.extend([like] * 5)
+        sql = f"""SELECT h.*, u.username AS user_username, u.display_name AS user_name,
+                         eu.username AS editor_username, eu.display_name AS editor_name
+                  FROM history h LEFT JOIN users u ON u.id=h.user_id
+                  LEFT JOIN users eu ON eu.id=h.edited_by
+                  WHERE {' AND '.join(clauses)}
+                  ORDER BY h.id DESC LIMIT ?"""
+        params.append(limit)
+        conn = get_conn()
+        rows = conn.execute(sql, params).fetchall()
+        emp_map = self._history_employee_map(conn, rows)
+        conn.close()
+        result = []
+        for r in rows:
+            d = row_to_dict(r)
+            d["entity_label"] = HISTORY_ENTITY_LABELS.get(
+                d.get("entity_type"), (d.get("entity_type") or "Sistema").capitalize())
+            d["action_label"] = HISTORY_ACTION_LABELS.get(
+                d.get("action"), (d.get("action") or "").replace("_", " ").capitalize())
+            det = str(d.get("details") or "")
+            d["details_parts"] = [p.strip() for p in det.split(" | ") if p.strip()] or [det or "(sin detalle)"]
+            d["was_edited"] = bool(d.get("edited_at"))
+            d["editor_name"] = d.get("editor_name") or d.get("editor_username") or ""
+            d["employee_name"] = (emp_map.get(d.get("entity_type")) or {}).get(d.get("entity_id")) or ""
+            result.append(d)
+        self.json_response(result)
+
+    def history_options(self):
+        conn = get_conn()
+        ent = conn.execute(
+            "SELECT entity_type AS value, COUNT(*) AS n FROM history GROUP BY entity_type ORDER BY n DESC"
+        ).fetchall()
+        act = conn.execute(
+            "SELECT action AS value, COUNT(*) AS n FROM history GROUP BY action ORDER BY n DESC"
+        ).fetchall()
+        conn.close()
+        self.json_response({
+            "entities": [{
+                "value": r["value"],
+                "label": HISTORY_ENTITY_LABELS.get(r["value"], (r["value"] or "").capitalize()),
+                "count": r["n"],
+            } for r in ent if r["value"]],
+            "actions": [{
+                "value": r["value"],
+                "label": HISTORY_ACTION_LABELS.get(r["value"], (r["value"] or "").replace("_", " ").capitalize()),
+                "count": r["n"],
+            } for r in act if r["value"]],
+        })
+
+    def update_history(self, hid, body):
+        """Edita el detalle de un registro del historial conservando el original."""
+        new_details = (body.get("details") or "").strip()
+        if not new_details:
+            raise ValueError("El detalle del historial no puede quedar vacio")
+        if len(new_details) > 2000:
+            raise ValueError("El detalle es demasiado largo (maximo 2000 caracteres)")
+        conn = get_conn()
+        try:
+            row = conn.execute("SELECT * FROM history WHERE id=?", (hid,)).fetchone()
+            if not row:
+                raise ValueError("Registro del historial no encontrado")
+            old = row["details"] or ""
+            if new_details == old:
+                self.json_response({"ok": True, "id": hid, "unchanged": True})
+                return
+            conn.execute(
+                """UPDATE history SET original_details=COALESCE(original_details, details),
+                   details=?, edited_by=?, edited_at=? WHERE id=?""",
+                (new_details, current_actor_id(), now_iso(), hid),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+        log_history(
+            "history", hid, "edit",
+            f"Registro del historial #{hid} editado | Antes: {old[:600]} | Despues: {new_details[:600]}",
+        )
+        self.json_response({"ok": True, "id": hid})
 
     # ---- festivos de Colombia ----
     def holiday_guard(self, dates, body, conn):
@@ -3059,10 +4329,24 @@ class Handler(BaseHTTPRequestHandler):
         log_history("holiday", None, "delete", f"Festivo eliminado: {ds} ({row['name']})")
         self.json_response({"ok": True})
 
+    @staticmethod
+    def _is_festive_work_row(row):
+        if not row or (row["absence_type"] or "Ninguna") != "Descanso / Festivo":
+            return False
+        return bool(
+            float(row["festive_bonus"] or 0) > 0
+            or float(row["worked_hours"] or 0) > 0
+            or row["entry_time"] or row["exit_time"]
+        )
+
     def save_festive_work(self, body):
-        """Registra un domingo/festivo trabajado y su pago adicional."""
+        """Registra un domingo/festivo trabajado y su pago adicional.
+
+        No sobrescribe una asistencia existente que no sea ya un festivo
+        trabajado: en ese caso pide corregirla desde Asistencia/Novedades.
+        """
         eid = int(body.get("employee_id") or 0)
-        work_date = body.get("date") or body.get("work_date")
+        work_date = _valid_iso_or(body.get("date") or body.get("work_date"))
         if not work_date:
             raise ValueError("Fecha requerida")
         d = date.fromisoformat(work_date)
@@ -3074,34 +4358,187 @@ class Handler(BaseHTTPRequestHandler):
         if not emp:
             conn.close()
             raise ValueError("Empleado no encontrado")
-        group = emp["pay_group"] or group_for_position(emp["position"])
+        if (emp["status"] or "Activo") != "Activo":
+            conn.close()
+            raise ValueError("Solo se pueden registrar festivos trabajados de empleados activos.")
+        if d.weekday() != 6 and not holiday_name(work_date, conn):
+            conn.close()
+            raise ValueError("La fecha debe ser un domingo o un festivo registrado.")
+        group = group_for_employee_on_date(emp, work_date)
         bonus = festive_pay_for(emp, group, work_date)
         entry = body.get("entry_time") or "07:00"
         exit_t = body.get("exit_time") or "19:00"
-        worked = calc_worked(entry, exit_t, 1.0)
-        existing = conn.execute("""SELECT id FROM attendance WHERE employee_id=? AND work_date=?""",
+        meal = employee_meal_hours(emp)
+        worked = calc_worked(entry, exit_t, meal)
+        if worked <= 0:
+            conn.close()
+            raise ValueError("Las horas de entrada y salida no generan tiempo trabajado.")
+        existing = conn.execute("""SELECT * FROM attendance WHERE employee_id=? AND work_date=?""",
                                 (eid, work_date)).fetchone()
+        if existing and not self._is_festive_work_row(existing):
+            conn.close()
+            raise ValueError(
+                "Ya existe un registro de asistencia para ese empleado en esa fecha. "
+                "Edítalo desde Asistencia o Novedades para no sobrescribirlo."
+            )
         obs = (body.get("observation") or "Domingo/festivo trabajado").strip()
         now = now_iso()
         actor_id = current_actor_id()
+        wh = employee_workday(emp)
+        non_worked = round(max(0.0, wh - worked), 4)
         if existing:
             conn.execute("""UPDATE attendance SET absence_type='Descanso / Festivo',
-                entry_time=?, exit_time=?, worked_hours=?, festive_bonus=?, observation=?,
-                discounts='No', discounted_amount=0, updated_by=?, manual_edited_at=?,
-                updated_at=? WHERE id=?""",
-                (entry, exit_t, worked, bonus, obs, actor_id, now, now, existing["id"]))
+                entry_time=?, exit_time=?, meal_hours=?, workday_hours=?, worked_hours=?,
+                non_worked_hours=?, festive_bonus=?, observation=?, origin=?,
+                discounts='No', discounted_hours=0, discounted_days=0, discounted_amount=0,
+                updated_by=?, manual_edited_at=?, updated_at=? WHERE id=?""",
+                (entry, exit_t, meal, wh, worked, non_worked, bonus, obs,
+                 "Domingo/Festivo trabajado", actor_id, now, now, existing["id"]))
+            att_id = existing["id"]
         else:
-            conn.execute("""INSERT INTO attendance (employee_id, work_date, entry_time, exit_time,
+            cur = conn.execute("""INSERT INTO attendance (employee_id, work_date, entry_time, exit_time,
                 meal_hours, workday_hours, worked_hours, non_worked_hours, absence_type, discounts,
-                festive_bonus, observation, updated_by, manual_edited_at, created_at, updated_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (eid, work_date, entry, exit_t, 1.0, WORKDAY_HOURS, worked, 0.0,
-                 "Descanso / Festivo", "No", bonus, obs, actor_id, now, now, now))
+                discounted_hours, discounted_days, discounted_amount, festive_bonus, observation,
+                origin, updated_by, manual_edited_at, created_at, updated_at)
+                VALUES (?,?,?,?,?,?,?,?,?,?,0,0,0,?,?,?,?,?,?,?)""",
+                (eid, work_date, entry, exit_t, meal, wh, worked, non_worked,
+                 "Descanso / Festivo", "No", bonus, obs, "Domingo/Festivo trabajado",
+                 actor_id, now, now, now))
+            att_id = cur.lastrowid
         conn.commit()
         conn.close()
-        log_history("attendance", eid, "festive_work",
-                    f"{work_date} trabajado | grupo {group} | pago adicional {bonus}")
-        self.json_response({"ok": True, "date": work_date, "bonus": bonus, "group": group})
+        log_history("attendance", att_id, "festive_work",
+                    f"{work_date} trabajado | {emp['full_name']} | grupo {group} | pago adicional {bonus}")
+        self.json_response({"ok": True, "id": att_id, "date": work_date, "bonus": bonus, "group": group})
+
+    def list_festive_works(self, qs):
+        month = qs.get("month", [None])[0]
+        employee_id = qs.get("employee_id", [None])[0]
+        conn = get_conn()
+        sql = """SELECT a.*, e.full_name, e.code, e.position, e.pay_group
+                 FROM attendance a JOIN employees e ON e.id=a.employee_id
+                 WHERE a.absence_type='Descanso / Festivo'"""
+        params = []
+        if month:
+            sql += " AND substr(a.work_date,1,7)=?"
+            params.append(month)
+        if employee_id:
+            sql += " AND a.employee_id=?"
+            params.append(int(employee_id))
+        sql += " ORDER BY a.work_date DESC, e.full_name"
+        rows = conn.execute(sql, params).fetchall()
+        editor_info = fetch_editor_info(conn, rows)
+        result = []
+        for r in rows:
+            if not self._is_festive_work_row(r):
+                continue
+            d = row_to_dict(r)
+            ed = editor_info.get(r["id"]) or {}
+            d["updated_by_name"] = ed.get("updated_by_name", "")
+            d["edited_at"] = ed.get("edited_at", "")
+            d["group"] = group_for_employee_on_date(r, r["work_date"])
+            result.append(d)
+        conn.close()
+        self.json_response(result)
+
+    def update_festive_work(self, att_id, body):
+        """Edita un domingo/festivo trabajado y recalcula su pago adicional."""
+        conn = get_conn()
+        row = conn.execute("SELECT * FROM attendance WHERE id=?", (att_id,)).fetchone()
+        if not row or not self._is_festive_work_row(row):
+            conn.close()
+            raise ValueError("Registro de domingo/festivo trabajado no encontrado")
+        emp = conn.execute("SELECT * FROM employees WHERE id=?", (row["employee_id"],)).fetchone()
+        if not emp:
+            conn.close()
+            raise ValueError("Empleado no encontrado")
+        work_date = _valid_iso_or(body.get("date") or body.get("work_date") or row["work_date"])
+        if not work_date:
+            conn.close()
+            raise ValueError("Fecha requerida")
+        d = date.fromisoformat(work_date)
+        if d.weekday() != 6 and not holiday_name(work_date, conn):
+            conn.close()
+            raise ValueError("La fecha debe ser un domingo o un festivo registrado.")
+        if work_date != row["work_date"]:
+            other = conn.execute(
+                "SELECT id FROM attendance WHERE employee_id=? AND work_date=? AND id<>?",
+                (row["employee_id"], work_date, att_id),
+            ).fetchone()
+            if other:
+                conn.close()
+                raise ValueError(
+                    "Ya existe un registro de asistencia para ese empleado en esa fecha."
+                )
+        entry = body.get("entry_time") or row["entry_time"] or "07:00"
+        exit_t = body.get("exit_time") or row["exit_time"] or "19:00"
+        meal = employee_meal_hours(emp)
+        worked = calc_worked(entry, exit_t, meal)
+        if worked <= 0:
+            conn.close()
+            raise ValueError("Las horas de entrada y salida no generan tiempo trabajado.")
+        group = group_for_employee_on_date(emp, work_date)
+        bonus = festive_pay_for(emp, group, work_date)
+        obs = (body.get("observation", row["observation"])
+               or "Domingo/festivo trabajado").strip() or "Domingo/festivo trabajado"
+        wh = employee_workday(emp)
+        non_worked = round(max(0.0, wh - worked), 4)
+        now = now_iso()
+        conn.execute(
+            """UPDATE attendance SET work_date=?, entry_time=?, exit_time=?, meal_hours=?,
+               workday_hours=?, worked_hours=?, non_worked_hours=?, festive_bonus=?,
+               observation=?, updated_by=?, manual_edited_at=?, updated_at=? WHERE id=?""",
+            (work_date, entry, exit_t, meal, wh, worked, non_worked, bonus, obs,
+             current_actor_id(), now, now, att_id),
+        )
+        if work_date != row["work_date"]:
+            conn.execute(
+                "DELETE FROM arrival_compliance WHERE employee_id=? AND record_date=?",
+                (row["employee_id"], row["work_date"]),
+            )
+        conn.execute(
+            "DELETE FROM auto_absence_skips WHERE employee_id=? AND work_date=?",
+            (row["employee_id"], work_date),
+        )
+        conn.commit()
+        conn.close()
+        log_history(
+            "attendance", att_id, "festive_update",
+            f"{emp['full_name']} | {work_date} | {entry}-{exit_t} | pago adicional {bonus} | {obs}",
+        )
+        self.json_response({"ok": True, "id": att_id, "date": work_date,
+                            "bonus": bonus, "group": group})
+
+    def delete_festive_work(self, att_id):
+        """Elimina un domingo/festivo trabajado del historial de adicionales."""
+        conn = get_conn()
+        row = conn.execute(
+            """SELECT a.*, e.full_name FROM attendance a JOIN employees e ON e.id=a.employee_id
+               WHERE a.id=?""", (att_id,)
+        ).fetchone()
+        if not row or not self._is_festive_work_row(row):
+            conn.close()
+            raise ValueError("Registro de domingo/festivo trabajado no encontrado")
+        conn.execute("DELETE FROM attendance WHERE id=?", (att_id,))
+        conn.execute(
+            "DELETE FROM arrival_compliance WHERE employee_id=? AND record_date=?",
+            (row["employee_id"], row["work_date"]),
+        )
+        conn.execute(
+            """INSERT INTO auto_absence_skips (employee_id, work_date, reason, created_by, created_at)
+               VALUES (?,?,?,?,?)
+               ON CONFLICT(employee_id, work_date) DO UPDATE SET
+                 reason=excluded.reason, created_by=excluded.created_by, created_at=excluded.created_at""",
+            (row["employee_id"], row["work_date"], "Domingo/festivo trabajado eliminado",
+             current_actor_id(), now_iso()),
+        )
+        conn.commit()
+        conn.close()
+        log_history(
+            "attendance", att_id, "festive_delete",
+            f"{row['full_name']} | {row['work_date']} | pago adicional {row['festive_bonus']} eliminado",
+        )
+        self.json_response({"ok": True})
 
     def deactivate_employee(self, eid, body):
         conn = get_conn()
@@ -3122,23 +4559,150 @@ class Handler(BaseHTTPRequestHandler):
             self.json_response({"error": "La fecha de baja no puede ser futura."}, 400)
             return
         reason = str(body.get("reason") or "Baja").strip()[:200] or "Baja"
+        if (existing["status"] or "Activo") != "Activo":
+            conn.close()
+            self.json_response({"error": "El empleado ya está inactivo."}, 400)
+            return
+        # Cerrar la vinculación abierta. Si por datos antiguos no existe, se
+        # crea el periodo completo para no perder el historial.
+        open_periods = conn.execute(
+            """SELECT * FROM employment_periods
+               WHERE employee_id=? AND end_date IS NULL ORDER BY start_date, id""",
+            (eid,),
+        ).fetchall()
+        if open_periods:
+            for p in open_periods:
+                if str(p["start_date"]) > term_date:
+                    conn.close()
+                    self.json_response({
+                        "error": "La fecha de baja no puede ser anterior al inicio de la vinculación actual."
+                    }, 400)
+                    return
+            conn.execute(
+                """UPDATE employment_periods SET end_date=?, end_reason=?
+                   WHERE employee_id=? AND end_date IS NULL""",
+                (term_date, reason, eid),
+            )
+        else:
+            p_start = _valid_iso_or(existing["hire_date"]) or _valid_iso_or(
+                str(existing["created_at"] or "")[:10]
+            ) or term_date
+            if p_start > term_date:
+                p_start = term_date
+            conn.execute(
+                """INSERT INTO employment_periods
+                   (employee_id, start_date, end_date, end_reason, kind, notes, created_by, created_at)
+                   VALUES (?,?,?,?,'ingreso',?,?,?)""",
+                (eid, p_start, term_date, reason, "Cierre al dar de baja",
+                 current_actor_id(), now_iso()),
+            )
+        # Préstamos activos: se detiene el cobro por nómina y el saldo queda
+        # registrado para descontarlo en la liquidación del retiro.
+        loan_rows = conn.execute(
+            "SELECT * FROM loans WHERE employee_id=? AND status='activo'", (eid,)
+        ).fetchall()
+        settlement_loans = []
+        for loan in loan_rows:
+            balance = loan_remaining_balance(conn, loan["id"])
+            if balance > 0.009:
+                conn.execute(
+                    """UPDATE loan_installments SET status='liquidacion',
+                       payment_origin='Liquidación', updated_at=?
+                       WHERE loan_id=? AND status IN ('pendiente', 'parcial')""",
+                    (now_iso(), loan["id"]),
+                )
+                conn.execute(
+                    """UPDATE loans SET status='liquidacion', settled_amount=?,
+                       settled_at=?, updated_at=? WHERE id=?""",
+                    (balance, now_iso(), now_iso(), loan["id"]),
+                )
+                settlement_loans.append({
+                    "id": loan["id"], "concept": loan["concept"] or "Préstamo",
+                    "balance": balance,
+                })
+            else:
+                sync_loan_status(conn, loan["id"])
+        total_settlement = round(sum(x["balance"] for x in settlement_loans), 2)
         conn.execute("UPDATE employees SET status='Inactivo', termination_date=?, termination_reason=?, updated_at=? WHERE id=?",
                      (term_date, reason, now_iso(), eid))
         conn.commit()
         conn.close()
         auth.sync_employee_access(eid, False)
-        log_history("employee", eid, "deactivate", f"Baja: {reason} ({term_date})")
-        self.json_response({"ok": True})
+        log_history("employee", eid, "deactivate",
+                    f"{existing['full_name']} | Baja: {reason} | Fecha de retiro: {term_date} | "
+                    f"Queda en Retirados y se excluye de la nomina posterior")
+        if settlement_loans:
+            detail = " | ".join(
+                f"prestamo #{x['id']} ({x['concept']}): ${x['balance']:,.2f}"
+                for x in settlement_loans
+            )
+            log_history(
+                "employee", eid, "settlement_debt",
+                f"{existing['full_name']} | Saldo de prestamos trasladado a liquidacion por retiro: "
+                f"${total_settlement:,.2f} | {detail}",
+            )
+        self.json_response({
+            "ok": True, "termination_date": term_date,
+            "settlement_loans": settlement_loans,
+            "settlement_total": total_settlement,
+        })
 
-    def activate_employee(self, eid):
+    def activate_employee(self, eid, body=None):
+        body = body or {}
         conn = get_conn()
-        conn.execute("UPDATE employees SET status='Activo', termination_date=NULL, termination_reason=NULL, updated_at=? WHERE id=?",
-                     (now_iso(), eid))
+        existing = conn.execute("SELECT * FROM employees WHERE id=?", (eid,)).fetchone()
+        if not existing:
+            conn.close()
+            self.json_response({"error": "Empleado no encontrado"}, 404)
+            return
+        if (existing["status"] or "Activo") == "Activo":
+            conn.close()
+            self.json_response({"error": "El empleado ya está activo."}, 400)
+            return
+        reentry_date = str(
+            body.get("reentry_date") or body.get("date") or date.today().isoformat()
+        )[:10]
+        try:
+            date.fromisoformat(reentry_date)
+        except ValueError:
+            conn.close()
+            self.json_response({"error": "La fecha de reingreso no es válida (usa AAAA-MM-DD)."}, 400)
+            return
+        if reentry_date > date.today().isoformat():
+            conn.close()
+            self.json_response({"error": "La fecha de reingreso no puede ser futura."}, 400)
+            return
+        last = conn.execute(
+            """SELECT * FROM employment_periods WHERE employee_id=?
+               ORDER BY COALESCE(end_date, start_date) DESC, id DESC LIMIT 1""",
+            (eid,),
+        ).fetchone()
+        if last and last["end_date"] and reentry_date <= str(last["end_date"]):
+            conn.close()
+            self.json_response({
+                "error": f"La fecha de reingreso debe ser posterior a la última baja ({last['end_date']})."
+            }, 400)
+            return
+        now = now_iso()
+        conn.execute(
+            """UPDATE employees SET status='Activo', termination_date=NULL,
+               termination_reason=NULL, updated_at=? WHERE id=?""",
+            (now, eid),
+        )
+        conn.execute(
+            """INSERT INTO employment_periods
+               (employee_id, start_date, end_date, kind, notes, created_by, created_at)
+               VALUES (?,?,NULL,'reincorporacion',?,?,?)""",
+            (eid, reentry_date, body.get("notes") or "Reincorporación",
+             current_actor_id(), now),
+        )
         conn.commit()
         conn.close()
         auth.sync_employee_access(eid, True)
-        log_history("employee", eid, "activate", "Empleado reactivado")
-        self.json_response({"ok": True})
+        log_history("employee", eid, "reactivate",
+                    f"{existing['full_name']} | Reincorporacion con fecha de reingreso {reentry_date} | "
+                    f"Se conserva la misma ficha y se crea nueva vinculacion | Inicia sin deuda de prestamos anteriores")
+        self.json_response({"ok": True, "reentry_date": reentry_date})
 
     def delete_employee(self, eid):
         """Elimina un empleado solo si no tiene historial de nómina.
@@ -3528,8 +5092,41 @@ class Handler(BaseHTTPRequestHandler):
             )
         conn.commit()
         conn.close()
-        log_history("attendance", aid, "update",
-                    f"{work_date} | {absence} | anexo {'sí' if attachment_path else 'no'}")
+        emp_name = emp_row["full_name"] if emp_row else f"Empleado #{eid}"
+
+        def _att_txt(v):
+            return str(v).strip() if v not in (None, "") else "—"
+
+        att_changes = []
+        if str(work_date) != str(old_date):
+            att_changes.append(f"Fecha: {old_date} -> {work_date}")
+        if (existing["absence_type"] or "Ninguna") != (absence or "Ninguna"):
+            att_changes.append(f"Tipo: {existing['absence_type'] or 'Ninguna'} -> {absence or 'Ninguna'}")
+        if _att_txt(existing["entry_time"]) != _att_txt(entry):
+            att_changes.append(f"Entrada: {_att_txt(existing['entry_time'])} -> {_att_txt(entry)}")
+        if _att_txt(existing["exit_time"]) != _att_txt(exit_t):
+            att_changes.append(f"Salida: {_att_txt(existing['exit_time'])} -> {_att_txt(exit_t)}")
+        if float(existing["meal_hours"] or 0) != float(meal or 0):
+            att_changes.append(f"Comida: {float(existing['meal_hours'] or 0):g} h -> {float(meal or 0):g} h")
+        if _att_txt(existing["scheduled_entry"]) != _att_txt(scheduled):
+            att_changes.append(f"Hora programada: {_att_txt(existing['scheduled_entry'])} -> {_att_txt(scheduled)}")
+        if _att_txt(existing["observation"]) != _att_txt(obs):
+            att_changes.append(f"Observacion: {_att_txt(existing['observation'])} -> {_att_txt(obs)}")
+        old_att = existing["attachment_path"] or ""
+        new_att = attachment_path or ""
+        if old_att != new_att:
+            att_changes.append(
+                f"Anexo: {'si' if old_att else 'no'} -> "
+                + (f"si ({os.path.basename(new_att)})" if new_att else "no")
+            )
+        if abs(float(existing["discounted_hours"] or 0) - float(discounted_hours or 0)) > 0.0001:
+            att_changes.append(
+                f"Horas descontadas: {float(existing['discounted_hours'] or 0):g} -> {float(discounted_hours or 0):g}"
+            )
+        att_detail = f"{emp_name} | Novedad del {work_date} | " + (
+            " | ".join(att_changes) if att_changes else "Sin cambios"
+        )
+        log_history("attendance", aid, "update", att_detail)
         self.json_response({"ok": True, "id": aid, "work_date": work_date})
 
     # ---- arrival ----
@@ -3790,13 +5387,56 @@ class Handler(BaseHTTPRequestHandler):
                     (amount, now_iso(), r["attendance_id"]))
             count += 1
             reclassified_dates.append((r["attendance_id"], r["work_date"], r["full_name"], amount))
+        # Préstamos: al cerrar la quincena se marcan como pagadas por nómina
+        # las cuotas del periodo de los préstamos activos de empleados activos.
+        period_keys_for_close = payroll_period_keys(month, period)
+        marks_p = ",".join("?" for _ in period_keys_for_close)
+        loan_insts = conn.execute(
+            f"""SELECT i.*, l.employee_id AS loan_employee_id,
+                       e.full_name AS employee_name
+                FROM loan_installments i
+                JOIN loans l ON l.id=i.loan_id
+                JOIN employees e ON e.id=l.employee_id
+                WHERE l.status='activo' AND e.status='Activo'
+                  AND i.period IN ({marks_p})
+                  AND i.status IN ('pendiente', 'parcial')
+                ORDER BY l.id, i.number""",
+            period_keys_for_close,
+        ).fetchall()
+        paid_loans = {}
+        loan_total_paid = 0.0
+        for inst in loan_insts:
+            loan_row = conn.execute(
+                "SELECT * FROM loans WHERE id=?", (inst["loan_id"],)
+            ).fetchone()
+            amt = pay_installment_from_payroll(conn, loan_row, inst)
+            if amt > 0:
+                loan_total_paid = round(loan_total_paid + amt, 2)
+                info = paid_loans.setdefault(
+                    inst["loan_id"], {"employee": inst["employee_name"], "amount": 0.0}
+                )
+                info["amount"] = round(info["amount"] + amt, 2)
+        for lid in paid_loans:
+            sync_loan_status(conn, lid)
         conn.commit()
         conn.close()
         for _aid, wd, name, amount in reclassified_dates:
             log_history("permission", None, "close",
                         f"{wd} | {name}: Remunerado sin soporte -> Permiso no remunerado (${amount:,.2f})")
+        for lid, info in paid_loans.items():
+            log_history("loan", lid, "payment_close",
+                        f"{info['employee']} | Cuota(s) descontada(s) al cerrar "
+                        f"{month} ({period}): ${info['amount']:,.2f}")
         log_history("period", None, "close", f"Cierre {period} {month}: {count} novedades {NEW_ABSENCE_NAME} sin soporte reclasificadas")
-        self.json_response({"ok": True, "reclassified": count})
+        self.json_response({
+            "ok": True, "reclassified": count,
+            "loan_installments_paid": len(loan_insts),
+            "loan_total_paid": loan_total_paid,
+            "loans": [
+                {"loan_id": k, "employee": v["employee"], "amount": v["amount"]}
+                for k, v in paid_loans.items()
+            ],
+        })
 
     # ---- bonus positions ----
     def create_bonus_position(self, body):
@@ -3934,6 +5574,9 @@ class Handler(BaseHTTPRequestHandler):
         work_date = str(body.get("work_date") or datetime.now().strftime("%Y-%m-%d"))[:10]
         date.fromisoformat(work_date)
         reason_key = norm_text(body.get("reason"))
+        if reason_key == norm_text(LOAN_REASON):
+            conn.close()
+            raise ValueError("Los préstamos se registran en el módulo de préstamos, no como descuento manual.")
         reason = DISCOUNT_REASON_KEYS.get(reason_key, norm_text(body.get("reason")) or "")
         custom = (body.get("custom_reason") or "").strip()
         if not reason or reason not in DISCOUNT_REASONS:
@@ -3968,8 +5611,417 @@ class Handler(BaseHTTPRequestHandler):
         conn.commit()
         conn.close()
         if row:
-            log_history("discount", did, "delete", f"{row['work_date']} | {row['full_name']} | {row['reason']}")
+            log_history("discount", did, "delete",
+                        f"{row['work_date']} | {row['full_name']} | {row['reason']} | ${float(row['amount'] or 0):,.2f}")
         self.json_response({"ok": True})
+
+    def update_discount(self, did, body):
+        """Edita un descuento manual y guarda el antes/después en historial."""
+        conn = get_conn()
+        row = conn.execute(
+            """SELECT d.*, e.full_name, e.code FROM discounts d JOIN employees e ON e.id=d.employee_id
+               WHERE d.id=?""", (did,)).fetchone()
+        if not row:
+            conn.close()
+            raise ValueError("Descuento no encontrado")
+        work_date = str(body.get("work_date") or row["work_date"])[:10]
+        date.fromisoformat(work_date)
+        reason_key = norm_text(body.get("reason", row["reason"]))
+        if reason_key == norm_text(LOAN_REASON):
+            conn.close()
+            raise ValueError("Los préstamos se administran desde el módulo de préstamos.")
+        reason = DISCOUNT_REASON_KEYS.get(reason_key, norm_text(reason_key))
+        if not reason or reason not in DISCOUNT_REASONS:
+            conn.close()
+            raise ValueError("Motivo de descuento invalido")
+        custom = (body.get("custom_reason", row["custom_reason"]) or "").strip()
+        custom = custom or None
+        if reason == "Otro" and not custom:
+            conn.close()
+            raise ValueError("Especifica el motivo del descuento para el motivo 'Otro'")
+        try:
+            amount = float(body.get("amount", row["amount"]) or 0)
+        except (TypeError, ValueError):
+            amount = 0.0
+        amount = round(max(0.0, amount), 2)
+        if amount <= 0:
+            conn.close()
+            raise ValueError("El monto del descuento debe ser mayor a cero")
+        notes = (body.get("notes", row["notes"]) or "").strip()
+        conn.execute(
+            """UPDATE discounts SET work_date=?, reason=?, custom_reason=?, amount=?,
+               notes=?, updated_at=? WHERE id=?""",
+            (work_date, reason, custom, amount, notes, now_iso(), did),
+        )
+        conn.commit()
+        conn.close()
+        log_history(
+            "discount", did, "update",
+            f"Antes: {row['work_date']} | {row['reason']} | ${float(row['amount'] or 0):,.2f} | {row['notes'] or ''} "
+            f"=> Después: {work_date} | {reason} | ${amount:,.2f} | {notes}",
+        )
+        self.json_response({"ok": True, "id": did})
+
+    # ---- prestamos ----
+    def _loan_payload(self, conn, loan_row):
+        loan = row_to_dict(loan_row)
+        loan["disbursed_amount"] = float(loan.get("disbursed_amount") or 0)
+        loan["installment_amount"] = float(loan.get("installment_amount") or 0)
+        loan["settled_amount"] = float(loan.get("settled_amount") or 0)
+        loan["frequency_label"] = LOAN_FREQUENCIES.get(loan.get("frequency"), loan.get("frequency") or "")
+        insts = conn.execute(
+            "SELECT * FROM loan_installments WHERE loan_id=? ORDER BY number", (loan["id"],)
+        ).fetchall()
+        installments = []
+        paid_total = 0.0
+        for r in insts:
+            d = row_to_dict(r)
+            d["amount"] = float(d.get("amount") or 0)
+            d["paid_amount"] = float(d.get("paid_amount") or 0)
+            paid_total += d["paid_amount"]
+            installments.append(d)
+        pays = conn.execute(
+            """SELECT lp.*, i.number AS installment_number
+               FROM loan_payments lp LEFT JOIN loan_installments i ON i.id=lp.installment_id
+               WHERE lp.loan_id=? ORDER BY lp.payment_date DESC, lp.id DESC""",
+            (loan["id"],),
+        ).fetchall()
+        payments = []
+        for r in pays:
+            d = row_to_dict(r)
+            d["amount"] = float(d.get("amount") or 0)
+            payments.append(d)
+        loan["installments"] = installments
+        loan["payments"] = payments
+        loan["paid_total"] = round(paid_total, 2)
+        if loan.get("status") == "liquidacion":
+            loan["balance"] = round(float(loan.get("settled_amount") or 0), 2)
+        else:
+            loan["balance"] = round(sum(
+                i["amount"] - i["paid_amount"] for i in installments
+                if i.get("status") in ("pendiente", "parcial", "liquidacion")
+            ), 2)
+        loan["next_installment"] = next(
+            (i for i in installments if i.get("status") in ("pendiente", "parcial")), None
+        )
+        return loan
+
+    def _get_loan_payload(self, conn, loan_id):
+        row = conn.execute(
+            """SELECT l.*, e.full_name, e.code, e.position, e.id_number, e.pay_group
+               FROM loans l JOIN employees e ON e.id=l.employee_id WHERE l.id=?""",
+            (loan_id,),
+        ).fetchone()
+        if not row:
+            raise ValueError("Préstamo no encontrado")
+        return self._loan_payload(conn, row)
+
+    def list_loans(self, qs):
+        employee_id = qs.get("employee_id", [None])[0]
+        status = qs.get("status", [None])[0]
+        month = qs.get("month", [None])[0]
+        conn = get_conn()
+        sql = """SELECT l.*, e.full_name, e.code, e.position, e.id_number, e.pay_group
+                 FROM loans l JOIN employees e ON e.id=l.employee_id"""
+        clauses = []
+        params = []
+        if employee_id:
+            clauses.append("l.employee_id=?")
+            params.append(int(employee_id))
+        if status:
+            clauses.append("l.status=?")
+            params.append(status)
+        if month:
+            clauses.append("""EXISTS (SELECT 1 FROM loan_installments i WHERE i.loan_id=l.id
+                              AND i.period LIKE ?)""")
+            params.append(f"{month}-%")
+        if clauses:
+            sql += " WHERE " + " AND ".join(clauses)
+        sql += " ORDER BY CASE l.status WHEN 'activo' THEN 0 WHEN 'liquidacion' THEN 1 ELSE 2 END, l.id DESC"
+        rows = conn.execute(sql, params).fetchall()
+        result = [self._loan_payload(conn, r) for r in rows]
+        conn.close()
+        return result
+
+    def create_loan(self, body):
+        eid = int(body.get("employee_id") or 0)
+        conn = get_conn()
+        emp = conn.execute("SELECT * FROM employees WHERE id=?", (eid,)).fetchone()
+        if not emp:
+            conn.close()
+            raise ValueError("Empleado no encontrado")
+        if (emp["status"] or "Activo") != "Activo":
+            conn.close()
+            raise ValueError("No se pueden crear préstamos para un empleado inactivo.")
+        concept = (body.get("concept") or "Préstamo").strip()[:120] or "Préstamo"
+        request_date = _valid_iso_or(body.get("request_date")) or date.today().isoformat()
+        approval_date = _valid_iso_or(body.get("approval_date"))
+        start_date = _valid_iso_or(body.get("start_date")) or date.today().isoformat()
+        first_payment_date = _valid_iso_or(body.get("first_payment_date")) or start_date
+        disbursed = body.get("disbursed_amount", body.get("amount"))
+        cuota = body.get("installment_amount", body.get("cuota"))
+        count = body.get("installments_count", body.get("installments", body.get("count")))
+        frequency = (body.get("frequency") or "quincenal").strip().lower()
+        notes = (body.get("notes") or "").strip()
+        attachment_path = (body.get("attachment_path") or "").strip() or None
+        schedule = build_loan_schedule(disbursed, cuota, count, first_payment_date, frequency)
+        total = round(float(disbursed), 2)
+        cuota_val = round(float(cuota), 2)
+        now = now_iso()
+        cur = conn.execute(
+            """INSERT INTO loans
+               (employee_id, concept, request_date, approval_date, start_date,
+                disbursed_amount, frequency, installments_count, installment_amount,
+                first_payment_date, notes, attachment_path, status, created_by,
+                created_at, updated_at)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'activo',?,?,?)""",
+            (eid, concept, request_date, approval_date, start_date, total, frequency,
+             len(schedule), cuota_val, first_payment_date, notes, attachment_path,
+             current_actor_id(), now, now),
+        )
+        loan_id = cur.lastrowid
+        create_loan_installments(conn, loan_id, schedule)
+        conn.commit()
+        conn.close()
+        log_history(
+            "loan", loan_id, "create",
+            f"{emp['full_name']} | {concept} | ${total:,.2f} | {LOAN_FREQUENCIES[frequency]} | "
+            f"{len(schedule)} cuota(s) de ${cuota_val:,.2f} | primera {first_payment_date}",
+        )
+        self.json_response({"ok": True, "id": loan_id, "schedule": schedule}, 201)
+
+    def update_loan(self, loan_id, body):
+        conn = get_conn()
+        existing = conn.execute(
+            """SELECT l.*, e.full_name, e.code, e.id_number, e.position, e.pay_group, e.status AS emp_status
+               FROM loans l JOIN employees e ON e.id=l.employee_id WHERE l.id=?""",
+            (loan_id,),
+        ).fetchone()
+        if not existing:
+            conn.close()
+            raise ValueError("Préstamo no encontrado")
+        if existing["status"] != "activo":
+            conn.close()
+            raise ValueError("Solo se pueden editar préstamos activos.")
+        payment_count = conn.execute(
+            "SELECT COUNT(*) AS n FROM loan_payments WHERE loan_id=?", (loan_id,)
+        ).fetchone()["n"]
+        concept = (body.get("concept", existing["concept"]) or "Préstamo").strip()[:120] or "Préstamo"
+        notes = (body.get("notes", existing["notes"]) or "").strip()
+        attachment_path = (body.get("attachment_path", existing["attachment_path"]) or "").strip() or None
+        request_date = _valid_iso_or(body.get("request_date", existing["request_date"])) or existing["request_date"] or date.today().isoformat()
+        approval_date = _valid_iso_or(body.get("approval_date", existing["approval_date"])) if body.get("approval_date", existing["approval_date"]) else None
+        start_date = _valid_iso_or(body.get("start_date", existing["start_date"])) or existing["start_date"] or date.today().isoformat()
+        first_payment_date = _valid_iso_or(body.get("first_payment_date", existing["first_payment_date"])) or existing["first_payment_date"] or start_date
+        financial_keys = ("disbursed_amount", "amount", "installment_amount", "cuota",
+                          "installments_count", "installments", "count", "frequency")
+        wants_reschedule = any(k in body for k in financial_keys)
+        if wants_reschedule and payment_count:
+            raise ValueError("No se puede reprogramar un préstamo que ya tiene pagos. Anúlalo y registra uno nuevo si es necesario.")
+        if wants_reschedule:
+            disbursed = body.get("disbursed_amount", body.get("amount", existing["disbursed_amount"]))
+            cuota = body.get("installment_amount", body.get("cuota", existing["installment_amount"]))
+            count = body.get("installments_count", body.get("installments", body.get("count", existing["installments_count"])))
+            frequency = (body.get("frequency") or existing["frequency"] or "quincenal").strip().lower()
+            schedule = build_loan_schedule(disbursed, cuota, count, first_payment_date, frequency)
+            total = round(float(disbursed), 2)
+            cuota_val = round(float(cuota), 2)
+        else:
+            disbursed = existing["disbursed_amount"]
+            cuota_val = existing["installment_amount"]
+            count = existing["installments_count"]
+            frequency = existing["frequency"]
+            total = float(existing["disbursed_amount"] or 0)
+            schedule = None
+        conn.execute(
+            """UPDATE loans SET concept=?, request_date=?, approval_date=?, start_date=?,
+               disbursed_amount=?, frequency=?, installments_count=?, installment_amount=?,
+               first_payment_date=?, notes=?, attachment_path=?, updated_at=? WHERE id=?""",
+            (concept, request_date, approval_date, start_date, total, frequency, int(count),
+             cuota_val, first_payment_date, notes, attachment_path, now_iso(), loan_id),
+        )
+        if schedule is not None:
+            conn.execute("DELETE FROM loan_installments WHERE loan_id=?", (loan_id,))
+            create_loan_installments(conn, loan_id, schedule)
+        conn.commit()
+        conn.close()
+        log_history(
+            "loan", loan_id, "update",
+            f"Antes: {existing['concept']} | ${float(existing['disbursed_amount'] or 0):,.2f} | "
+            f"{existing['frequency']} | {existing['installments_count']} cuota(s) => "
+            f"Después: {concept} | ${total:,.2f} | {frequency} | {int(count)} cuota(s)",
+        )
+        self.json_response({"ok": True, "id": loan_id})
+
+    def register_loan_payment(self, loan_id, body):
+        conn = get_conn()
+        loan = conn.execute(
+            """SELECT l.*, e.full_name FROM loans l JOIN employees e ON e.id=l.employee_id WHERE l.id=?""",
+            (loan_id,),
+        ).fetchone()
+        if not loan:
+            conn.close()
+            raise ValueError("Préstamo no encontrado")
+        if loan["status"] != "activo":
+            conn.close()
+            raise ValueError("Solo se pueden registrar pagos a préstamos activos.")
+        amount = body.get("amount")
+        payment_type = (body.get("payment_type") or "cuota").strip().lower()
+        if payment_type not in ("cuota", "extraordinario"):
+            payment_type = "extraordinario"
+        payment_date = _valid_iso_or(body.get("payment_date")) or date.today().isoformat()
+        method = (body.get("method") or "").strip() or None
+        notes = (body.get("notes") or "").strip()
+        attachment_path = (body.get("attachment_path") or "").strip() or None
+        try:
+            applied = apply_loan_payment(
+                conn, loan, amount, payment_date=payment_date, payment_type=payment_type,
+                method=method, notes=notes, attachment_path=attachment_path,
+            )
+        except ValueError:
+            conn.close()
+            raise
+        conn.commit()
+        conn.close()
+        applied_total = round(sum(x["amount"] for x in applied), 2)
+        log_history(
+            "loan", loan_id, "payment",
+            f"{loan['full_name']} | {'Abono extraordinario' if payment_type == 'extraordinario' else 'Pago manual'} "
+            f"${applied_total:,.2f} | aplicado a cuota(s) {', '.join(str(x['number']) for x in applied)} | {notes}",
+        )
+        self.json_response({"ok": True, "applied": applied, "amount": applied_total})
+
+    def cancel_loan(self, loan_id, body):
+        conn = get_conn()
+        loan = conn.execute(
+            "SELECT l.*, e.full_name FROM loans l JOIN employees e ON e.id=l.employee_id WHERE l.id=?",
+            (loan_id,),
+        ).fetchone()
+        if not loan:
+            conn.close()
+            raise ValueError("Préstamo no encontrado")
+        if loan["status"] != "activo":
+            conn.close()
+            raise ValueError("Solo se pueden anular préstamos activos.")
+        balance = loan_remaining_balance(conn, loan_id)
+        reason = (body.get("reason") or "").strip()[:200]
+        now = now_iso()
+        conn.execute(
+            """UPDATE loan_installments SET status='anulada', updated_at=?
+               WHERE loan_id=? AND status IN ('pendiente', 'parcial')""",
+            (now, loan_id),
+        )
+        conn.execute(
+            "UPDATE loans SET status='anulado', closed_at=?, updated_at=? WHERE id=?",
+            (now, now, loan_id),
+        )
+        conn.commit()
+        conn.close()
+        log_history("loan", loan_id, "cancel",
+                    f"{loan['full_name']} | Préstamo anulado | saldo condonado/cancelado ${balance:,.2f} {('| ' + reason) if reason else ''}")
+        self.json_response({"ok": True, "cancelled_balance": balance})
+
+    def delete_loan(self, loan_id):
+        conn = get_conn()
+        loan = conn.execute(
+            "SELECT l.*, e.full_name FROM loans l JOIN employees e ON e.id=l.employee_id WHERE l.id=?",
+            (loan_id,),
+        ).fetchone()
+        if not loan:
+            conn.close()
+            raise ValueError("Préstamo no encontrado")
+        payments = conn.execute(
+            "SELECT COUNT(*) AS n FROM loan_payments WHERE loan_id=?", (loan_id,)
+        ).fetchone()["n"]
+        if payments:
+            conn.close()
+            raise ValueError("El préstamo tiene pagos registrados; usa Anular para conservar el historial.")
+        conn.execute("DELETE FROM loans WHERE id=?", (loan_id,))
+        conn.commit()
+        conn.close()
+        log_history("loan", loan_id, "delete",
+                    f"{loan['full_name']} | Préstamo eliminado sin pagos | ${float(loan['disbursed_amount'] or 0):,.2f}")
+        self.json_response({"ok": True})
+
+    def loan_pdf(self, loan_id, inline=False):
+        conn = get_conn()
+        payload = self._get_loan_payload(conn, loan_id)
+        conn.close()
+        pdf_bytes = build_loan_pdf(payload)
+        name_part = unicodedata.normalize("NFKD", str(payload.get("full_name") or "empleado"))
+        name_part = "".join(ch for ch in name_part if not unicodedata.combining(ch))
+        name_part = re.sub(r"[^A-Za-z0-9._-]+", "_", name_part)
+        name_part = re.sub(r"_+", "_", name_part).strip("._-")[:30] or "empleado"
+        filename = f"prestamo_{loan_id}_{name_part}.pdf"
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header(
+            "Content-Disposition",
+            f'{"inline" if inline else "attachment"}; filename="{filename}"',
+        )
+        self.send_header("Content-Length", str(len(pdf_bytes)))
+        self.end_headers()
+        self.wfile.write(pdf_bytes)
+
+    def employee_settlement_preview(self, eid):
+        conn = get_conn()
+        emp = conn.execute("SELECT * FROM employees WHERE id=?", (eid,)).fetchone()
+        if not emp:
+            conn.close()
+            self.json_response({"error": "Empleado no encontrado"}, 404)
+            return
+        loans = []
+        for loan in conn.execute(
+            "SELECT * FROM loans WHERE employee_id=? AND status='activo' ORDER BY id", (eid,)
+        ).fetchall():
+            balance = loan_remaining_balance(conn, loan["id"])
+            if balance > 0.009:
+                loans.append({
+                    "id": loan["id"], "concept": loan["concept"] or "Préstamo",
+                    "balance": balance, "installment_amount": float(loan["installment_amount"] or 0),
+                    "frequency": loan["frequency"],
+                })
+        conn.close()
+        self.json_response({
+            "employee_id": eid, "full_name": emp["full_name"],
+            "loans": loans, "total": round(sum(x["balance"] for x in loans), 2),
+        })
+
+    def list_retired(self, qs):
+        search = (qs.get("search", [""])[0] or "").strip().lower()
+        conn = get_conn()
+        rows = conn.execute(
+            "SELECT * FROM employees WHERE status='Inactivo' ORDER BY termination_date DESC, full_name"
+        ).fetchall()
+        periods_map = load_employment_periods(conn)
+        result = []
+        for emp in rows:
+            if search:
+                hay = f"{emp['full_name'] or ''} {emp['code'] or ''} {emp['id_number'] or ''}".lower()
+                if search not in hay:
+                    continue
+            periods = employee_periods(emp, periods_map)
+            closed = [p for p in periods if p.get("end_date")]
+            last = max(closed, key=lambda p: (p["end_date"], p["id"])) if closed else None
+            loans = []
+            for loan in conn.execute(
+                "SELECT * FROM loans WHERE employee_id=? AND status='liquidacion' ORDER BY id", (emp["id"],)
+            ).fetchall():
+                loans.append({
+                    "id": loan["id"], "concept": loan["concept"] or "Préstamo",
+                    "settled_amount": float(loan["settled_amount"] or 0),
+                    "settled_at": loan["settled_at"],
+                })
+            d = row_to_dict(emp)
+            d["periods"] = periods
+            d["last_start"] = last["start_date"] if last else emp["hire_date"]
+            d["last_end"] = last["end_date"] if last else emp["termination_date"]
+            d["last_end_reason"] = (last or {}).get("end_reason") or emp["termination_reason"]
+            d["settlement_loans"] = loans
+            d["settlement_total"] = round(sum(x["settled_amount"] for x in loans), 2)
+            result.append(d)
+        conn.close()
+        self.json_response(result)
 
     # ---- exports ----
     def export_summary_csv(self, month, period, pay_rest, group=GROUP_PLANT):
@@ -3982,38 +6034,49 @@ class Handler(BaseHTTPRequestHandler):
         buf = io.StringIO()
         w = csv.writer(buf)
         headers = [
-            "N", "Empleado", "Grupo", "Cargo", "Estado", "Dias laborados", "Dias a pagar",
+            "N", "Empleado", "Grupo", "Cargo", "Estado", "Dias laborados", "Dias base",
+            "Dias descontados", "Dias a pagar",
+            "Dias programados (debia laborar)", "Dias no laborados pagados",
+            "Dias sin registro", "Dias ausencia (sin dominical)", "Dominicales semanales",
             "Horas trabajadas", "Descanso/festivo", "Vacaciones", "Remunerado", "Incapacidad",
             "Permiso NO remunerado dias", "Permiso NO remunerado horas",
-            "Falta injustificada dias", "Sancion dias registrados", "Bloques sancion",
+            "Falta injustificada dias", "Sancion dias registrados", "Semanas con dominical",
             "Dias extra sancion", "Dominical/festivo trabajado", "Horas descontadas",
             "Descuento dia $", "Descuento auxilio $", "Descuento bono $", "Salud 4% $",
             "Pension 4% $", "Descuento bruto $", "Sueldo base $", "Auxilio transporte $",
-            "Bono contractual $", "Bono manual $", "Pago dominical $", "Neto $",
+            "Bono contractual $", "Bono manual $", "Pago dominical $",
+            "Descuento prestamos $", "Neto $",
         ]
         w.writerow(headers)
         keys = [
-            "n", "employee", "group", "position", "status", "days_worked", "payable_days",
+            "n", "employee", "group", "position", "status", "days_worked", "dias_base",
+            "dias_descontados", "dias_pagados",
+            "dias_programados", "dias_no_laborados_pagados", "dias_sin_registro",
+            "dias_ausencia", "dominical_extra_dias",
             "worked_hours", "rest_days", "vacation_days", "paid_leave_days", "incapacity_days",
             "unpaid_leave_days", "unpaid_leave_hours", "unjustified_absence_days",
-            "suspension_days", "suspension_blocks", "sanction_extra_days", "festive_days",
+            "suspension_days", "sanction_weeks", "sanction_extra_days", "festive_days",
             "discounted_hours", "discount_day", "discount_transport", "discount_bonus",
             "health_discount", "pension_discount", "discount_money", "base_salary",
-            "transport_total", "contractual_bonus", "manual_bonus", "festive_bonus", "net",
+            "transport_total", "contractual_bonus", "manual_bonus", "festive_bonus",
+            "loan_discount", "net",
         ]
         for r in data["rows"]:
             w.writerow([r.get(k) for k in keys])
         w.writerow([])
         t = data["totals"]
-        w.writerow(["TOTALES", "", group, "", "", t["days_worked"], "", t["worked_hours"],
+        w.writerow(["TOTALES", "", group, "", "", t["days_worked"], t["dias_base"],
+                    t["dias_descontados"], t["dias_pagados"],
+                    t["dias_programados"], t["dias_no_laborados_pagados"], t["dias_sin_registro"],
+                    t["dias_ausencia"], t["dominical_extra_dias"], t["worked_hours"],
                     t["rest_days"], t["vacation_days"], t["paid_leave_days"], t["incapacity_days"],
                     t["unpaid_leave_days"], t["unpaid_leave_hours"], t["unjustified_absence_days"],
-                    t["suspension_days"], t["suspension_blocks"], t["sanction_extra_days"],
+                    t["suspension_days"], t["sanction_weeks"], t["sanction_extra_days"],
                     t["festive_days"], t["discounted_hours"], t["discount_day"],
                     t["discount_transport"], t["discount_bonus"], t["health_discount"],
                     t["pension_discount"], t["discount_money"], t["base_salary"],
                     t["transport_total"], t["contractual_bonus"], t["manual_bonus"],
-                    t["festive_bonus"], t["net"]])
+                    t["festive_bonus"], t["loan_discount"], t["net"]])
         self.wfile.write(("\ufeff" + buf.getvalue()).encode("utf-8"))
 
     def export_attendance_csv(self, month):
@@ -4069,21 +6132,30 @@ class Handler(BaseHTTPRequestHandler):
         ws["D3"].font = Font(size=9, color="7A6A6E")
 
         headers = [
-            "N", "Empleado", "Cargo", "Estado", "Dias lab.", "Dias a pagar", "H. trabajadas",
+            "N", "Empleado", "Cargo", "Estado", "Dias lab.", "Dias base", "Dias descont.",
+            "Dias a pagar", "Dias programados (debia laborar)", "Dias no laborados pagados",
+            "Dias sin registro", "Dias ausencia (sin dominical)", "Dominicales semanales",
+            "H. trabajadas",
             "Descanso", "Vacaciones", "Remunerado", "Incapacidad", "No remunerado (dias)",
-            "No remunerado (h)", "Falta (dias)", "Bloques sancion", "Dias extra sancion",
-            "Dom. trabajado", "H. descontar", "Desc. dia $", "Desc. auxilio $", "Desc. bono $",
-            "Salud 4% $", "Pension 4% $", "Descuento bruto $", "Sueldo base $",
-            "Aux. transp. $", "Bono contrato $", "Bono manual $", "Pago dominical $", "Neto $",
+            "No remunerado (h)", "Falta (dias)", "Sancion dias", "Semanas dominical",
+            "Dias extra sancion", "Dom. trabajado", "H. descontar", "Desc. dia $",
+            "Desc. auxilio $", "Desc. bono $", "Salud 4% $", "Pension 4% $",
+            "Descuento bruto $", "Sueldo base $", "Aux. transp. $", "Bono contrato $",
+            "Bono manual $", "Pago dominical $", "Desc. prestamos $", "Neto $",
         ]
         keys = [
-            "n", "employee", "position", "status", "days_worked", "payable_days", "worked_hours",
+            "n", "employee", "position", "status", "days_worked", "dias_base",
+            "dias_descontados", "dias_pagados",
+            "dias_programados", "dias_no_laborados_pagados", "dias_sin_registro",
+            "dias_ausencia", "dominical_extra_dias",
+            "worked_hours",
             "rest_days", "vacation_days", "paid_leave_days", "incapacity_days",
             "unpaid_leave_days", "unpaid_leave_hours", "unjustified_absence_days",
-            "suspension_blocks", "sanction_extra_days", "festive_days", "discounted_hours",
-            "discount_day", "discount_transport", "discount_bonus", "health_discount",
-            "pension_discount", "discount_money", "base_salary", "transport_total",
-            "contractual_bonus", "manual_bonus", "festive_bonus", "net",
+            "suspension_days", "sanction_weeks", "sanction_extra_days", "festive_days",
+            "discounted_hours", "discount_day", "discount_transport", "discount_bonus",
+            "health_discount", "pension_discount", "discount_money", "base_salary",
+            "transport_total", "contractual_bonus", "manual_bonus", "festive_bonus",
+            "loan_discount", "net",
         ]
         header_row = 5
         for i, hname in enumerate(headers, start=1):
@@ -4099,14 +6171,19 @@ class Handler(BaseHTTPRequestHandler):
             row_idx += 1
 
         t = data["totals"]
-        total_vals = ["", "TOTALES", "", "", t["days_worked"], "", t["worked_hours"],
+        total_vals = ["", "TOTALES", "", "", t["days_worked"], t["dias_base"],
+                      t["dias_descontados"], t["dias_pagados"],
+                      t["dias_programados"], t["dias_no_laborados_pagados"], t["dias_sin_registro"],
+                      t["dias_ausencia"], t["dominical_extra_dias"],
+                      t["worked_hours"],
                       t["rest_days"], t["vacation_days"], t["paid_leave_days"], t["incapacity_days"],
                       t["unpaid_leave_days"], t["unpaid_leave_hours"], t["unjustified_absence_days"],
-                      t["suspension_blocks"], t["sanction_extra_days"], t["festive_days"],
-                      t["discounted_hours"], t["discount_day"], t["discount_transport"],
-                      t["discount_bonus"], t["health_discount"], t["pension_discount"],
-                      t["discount_money"], t["base_salary"], t["transport_total"],
-                      t["contractual_bonus"], t["manual_bonus"], t["festive_bonus"], t["net"]]
+                      t["suspension_days"], t["sanction_weeks"], t["sanction_extra_days"],
+                      t["festive_days"], t["discounted_hours"], t["discount_day"],
+                      t["discount_transport"], t["discount_bonus"], t["health_discount"],
+                      t["pension_discount"], t["discount_money"], t["base_salary"],
+                      t["transport_total"], t["contractual_bonus"], t["manual_bonus"],
+                      t["festive_bonus"], t["loan_discount"], t["net"]]
         for i, val in enumerate(total_vals, start=1):
             cell = ws.cell(row=row_idx, column=i, value=val)
             cell.font = Font(bold=True, color="3B0210")
@@ -4117,8 +6194,8 @@ class Handler(BaseHTTPRequestHandler):
                 if isinstance(c.value, (int, float)):
                     c.number_format = '#,##0.00'
 
-        widths = [5, 32, 26, 11, 10, 11, 13, 10, 11, 12, 11, 14, 14, 11, 13, 13, 13,
-                  12, 13, 15, 14, 12, 12, 15, 15, 14, 15, 14, 15, 15]
+        widths = [5, 32, 26, 11, 10, 10, 11, 11, 16, 14, 12, 14, 13, 13, 10, 11, 12, 11, 14,
+                  14, 11, 11, 12, 13, 13, 12, 13, 15, 14, 12, 12, 15, 15, 14, 15, 14, 15, 14, 15]
         for i, w in enumerate(widths, start=1):
             ws.column_dimensions[get_column_letter(i)].width = w
         ws.freeze_panes = "A6"
@@ -4197,14 +6274,16 @@ class Handler(BaseHTTPRequestHandler):
         subtitle = "Nomina - Planta" if group == GROUP_PLANT else "Nomina - Periodo de prueba"
         ws["D2"] = f"{subtitle} - {month} ({period})"
         ws["D2"].font = openpyxl.styles.Font(bold=True, size=10, color="2E8B46")
-        headers = ["N", "Empleado", "Dias a pagar", "H. trabajadas", "Desc. dia $",
+        headers = ["N", "Empleado", "Dias base", "Dias descontados", "Dias a pagar",
+                   "H. trabajadas", "Desc. dia $",
                    "Desc. auxilio $", "Desc. bono $", "Salud $", "Pension $",
                    "Descuento bruto $", "Sueldo base $", "Aux. transp. $", "Bono $",
-                   "Pago dom. $", "Neto $"]
-        keys = ["n", "employee", "payable_days", "worked_hours", "discount_day",
+                   "Pago dom. $", "Desc. prestamos $", "Neto $"]
+        keys = ["n", "employee", "dias_base", "dias_descontados", "dias_pagados",
+                "worked_hours", "discount_day",
                 "discount_transport", "discount_bonus", "health_discount", "pension_discount",
                 "discount_money", "base_salary", "transport_total", "bonus_total",
-                "festive_bonus", "net"]
+                "festive_bonus", "loan_discount", "net"]
         for i, hname in enumerate(headers, start=1):
             cell = ws.cell(row=5, column=i, value=hname)
             cell.font = openpyxl.styles.Font(bold=True, color="3B0210")
@@ -4215,10 +6294,12 @@ class Handler(BaseHTTPRequestHandler):
                 ws.cell(row=row_idx, column=i, value=r.get(key))
             row_idx += 1
         t = data["totals"]
-        total_vals = ["", "TOTALES", "", t["worked_hours"], t["discount_day"],
+        total_vals = ["", "TOTALES", t["dias_base"], t["dias_descontados"], t["dias_pagados"],
+                      t["worked_hours"], t["discount_day"],
                       t["discount_transport"], t["discount_bonus"], t["health_discount"],
                       t["pension_discount"], t["discount_money"], t["base_salary"],
-                      t["transport_total"], t["bonus_total"], t["festive_bonus"], t["net"]]
+                      t["transport_total"], t["bonus_total"], t["festive_bonus"],
+                      t["loan_discount"], t["net"]]
         for i, val in enumerate(total_vals, start=1):
             cell = ws.cell(row=row_idx, column=i, value=val)
             cell.font = openpyxl.styles.Font(bold=True, color="3B0210")
@@ -4236,6 +6317,19 @@ class Handler(BaseHTTPRequestHandler):
               AND a.attachment_path IS NOT NULL AND TRIM(a.attachment_path) <> ''
             """ + group_clause + " ORDER BY e.full_name, a.work_date, a.absence_type",
             [data["start"], data["end"]] + group_params).fetchall()
+        row_emp_ids = [r["employee_id"] for r in data["rows"] if r.get("employee_id")]
+        loan_payloads = []
+        if row_emp_ids:
+            marks_e = ",".join("?" for _ in row_emp_ids)
+            loan_rows = conn.execute(
+                f"""SELECT l.*, e.full_name, e.code, e.position, e.id_number, e.pay_group
+                    FROM loans l JOIN employees e ON e.id=l.employee_id
+                    WHERE l.employee_id IN ({marks_e}) AND l.status <> 'anulado'
+                    ORDER BY e.full_name, l.id""",
+                row_emp_ids,
+            ).fetchall()
+            for lr in loan_rows:
+                loan_payloads.append(self._loan_payload(conn, lr))
         conn.close()
 
         def safe_part(value, max_len):
@@ -4332,6 +6426,61 @@ class Handler(BaseHTTPRequestHandler):
                         "Cada archivo se llama fecha_empleado_novedad.ext. "
                         "El indice CSV relaciona cada soporte con el empleado, "
                         "la novedad, las fechas y la observacion.")
+            # Préstamos: formato, pagos realizados y soportes firmados (foto/PDF).
+            loan_index_rows = []
+            for lp in loan_payloads:
+                emp_folder = f"prestamos/{int(lp['id']):04d}_{safe_part(lp.get('full_name'), 30)}"
+                zf.writestr(
+                    f"{emp_folder}/formato_prestamo_{int(lp['id'])}.pdf",
+                    build_loan_pdf(lp),
+                )
+                pbuf = io.StringIO()
+                pw = csv.writer(pbuf)
+                pw.writerow(["Fecha pago", "Cuota", "Periodo", "Tipo", "Monto",
+                             "Metodo", "Notas", "Soporte"])
+                for p in sorted(lp.get("payments") or [],
+                                key=lambda x: (x.get("payment_date") or "", x.get("id") or 0)):
+                    pw.writerow([
+                        p.get("payment_date"), p.get("installment_number"),
+                        p.get("period"), p.get("payment_type"), p.get("amount"),
+                        p.get("method") or "", p.get("notes") or "",
+                        p.get("attachment_path") or "",
+                    ])
+                zf.writestr(f"{emp_folder}/pagos_realizados.csv", "\ufeff" + pbuf.getvalue())
+                support_refs = [("soporte_firmado_prestamo", lp.get("attachment_path"))]
+                for p in lp.get("payments") or []:
+                    support_refs.append((f"soporte_pago_{int(p['id'])}", p.get("attachment_path")))
+                support_files = []
+                for label, rel in support_refs:
+                    rel = (rel or "").strip().replace("\\", "/")
+                    if not rel:
+                        continue
+                    fpath = os.path.realpath(os.path.join(base, rel))
+                    if fpath.startswith(root + os.sep) and os.path.isfile(fpath):
+                        ext = os.path.splitext(fpath)[1].lower()
+                        if not re.fullmatch(r"\.[a-z0-9]{1,8}", ext or ""):
+                            ext = ".bin"
+                        arc = f"{emp_folder}/{label}{ext}"
+                        zf.write(fpath, arc)
+                        support_files.append(arc)
+                loan_index_rows.append([
+                    int(lp["id"]), lp.get("full_name") or "", lp.get("id_number") or "",
+                    lp.get("concept") or "", lp.get("status") or "",
+                    lp.get("disbursed_amount") or 0, lp.get("installment_amount") or 0,
+                    lp.get("installments_count") or 0, lp.get("frequency_label") or "",
+                    lp.get("balance") or 0, lp.get("paid_total") or 0,
+                    f"{emp_folder}/formato_prestamo_{int(lp['id'])}.pdf",
+                    f"{emp_folder}/pagos_realizados.csv",
+                    "; ".join(support_files),
+                ])
+            lidx = io.StringIO()
+            lw = csv.writer(lidx)
+            lw.writerow(["Prestamo", "Empleado", "Identificacion", "Concepto", "Estado",
+                         "Monto desembolsado", "Valor cuota", "No. cuotas", "Frecuencia",
+                         "Saldo pendiente", "Total pagado", "Formato", "Pagos", "Soportes"])
+            for row in loan_index_rows:
+                lw.writerow(row)
+            zf.writestr("prestamos/INDICE_prestamos.csv", "\ufeff" + lidx.getvalue())
         zip_buf.seek(0)
         self.send_response(200)
         self.send_header("Content-Type", "application/zip")
@@ -4598,6 +6747,8 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
         emp_sql += " WHERE " + " AND ".join(emp_clauses)
     emp_sql += " ORDER BY full_name"
     employees = conn.execute(emp_sql, emp_params).fetchall()
+    periods_map = load_employment_periods(conn)
+    period_keys = payroll_period_keys(month, period)
     att_rows = conn.execute("SELECT * FROM attendance WHERE work_date BETWEEN ? AND ?",
                             (start, end)).fetchall()
     by_emp = {}
@@ -4618,6 +6769,12 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
         "discount_transport", "discount_bonus", "health_discount", "pension_discount",
         "festive_days", "festive_bonus", "contractual_bonus", "manual_bonus",
         "transport_discount", "transport_total", "base_salary", "bonus_total", "net",
+        "dias_base", "dias_descontados", "dias_pagados", "loan_discount",
+        "dias_programados", "dias_laborados", "dias_no_laborados_pagados",
+        "dias_sin_registro", "dias_ausencia", "dominical_extra_dias",
+        "descanso_autorizado_days",
+        "sanction_weeks", "manual_discount", "hour_discount", "transport_gross",
+        "contractual_bonus_gross", "total_devengado", "total_deducciones",
     ]
     totals = {k: 0 for k in numeric_keys}
     totals["discount_days_total"] = 0
@@ -4625,7 +6782,12 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
 
     for emp in employees:
         eid = emp["id"]
-        atts = by_emp.get(eid, [])
+        periods = employee_periods(emp, periods_map)
+        atts = [a for a in by_emp.get(eid, [])
+                if is_employed_on(periods, a["work_date"])]
+        covered_days, _full_coverage, merged_cov = employment_coverage(periods, start, end)
+        if covered_days <= 0:
+            continue
         if emp["status"] != "Activo" and not atts:
             continue
         # El grupo de la liquidación manda: una persona promovida aparece en la
@@ -4643,14 +6805,28 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
                 eff_start = max(eff_start, date.fromisoformat(str(promo)))
             if eff_start > period_end_d:
                 continue
-            # Si el pase ocurre dentro del periodo, se factura solo la parte
-            # proporcional; si el pase fue antes del periodo (o no hay pase),
-            # se conserva la quincena completa.
-            promo_d = date.fromisoformat(str(promo)) if promo else None
-            if not promo_d or promo_d <= period_start_d:
+            # Días de planta cubiertos por la vinculación dentro de
+            # [eff_start, fin]. Si cubre todo el rango, la quincena o el mes se
+            # liquidan a 15/30; si hubo ingreso, retiro, reingreso o pase a
+            # planta a mitad del periodo, se paga proporcional a los días.
+            plant_cov = []
+            for a_d, b_d in merged_cov:
+                ca = max(a_d, eff_start)
+                cb = min(b_d, period_end_d)
+                if ca <= cb:
+                    plant_cov.append((ca, cb))
+            plant_covered = sum((b_d - a_d).days + 1 for a_d, b_d in plant_cov)
+            if plant_covered <= 0:
+                continue
+            covers_full = bool(
+                plant_cov and len(plant_cov) == 1
+                and plant_cov[0][0] == eff_start
+                and plant_cov[0][1] == period_end_d
+            )
+            if covers_full and eff_start == period_start_d:
                 plant_days = period_billed_days
             else:
-                plant_days = min(period_billed_days, (period_end_d - eff_start).days + 1)
+                plant_days = min(period_billed_days, float(plant_covered))
             atts = [a for a in atts if a["work_date"] >= eff_start.isoformat()]
             daily = min_daily
             base_daily = min_daily
@@ -4682,6 +6858,7 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
         sanction_dates = []
         festive_days = 0
         festive_amount = 0.0
+        descanso_autorizado_days = 0
 
         for a in atts:
             worked = float(a["worked_hours"] or 0)
@@ -4693,8 +6870,11 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             atype = a["absence_type"] or "Ninguna"
             disc_hours = float(a["discounted_hours"] or 0)
             disc_days = float(a["discounted_days"] or 0)
+            # Los domingos/festivos trabajados se pagan como adicional (festive_days);
+            # no cuentan como dias laborados de la base para que el puente de dias cruce.
+            is_festive_work = (atype == "Descanso / Festivo" and (worked > 0 or has_times))
             if (worked > 0 or has_clock_times
-                    or (driver_started and atype not in FULL_DAY_ABSENCE_TYPES)):
+                    or (driver_started and atype not in FULL_DAY_ABSENCE_TYPES)) and not is_festive_work:
                 days_worked += 1
             worked_hours += worked
             discounted_hours += disc_hours
@@ -4702,7 +6882,6 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             if atype in ("Retardo", "Salida anticipada"):
                 timed_hours += disc_hours
 
-            is_festive_work = (atype == "Descanso / Festivo" and (worked > 0 or has_times))
             if is_festive_work:
                 festive_days += 1
                 festive_amount += float(a["festive_bonus"] or festive_pay_for(emp, grp, a["work_date"]))
@@ -4716,6 +6895,7 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             elif atype == "Descanso autorizado":
                 if grp != GROUP_PROBATION or date.fromisoformat(a["work_date"]).weekday() < 6:
                     payable_days += 1
+                    descanso_autorizado_days += 1
             elif atype == "Descanso / Festivo":
                 rest_days += 1
             elif atype == "Vacaciones":
@@ -4747,29 +6927,77 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
 
         sanction_dates = sorted(set(sanction_dates))
         sanction_blocks = 0
-        prev = None
-        for ds in sanction_dates:
-            cur = date.fromisoformat(ds)
-            if prev is None or (cur - prev).days != 1:
-                sanction_blocks += 1
-            prev = cur
-        sanction_extra_days = sanction_blocks * SANCTION_EXTRA_DAYS
-        sanction_total_days = len(sanction_dates) + sanction_extra_days
-        unpaid_days = unpaid_leave_days + sanction_total_days
+        sanction_extra_days = 0
+        plant_sanction_dates = []
+        if grp == GROUP_PLANT:
+            # Regla vigente: 1 día completo por cada Falta injustificada o
+            # Suspensión + 1 dominical por cada semana (lunes a domingo) con al
+            # menos una sanción, cobrado en la quincena del domingo y solo si
+            # ese domingo está dentro de la vinculación. Solo aplica a planta.
+            sb = plant_sanction_breakdown(conn, emp, start, end, periods)
+            plant_sanction_dates = list(sb["period_dates"])
+            sanction_blocks = len(sb["weeks"])
+            sanction_extra_days = int(sb["extra_days"])
+            sanction_dates = plant_sanction_dates
+            sanction_total_days = len(plant_sanction_dates) + sanction_extra_days
+            unpaid_days = unpaid_leave_days + sanction_total_days
+        else:
+            sanction_total_days = 0
+            unpaid_days = unpaid_leave_days
         minimum_only_days = remunerado_days + vacation_days + incapacity_days
         non_bonus_days = unpaid_days + minimum_only_days
         hourly_rate = (base_daily / emp_wh) if emp_wh else 0.0
         hour_discount = round(timed_hours * hourly_rate, 2)
 
+        # Dias que debia laborar (programados): dias laborables de su jornada (L-V o L-S)
+        # dentro de la vinculacion y del grupo, sin domingos ni festivos. Los dias
+        # programados que no tienen ningun registro de asistencia se reportan como
+        # "dias sin registro" (faltan marcas o novedad).
+        dias_programados = 0
+        sin_registro_crudo = 0
+        att_dates = {a["work_date"] for a in atts}
+        cov_start_d = eff_start if grp == GROUP_PLANT else period_start_d
+        cov_end_d = period_end_d if grp == GROUP_PLANT else prob_end
+        for a_d, b_d in merged_cov:
+            ca = max(a_d, cov_start_d)
+            cb = min(b_d, cov_end_d)
+            if ca > cb:
+                continue
+            cur_d = ca
+            while cur_d <= cb:
+                ds = cur_d.isoformat()
+                if is_working_day(emp, ds, conn):
+                    dias_programados += 1
+                    if ds not in att_dates:
+                        sin_registro_crudo += 1
+                cur_d += timedelta(days=1)
+
         # Descuentos manuales registrados desde la pestaña "Descuentos".
+        # Los préstamos nuevos se calculan desde el módulo de préstamos con las
+        # cuotas del periodo. Los descuentos antiguos con motivo "Préstamos"
+        # siguen en la tabla discounts (no se migraron a cuotas porque no se
+        # conoce el monto total del préstamo) y deben seguir descontándose.
         manual_discount = 0.0
+        legacy_loan_discount = 0.0
         for d in conn.execute(
-            """SELECT amount FROM discounts
+            """SELECT reason, amount FROM discounts
                WHERE employee_id=? AND work_date BETWEEN ? AND ?""",
             (eid, start, end),
         ).fetchall():
-            manual_discount += float(d["amount"] or 0)
+            amount = float(d["amount"] or 0)
+            if norm_text(d["reason"]) == norm_text(LOAN_REASON):
+                legacy_loan_discount += amount
+                continue
+            manual_discount += amount
         manual_discount = round(manual_discount, 2)
+        legacy_loan_discount = round(legacy_loan_discount, 2)
+        loan_discount, loan_details = loan_payroll_deduction(conn, eid, period_keys)
+        if legacy_loan_discount > 0:
+            loan_discount = round(loan_discount + legacy_loan_discount, 2)
+            loan_details.append({
+                "loan_id": None, "concept": "Préstamo (descuento anterior)",
+                "period": period, "number": None, "amount": legacy_loan_discount,
+            })
 
         if grp == GROUP_PLANT:
             billed_days = plant_days
@@ -4780,21 +7008,37 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             discount_money = round(discount_day + transport_discount + bonus_discount + hour_discount + manual_discount, 2)
             base_salary = round(plant_days * min_daily, 2)
             # Auxilio y bono se prorratean por los dias efectivamente facturados
-            # como planta (30 dias = mes completo; 15 = quincena).
-            transport_total = round(
-                transport_monthly * (plant_days / 30.0) - transport_discount, 2)
-            contractual_bonus = round(
-                emp_bonus * (plant_days / 30.0) - bonus_discount, 2)
+            # como planta (30 dias = mes completo; 15 = quincena). Se guarda el
+            # bruto para que el PDF permita verificar: devengos - deducciones = neto.
+            transport_gross = round(transport_monthly * (plant_days / 30.0), 2)
+            bonus_gross = round(emp_bonus * (plant_days / 30.0), 2)
+            transport_total = round(transport_gross - transport_discount, 2)
+            contractual_bonus = round(bonus_gross - bonus_discount, 2)
             manual_bonus = round(float(bonus_map.get(eid, 0) or 0), 2)
             # Salud/pension se descuentan sobre todos los dias facturados de la quincena,
             # incluso los no pagados, para que el neto baje exactamente el dia completo.
             ibc_days = plant_days
             health_discount = round(ibc_days * health_daily, 2)
             pension_discount = round(ibc_days * pension_daily, 2)
-            net = round(base_salary - discount_day + transport_total + contractual_bonus +
-                        manual_bonus + festive_amount - health_discount - pension_discount -
-                        hour_discount - manual_discount, 2)
-            payable_days = int(plant_days)
+            total_devengado = round(
+                base_salary + transport_gross + bonus_gross + manual_bonus + festive_amount, 2
+            )
+            total_deducciones = round(
+                discount_day + transport_discount + bonus_discount + health_discount
+                + pension_discount + hour_discount + manual_discount + loan_discount, 2
+            )
+            net = round(total_devengado - total_deducciones, 2)
+            dias_base = round(plant_days, 2)
+            dias_descontados = round(unpaid_days, 2)
+            dias_pagados = round(max(0.0, plant_days - unpaid_days), 2)
+            payable_days = dias_pagados
+            dias_ausencia = round(unpaid_leave_days + len(plant_sanction_dates), 2)
+            dominical_extra_dias = int(sanction_extra_days)
+            capacidad = max(0.0, plant_days - days_worked - dias_ausencia)
+            dias_sin_registro = round(min(float(sin_registro_crudo), capacidad), 2)
+            dias_no_laborados_pagados = round(
+                max(0.0, plant_days - days_worked - dias_ausencia - dias_sin_registro), 2
+            )
         else:
             billed_days = float(payable_days)
             discount_day = 0.0
@@ -4802,15 +7046,29 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             bonus_discount = 0.0
             discount_money = round(hour_discount + manual_discount, 2)
             base_salary = round(payable_days * daily, 2)
+            transport_gross = 0.0
+            bonus_gross = 0.0
             transport_total = 0.0
             contractual_bonus = 0.0
             manual_bonus = round(float(bonus_map.get(eid, 0) or 0), 2)
             health_discount = 0.0
             pension_discount = 0.0
-            net = round(base_salary + manual_bonus + festive_amount - hour_discount - manual_discount, 2)
+            total_devengado = round(base_salary + manual_bonus + festive_amount, 2)
+            total_deducciones = round(hour_discount + manual_discount + loan_discount, 2)
+            net = round(total_devengado - total_deducciones, 2)
+            dias_base = round(float(payable_days), 2)
+            dias_descontados = 0.0
+            dias_pagados = round(float(payable_days), 2)
+            dias_ausencia = 0.0
+            dominical_extra_dias = 0
+            dias_sin_registro = round(float(sin_registro_crudo), 2)
+            dias_no_laborados_pagados = round(
+                max(0.0, float(dias_base) - float(days_worked)), 2
+            )
 
+        dias_laborados = days_worked
         bonus_total = round(contractual_bonus + manual_bonus, 2)
-        suspension_days = len(sanction_dates) + sanction_extra_days
+        suspension_days = (len(plant_sanction_dates) + sanction_extra_days) if grp == GROUP_PLANT else 0
         other_hours = max(0.0, discounted_hours - unpaid_leave_hours - unjustified_hours)
 
         row = {
@@ -4818,6 +7076,16 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             "employee": emp["full_name"], "status": emp["status"],
             "group": grp, "pay_group": grp, "position": emp["position"],
             "days_worked": days_worked, "payable_days": payable_days,
+            "dias_base": dias_base, "dias_descontados": dias_descontados,
+            "dias_pagados": dias_pagados, "loan_discount": loan_discount,
+            "dias_programados": round(float(dias_programados), 2),
+            "dias_laborados": round(float(dias_laborados), 2),
+            "dias_no_laborados_pagados": dias_no_laborados_pagados,
+            "dias_sin_registro": dias_sin_registro,
+            "dias_ausencia": dias_ausencia,
+            "dominical_extra_dias": round(float(dominical_extra_dias), 2),
+            "descanso_autorizado_days": round(float(descanso_autorizado_days), 2),
+            "loan_details": loan_details, "sanction_weeks": sanction_blocks,
             "worked_hours": round(worked_hours, 2),
             "rest_days": rest_days, "vacation_days": vacation_days,
             "paid_leave_days": remunerado_days, "incapacity_days": incapacity_days,
@@ -4839,8 +7107,12 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             "festive_days": festive_days, "festive_bonus": round(festive_amount, 2),
             "contractual_bonus": contractual_bonus, "manual_bonus": manual_bonus,
             "bonus_total": bonus_total, "transport_discount": transport_discount,
-            "transport_total": transport_total, "base_salary": base_salary, "net": net,
-            "daily_salary": daily, "manual_discount": manual_discount,
+            "transport_total": transport_total, "transport_gross": transport_gross,
+            "contractual_bonus_gross": bonus_gross,
+            "base_salary": base_salary, "net": net,
+            "hour_discount": hour_discount, "manual_discount": manual_discount,
+            "total_devengado": total_devengado, "total_deducciones": total_deducciones,
+            "daily_salary": daily,
             "eps": emp["eps"], "pension_fund": emp["pension_fund"],
         }
         rows.append(row)
@@ -4874,8 +7146,9 @@ def build_summary(month, period, pay_rest, group=GROUP_PLANT):
             "remunerado": "Se paga solo el minimo; descuento $26.636,50/dia (auxilio + bono).",
             "vacaciones": "Minimo $58.363,50/dia, sin auxilio ni bono.",
             "incapacidad": "2/3 del salario con piso minimo, sin auxilio ni bono.",
-            "sancion": "Se descuenta el dia completo segun el grupo del empleado mas 1 dia adicional por bloque/sancion.",
+            "sancion": "Solo planta: 1 día completo por cada Falta injustificada o Suspensión + 1 dominical por semana (lunes a domingo) con al menos una sanción, máximo 1 por semana. El dominical se cobra en la quincena donde cae el domingo y solo si el domingo está dentro de la vinculación.",
             "bono": "No prestacional: no suma para IBC, salud ni pension.",
+            "dias": "Días laborados = días con trabajo registrado (sin domingos/festivos trabajados, que se pagan como adicional). Días programados = días laborables de su jornada (L-V o L-S) sin domingos ni festivos dentro de la vinculación. Días base = días de la quincena dentro de la vinculación (15 o prorrateado). Puente: Días base = Días laborados + Días no laborados pagados + Días de ausencia + Días sin registro. Días descontados = Días de ausencia (permiso no remunerado + faltas/suspensiones) + dominicales semanales. Días a pagar = Días base - Días descontados.",
         },
         "rows": rows, "totals": totals,
     }
@@ -4913,7 +7186,12 @@ def build_novelties(month, period, include_none=False, employee_id=None):
     ).fetchall()
     holiday_set = {r["holiday_date"] for r in holiday_rows}
     editor_info = fetch_editor_info(conn, att_rows)
-    conn.close()
+    periods_map = load_employment_periods(conn)
+    emp_full_map = {r["id"]: r for r in conn.execute("SELECT * FROM employees").fetchall()}
+    emp_periods_map = {
+        eid_: employee_periods(emp_row, periods_map)
+        for eid_, emp_row in emp_full_map.items()
+    }
 
     def blank_stats(e):
         return {
@@ -4948,6 +7226,8 @@ def build_novelties(month, period, include_none=False, employee_id=None):
         pv = payroll_values(a["work_date"])
         hourly = daily / wh if wh else 0.0
         if atype in SANCTION_TYPES:
+            if grp != GROUP_PLANT:
+                return 0.0
             if not no_time:
                 return round(disc_hours * hourly + disc_days * pkg, 2)
             return round(pkg, 2)
@@ -4965,6 +7245,10 @@ def build_novelties(month, period, include_none=False, employee_id=None):
 
     for a in att_rows:
         atype = a["absence_type"] or "Ninguna"
+        # Solo cuentan registros ocurridos dentro de una vinculación laboral
+        # (excluye datos posteriores al retiro o anteriores al reingreso).
+        if not is_employed_on(emp_periods_map.get(a["employee_id"]) or [], a["work_date"]):
+            continue
         # Festivo dentro de vacaciones: se comporta como descanso y no es novedad.
         if atype == "Vacaciones" and a["work_date"] in holiday_set:
             continue
@@ -5032,83 +7316,107 @@ def build_novelties(month, period, include_none=False, employee_id=None):
         if atype in SANCTION_TYPES and a["work_date"]:
             s["sanction_dates"].append(a["work_date"])
 
-    # Renuncias y bajas: se muestran como novedad en la quincena de la fecha de retiro.
-    for e in emp_rows:
-        tdate = e["termination_date"]
-        if not tdate or tdate < start or tdate > end:
-            continue
-        reason = (e["termination_reason"] or "Baja").strip()
-        low = reason.lower()
-        ttype = "Renuncia" if ("renuncia" in low or "retiro" in low or "voluntari" in low) else "Baja"
-        grp = e["pay_group"] or group_for_position(e["position"])
-        details.append({
-            "id": None, "employee_id": e["id"], "date": tdate,
-            "updated_by_name": "", "edited_at": "",
-            "full_name": e["full_name"], "code": e["code"], "position": e["position"],
-            "pay_group": grp, "festive_bonus": 0.0,
-            "employment_status": e["status"], "type": ttype,
-            "entry": None, "exit": None, "scheduled_entry": None,
-            "meal_hours": None, "worked_hours": None,
-            "discounted_hours": 0.0, "discounted_days": 0.0,
-            "discount_money": 0.0, "attachment_path": "",
-            "attachment_name": "", "has_document": False, "requires_document": False,
-            "status": "Registrado", "status_key": "gold",
-            "observation": f"Motivo: {reason}",
-        })
-        by_type[ttype] = by_type.get(ttype, 0) + 1
-        totals["novelty_records"] += 1
-        s = emp_stats.setdefault(e["id"], {
-            "employee_id": e["id"], "code": e["code"],
-            "full_name": e["full_name"], "position": e["position"],
-            "status": e["status"], "pay_group": grp,
-            "novelties": 0, "with_document": 0,
-            "missing_document": 0, "discount_money": 0.0,
-            "discounted_hours": 0.0, "discounted_days": 0.0,
-            "counts": {}, "sanction_dates": [],
-        })
-        s["novelties"] += 1
-        s["counts"][ttype] = s["counts"].get(ttype, 0) + 1
+    # Renuncias y bajas: se muestran como novedad en la quincena de la fecha de
+    # retiro de cada vinculación cerrada. El historial permite que un empleado
+    # reincorporado conserve sus bajas anteriores sin duplicarse.
+    for eid_e, e_full in emp_full_map.items():
+        for p in emp_periods_map.get(eid_e) or []:
+            tdate = p.get("end_date")
+            if not tdate or tdate < start or tdate > end:
+                continue
+            if employee_id and eid_e != employee_id:
+                continue
+            reason = (p.get("end_reason") or e_full["termination_reason"] or "Baja").strip()
+            low = reason.lower()
+            ttype = "Renuncia" if ("renuncia" in low or "retiro" in low or "voluntari" in low) else "Baja"
+            grp = group_for_employee_on_date(e_full, tdate)
+            details.append({
+                "id": None, "employee_id": eid_e, "date": tdate,
+                "updated_by_name": "", "edited_at": "",
+                "full_name": e_full["full_name"], "code": e_full["code"],
+                "position": e_full["position"],
+                "pay_group": grp, "festive_bonus": 0.0,
+                "employment_status": e_full["status"], "type": ttype,
+                "entry": None, "exit": None, "scheduled_entry": None,
+                "meal_hours": None, "worked_hours": None,
+                "discounted_hours": 0.0, "discounted_days": 0.0,
+                "discount_money": 0.0, "attachment_path": "",
+                "attachment_name": "", "has_document": False, "requires_document": False,
+                "status": "Registrado", "status_key": "gold",
+                "observation": f"Motivo: {reason}",
+            })
+            by_type[ttype] = by_type.get(ttype, 0) + 1
+            totals["novelty_records"] += 1
+            s = emp_stats.setdefault(eid_e, {
+                "employee_id": eid_e, "code": e_full["code"],
+                "full_name": e_full["full_name"], "position": e_full["position"],
+                "status": e_full["status"], "pay_group": grp,
+                "novelties": 0, "with_document": 0,
+                "missing_document": 0, "discount_money": 0.0,
+                "discounted_hours": 0.0, "discounted_days": 0.0,
+                "counts": {}, "sanction_dates": [],
+            })
+            s["novelties"] += 1
+            s["counts"][ttype] = s["counts"].get(ttype, 0) + 1
 
     details.sort(key=lambda r: (r.get("date") or "", r.get("full_name") or "", r.get("type") or ""))
 
     by_employee = []
-    emp_by_id = {e["id"]: e for e in emp_rows}
+    listed_ids = set()
+    all_emp_rows = []
     for e in emp_rows:
-        s = emp_stats.get(e["id"])
-        if not s or (s["novelties"] == 0 and e["status"] != "Activo"):
+        all_emp_rows.append(e)
+        listed_ids.add(e["id"])
+    for eid_e in emp_stats:
+        if eid_e in listed_ids:
             continue
-        dates = sorted(set(s.pop("sanction_dates")))
-        blocks = 0
-        prev = None
-        for ds in dates:
-            cur = date.fromisoformat(ds)
-            if prev is None or (cur - prev).days != 1:
-                blocks += 1
-            prev = cur
+        full = emp_full_map.get(eid_e)
+        if full and (not employee_id or eid_e == employee_id):
+            all_emp_rows.append(full)
+            listed_ids.add(eid_e)
+    for e in all_emp_rows:
+        s = emp_stats.get(e["id"])
+        covered_days, _full_cov, _merged = employment_coverage(
+            emp_periods_map.get(e["id"]) or [], start, end
+        )
+        if not s:
+            if e["status"] != "Activo" or covered_days <= 0:
+                continue
+            s = blank_stats(e)
+            s["pay_group"] = group_for_employee_on_date(e, end)
+        elif s["novelties"] == 0 and (e["status"] != "Activo" or covered_days <= 0):
+            continue
+        s.pop("sanction_dates", None)
+        emp_full = emp_full_map.get(e["id"]) or e
+        periods = emp_periods_map.get(e["id"]) or []
+        # Sanciones y dominical semanal: solo planta, con la misma regla de la
+        # nómina (1 dominical por semana con al menos una sanción, cobrado en la
+        # quincena del domingo si el domingo está dentro de la vinculación).
+        sb = plant_sanction_breakdown(conn, emp_full, start, end, periods)
+        dates = list(sb["period_dates"])
+        extra = int(sb["extra_days"])
+        s["sanction_dates"] = dates
         s["sanction_days_registered"] = len(dates)
         s["suspension_days_registered"] = len(dates)
-        s["sanction_extra_days"] = blocks
-        s["suspension_extra_days"] = blocks
-        emp_full = emp_by_id.get(e["id"]) or e
-        sanction_money = sum(employee_daily_package(emp_full, ds) for ds in dates)
-        if blocks:
-            sanction_money += blocks * employee_daily_package(
-                emp_full, dates[-1] if dates else None
-            )
-        s["sanction_money"] = round(sanction_money, 2)
-        s["suspension_days_total"] = len(dates) + blocks
+        s["sanction_extra_days"] = extra
+        s["suspension_extra_days"] = extra
+        s["sanction_weeks"] = len(sb["weeks"])
+        s["sanction_money"] = round(float(sb["sanction_money"]), 2)
+        s["suspension_days_total"] = len(dates) + extra
         s["validation"] = ("Falta anexo" if s["missing_document"] else
                            "Con novedades" if s["novelties"] else "Sin novedad")
         s["discounted_hours"] = round(float(s.get("discounted_hours") or 0), 2)
         s["discounted_days"] = round(float(s.get("discounted_days") or 0), 2)
         by_employee.append(s)
-        totals["suspension_extra_days"] += blocks
+        totals["suspension_extra_days"] += extra
 
+    by_employee.sort(key=lambda x: (x.get("full_name") or ""))
     totals["suspension_days_total"] = sum(x["suspension_days_total"] for x in by_employee)
     totals["sanction_money"] = round(sum(x["sanction_money"] for x in by_employee), 2)
     for k in list(totals):
         if isinstance(totals[k], float):
             totals[k] = round(totals[k], 2)
+    conn.close()
 
     return {
         "month": month, "period": period, "start": start, "end": end,
@@ -5268,79 +7576,206 @@ def build_pdf_report(data):
     text(title_x, H - margin - 6, "HUEVOS EL GRANJERO", 16, True)
     text(title_x, H - margin - 24, subtitle, 11, True)
     y[0] = H - margin - 58
-    text(margin, y[0], f"Periodo: {data['start']} a {data['end']} | Mes: {data['month']} | Periodo: {data['period']}")
-    y[0] -= 14
     text(margin, y[0],
-         "Desglose: dia + auxilio + bono. Salud y pension 4% sobre el minimo; bono no prestacional.", 8)
-    y[0] -= 20
+         f"Periodo: {data['start']} a {data['end']} | Mes: {data['month']} | Periodo: {data['period']}",
+         8.5, True)
+    y[0] -= 13
+    text(margin, y[0],
+         "Devengos = Sueldo + Auxilio + Bono contractual + Bono adicional + Festivo. "
+         "Deducciones = Desc. dia + Desc. auxilio + Desc. bono + Salud + Pension + Retardos + Otros + Prestamos.",
+         6.8)
+    y[0] -= 10
+    text(margin, y[0],
+         "Neto = Devengos - Deducciones.  Dias a pagar = Dias base - Dias descontados.  "
+         "D.Lab = dias laborados (sin domingos/festivos trabajados; ver anexo de dias).  "
+         "Sancion solo planta: 1 dia por falta/suspension + 1 dominical por semana.",
+         6.8)
+    y[0] -= 16
 
     cols = [
-        ("Empleado", 120, "employee"),
-        ("Dias", 24, "payable_days"),
-        ("Desc.dia$", 48, "discount_day"),
-        ("Auxilio$", 48, "discount_transport"),
-        ("Bono$", 48, "discount_bonus"),
-        ("Salud$", 45, "health_discount"),
-        ("Pension$", 48, "pension_discount"),
-        ("Dom.$", 48, "festive_bonus"),
-        ("Desc.bruto$", 56, "discount_money"),
-        ("EPS", 90, "eps"),
-        ("Fondo de pensiones", 90, "pension_fund"),
-        ("Sueldo$", 48, "base_salary"),
-        ("Neto$", 48, "net"),
+        ("Empleado", 78, "employee"),
+        ("D.Lab", 24, "days_worked"),
+        ("D.Base", 26, "dias_base"),
+        ("D.Desc", 26, "dias_descontados"),
+        ("D.Pagar", 28, "dias_pagados"),
+        ("Sueldo", 43, "base_salary"),
+        ("Auxilio", 43, "transport_gross"),
+        ("Bono", 44, "contractual_bonus_gross"),
+        ("Bono Ad.", 42, "manual_bonus"),
+        ("Festivo", 42, "festive_bonus"),
+        ("Desc.Dia", 42, "discount_day"),
+        ("Desc.Aux", 40, "discount_transport"),
+        ("Desc.Bono", 40, "discount_bonus"),
+        ("Salud", 40, "health_discount"),
+        ("Pension", 40, "pension_discount"),
+        ("Retardos", 40, "hour_discount"),
+        ("Otros", 40, "manual_discount"),
+        ("Prestamo", 40, "loan_discount"),
+        ("Neto", 44, "net"),
     ]
     total_w = sum(w for _, w, _ in cols)
 
-    x = margin
-    for name, w, _ in cols:
-        text(x + 2, y[0], name, 7, True)
-        x += w
-    y[0] -= 4
-    hline(margin, y[0], margin + total_w)
-    y[0] -= 12
+    def draw_header():
+        x = margin
+        for name, w, _ in cols:
+            text(x + 1.5, y[0], name, 5.4, True)
+            x += w
+        hline(margin, y[0] - 4, margin + total_w)
+        y[0] -= 14
 
+    draw_header()
     for r in data["rows"]:
-        eps_lines = pdf_wrap_two_lines(r.get("eps"))
-        fund_lines = pdf_wrap_two_lines(r.get("pension_fund"))
-        multiline = len(eps_lines) > 1 or len(fund_lines) > 1
-        row_h = 18 if multiline else 12
-        need(row_h + 2)
+        if y[0] - 20 < margin + 26:
+            new_page()
+            y[0] -= 4
+            draw_header()
+        emp_lines = pdf_wrap_two_lines(r.get("employee") or "-", 19, 2)
+        row_h = 18 if len(emp_lines) > 1 else 12
         y0 = y[0]
         x = margin
         for name, w, key in cols:
             if key == "employee":
-                text(x + 2, y0, r.get("employee") or "-", 7)
-            elif key == "payable_days":
-                text(x + 2, y0, str(r[key]), 7)
-            elif key == "eps":
-                text(x + 2, y0, eps_lines[0], 6.2)
-                if len(eps_lines) > 1:
-                    text(x + 2, y0 - 7.2, eps_lines[1], 6.2)
-            elif key == "pension_fund":
-                text(x + 2, y0, fund_lines[0], 6.2)
-                if len(fund_lines) > 1:
-                    text(x + 2, y0 - 7.2, fund_lines[1], 6.2)
+                text(x + 1.5, y0, emp_lines[0], 5.8, True)
+                if len(emp_lines) > 1:
+                    text(x + 1.5, y0 - 7, emp_lines[1], 5.8, True)
+            elif key in ("days_worked", "dias_base", "dias_descontados", "dias_pagados"):
+                val = r.get(key, 0)
+                if isinstance(val, float):
+                    txt = f"{val:g}"
+                else:
+                    txt = str(val)
+                text(x + 1.5, y0, txt, 6.2)
             else:
-                text(x + 2, y0, money(r[key]), 7)
+                text(x + 1.5, y0, money(r.get(key)), 6.2)
             x += w
         y[0] -= row_h
 
-    need(16)
-    y[0] -= 4
-    hline(margin, y[0] + 10, margin + total_w)
+    need(36)
+    y[0] -= 2
+    hline(margin, y[0] + 9, margin + total_w)
     x = margin
     t = data["totals"]
     for name, w, key in cols:
         if key == "employee":
             val = "TOTALES"
-        elif key in ("payable_days", "eps", "pension_fund"):
-            val = ""
+        elif key in ("days_worked", "dias_base", "dias_descontados", "dias_pagados"):
+            val = f"{float(t.get(key, 0) or 0):,.2f}"
         else:
-            val = money(t[key])
-        text(x + 2, y[0], val, 7, True)
+            val = money(t.get(key))
+        text(x + 1.5, y[0], val, 6.0, True)
         x += w
-    y[0] -= 20
-    text(margin, y[0], "Detalle completo en el archivo Excel adjunto (nomina_*.xlsx).", 8)
+    y[0] -= 16
+    text(margin, y[0], "Detalle completo en el archivo Excel adjunto (nomina_*.xlsx).", 7.5)
+    y[0] -= 14
+    text(margin, y[0],
+         "Dias: Laborados = dias con trabajo en la quincena. Base = dias de la quincena dentro de la vinculacion "
+         "(15 o prorrateado). Descont. = ausencias + dominical semanal. A pagar = Base - Descont.",
+         7.2, True)
+    y[0] -= 10
+    text(margin, y[0],
+         "El anexo de la pagina siguiente reconcilia: Base = Laborados + No laborados pagados + Ausencias + Sin registro.",
+         7.2)
+
+    # ---- Anexo: reconciliacion de dias (debia laborar vs. laboro) ----
+    new_page()
+    text(margin, y[0], "HUEVOS EL GRANJERO", 12, True)
+    y[0] -= 15
+    text(margin, y[0], "Anexo de dias: debia laborar vs. laborados", 10, True)
+    y[0] -= 12
+    text(margin, y[0],
+         "Dias base = Dias laborados + Dias no laborados pagados + Ausencias + Dias sin registro.   "
+         "Dias descontados = Ausencias + Dominical semanal.   Dias a pagar = Dias base - Dias descontados.",
+         6.5)
+    y[0] -= 8.5
+    text(margin, y[0],
+         "Debia laborar = dias laborables de su jornada (L-V o L-S) sin domingos ni festivos dentro de la vinculacion. "
+         "Laborados = dias con trabajo (sin domingos/festivos trabajados, que se pagan como Festivo).",
+         6.5)
+    y[0] -= 8.5
+    text(margin, y[0],
+         "No lab. pag. = descanso, descanso autorizado, vacaciones, remunerado, incapacidad y dias no programados.  "
+         "Ausencias = permiso no remunerado + falta injustificada/suspension (sin el dominical semanal).",
+         6.5)
+    y[0] -= 8.5
+    text(margin, y[0],
+         "Sin registro = dias laborables programados sin marca ni novedad (revisar antes de cerrar la quincena). "
+         "Fest. trab. = domingos/festivos trabajados (pago adicional, no cuentan en los dias base).",
+         6.5)
+    y[0] -= 15
+
+    day_cols = [
+        ("Empleado", 132, "employee"),
+        ("Debia lab.", 54, "dias_programados"),
+        ("Laborados", 54, "days_worked"),
+        ("No lab. pag.", 56, "dias_no_laborados_pagados"),
+        ("Sin registro", 54, "dias_sin_registro"),
+        ("Ausencias", 52, "dias_ausencia"),
+        ("Dominical sem.", 56, "dominical_extra_dias"),
+        ("Dias base", 50, "dias_base"),
+        ("Dias desc.", 52, "dias_descontados"),
+        ("Dias pagar", 52, "dias_pagados"),
+        ("Fest. trab.", 50, "festive_days"),
+    ]
+    day_total_w = sum(w for _, w, _ in day_cols)
+
+    def draw_day_cols(yy, bold=False, size=6.2):
+        xx = margin
+        for label, w, _ in day_cols:
+            text(xx + 1.5, yy, label, 5.6 if not bold else 5.8, True)
+            xx += w
+
+    def day_txt(v):
+        if v is None:
+            return "0"
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            return str(v)
+        return f"{f:g}" if abs(f - round(f)) > 0.004 else str(int(round(f)))
+
+    draw_day_cols(y[0])
+    hline(margin, y[0] - 4, margin + day_total_w)
+    y[0] -= 13
+    for r in data["rows"]:
+        if y[0] - 16 < margin + 20:
+            new_page()
+            y[0] -= 2
+            draw_day_cols(y[0])
+            hline(margin, y[0] - 4, margin + day_total_w)
+            y[0] -= 13
+        emp_lines = pdf_wrap_two_lines(r.get("employee") or "-", 34, 2)
+        row_h = 16 if len(emp_lines) > 1 else 11
+        y0 = y[0]
+        x = margin
+        for label, w, key in day_cols:
+            if key == "employee":
+                text(x + 1.5, y0, emp_lines[0], 6.0, True)
+                if len(emp_lines) > 1:
+                    text(x + 1.5, y0 - 7, emp_lines[1], 6.0, True)
+            else:
+                text(x + 1.5, y0, day_txt(r.get(key)), 6.2)
+            x += w
+        y[0] -= row_h
+
+    if y[0] - 20 < margin + 16:
+        new_page()
+        draw_day_cols(y[0])
+        hline(margin, y[0] - 4, margin + day_total_w)
+        y[0] -= 13
+    y[0] -= 2
+    hline(margin, y[0] + 8, margin + day_total_w)
+    x = margin
+    for label, w, key in day_cols:
+        if key == "employee":
+            val = "TOTALES"
+        else:
+            val = f"{float(t.get(key, 0) or 0):,.2f}"
+        text(x + 1.5, y[0], val, 5.9, True)
+        x += w
+    y[0] -= 14
+    text(margin, y[0],
+         "Nota: si 'Sin registro' es mayor que cero, hay dias laborables programados sin marca ni novedad; "
+         "corrijalos en Asistencia o Novedades antes de cerrar la quincena.", 6.6)
 
     if current:
         pages.append(current)
@@ -5417,6 +7852,311 @@ def build_pdf_report(data):
     return out.getvalue()
 
 
+def build_loan_pdf(loan):
+    """Formato de préstamo en PDF (INVERSIONES AVICOLA EL GRANJERO SAS).
+
+    Incluye condiciones del préstamo, plan de cuotas, pagos/abonos realizados
+    y espacios de firma. Se usa en la descarga individual y en el ZIP de nómina.
+    """
+    W, H = 595, 842
+    margin = 42
+    pages = []
+    current = []
+    y = [H - margin]
+
+    def sanitize(s):
+        s = str(s)
+        s = s.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        try:
+            s.encode("latin-1")
+        except UnicodeEncodeError:
+            s = s.encode("latin-1", "replace").decode("latin-1")
+        return s
+
+    def new_page():
+        nonlocal current
+        if current:
+            pages.append(current)
+        current = []
+        y[0] = H - margin
+
+    def need(n):
+        if y[0] - n < 46:
+            new_page()
+
+    def text(x, yy, s, size=9, bold=False):
+        font = "/F2" if bold else "/F1"
+        current.append(f"BT {font} {size} Tf {x} {yy} Td ({sanitize(s)}) Tj ET")
+
+    def hline(x1, yy, x2, width=0.8):
+        current.append(f"{width} w {x1} {yy} m {x2} {yy} l S")
+
+    def money(v):
+        s = f"{float(v or 0):,.2f}"
+        return "$" + s.replace(",", "X").replace(".", ",").replace("X", ".")
+
+    def wrap(s, max_chars=92):
+        words = str(s or "").split()
+        lines, cur = [], ""
+        for w in words:
+            if len(cur) + (1 if cur else 0) + len(w) > max_chars:
+                if cur:
+                    lines.append(cur)
+                cur = w
+            else:
+                cur = (cur + " " + w).strip()
+        if cur:
+            lines.append(cur)
+        return lines or [""]
+
+    def cell_line(xs, widths, values, yy, size=7.5, bold=False):
+        for xx, w, val in zip(xs, widths, values):
+            text(xx, yy, val, size, bold)
+
+    status_labels = {
+        "activo": "Activo", "pagado": "Pagado", "liquidacion": "Liquidación",
+        "anulado": "Anulado",
+    }
+    inst_status = {
+        "pendiente": "Pendiente", "parcial": "Parcial", "pagada": "Pagada",
+        "liquidacion": "Liquidación", "anulada": "Anulada",
+    }
+    origin_labels = {
+        "cuota": "Pago manual", "extraordinario": "Abono extraordinario",
+        "nomina": "Nómina / cierre", "Cierre de quincena": "Cierre de quincena",
+        "Liquidación": "Liquidación", "parcial": "Parcial",
+    }
+
+    # Encabezado
+    text(margin, y[0], LOAN_COMPANY_NAME, 14, True)
+    y[0] -= 15
+    text(margin, y[0], f"NIT {COMPANY['nit']}  ·  {COMPANY['address']}  ·  Tel. {COMPANY['phone']}", 8.5)
+    y[0] -= 20
+    text(margin, y[0], "FORMATO PARA PRÉSTAMOS AUTORIZADOS", 11, True)
+    y[0] -= 8
+    hline(margin, y[0], W - margin, 1.2)
+    y[0] -= 18
+
+    left_x, right_x = margin, margin + 262
+    info_left = [
+        ("NOMBRE EMPLEADO:", loan.get("full_name") or "-"),
+        ("NO. IDENTIFICACIÓN:", loan.get("id_number") or loan.get("code") or "-"),
+        ("CARGO:", loan.get("position") or "-"),
+        ("CONCEPTO:", loan.get("concept") or "Préstamo"),
+        ("FECHA SOLICITUD:", loan.get("request_date") or "-"),
+        ("FECHA INICIO:", loan.get("start_date") or "-"),
+    ]
+    info_right = [
+        ("FECHA APROBACIÓN:", loan.get("approval_date") or "-"),
+        ("FORMA DE PAGO:", loan.get("frequency_label") or loan.get("frequency") or "-"),
+        ("NO. CUOTAS:", str(loan.get("installments_count") or 0)),
+        ("VALOR DESEMBOLSO:", money(loan.get("disbursed_amount"))),
+        ("VALOR CUOTA:", money(loan.get("installment_amount"))),
+        ("PRIMERA CUOTA:", loan.get("first_payment_date") or "-"),
+    ]
+    for i in range(6):
+        text(left_x, y[0], info_left[i][0], 7.5, True)
+        text(left_x + 96, y[0], str(info_left[i][1]), 8)
+        text(right_x, y[0], info_right[i][0], 7.5, True)
+        text(right_x + 96, y[0], str(info_right[i][1]), 8)
+        y[0] -= 14
+    text(left_x, y[0], "SALDO PENDIENTE:", 7.5, True)
+    text(left_x + 96, y[0], money(loan.get("balance")), 8)
+    text(right_x, y[0], "ESTADO:", 7.5, True)
+    text(right_x + 96, y[0], status_labels.get(loan.get("status"), loan.get("status") or "-"), 8)
+    y[0] -= 14
+    if loan.get("notes"):
+        text(left_x, y[0], "OBSERVACIÓN:", 7.5, True)
+        obs_lines = wrap(loan.get("notes"), 86)
+        first = True
+        for ln in obs_lines[:6]:
+            text(left_x + 96 if first else left_x + 96, y[0], ln, 8)
+            first = False
+            y[0] -= 11
+    y[0] -= 8
+
+    # Plan de cuotas
+    text(margin, y[0], "PLAN DE CUOTAS", 9.5, True)
+    y[0] -= 12
+    cuota_cols = [
+        ("No.", 24), ("Periodo", 78), ("Fecha", 62), ("Valor cuota", 68),
+        ("Pagado", 68), ("Saldo", 68), ("Estado", 68), ("Origen pago", 75),
+    ]
+    xs = [margin]
+    for _, w in cuota_cols:
+        xs.append(xs[-1] + w)
+    total_w = xs[-1] - margin
+    need(30)
+    cell_line(xs, [w for _, w in cuota_cols], [n for n, _ in cuota_cols], y[0], 7.2, True)
+    y[0] -= 4
+    hline(margin, y[0], margin + total_w, 0.6)
+    y[0] -= 11
+    for inst in loan.get("installments") or []:
+        need(14)
+        val = float(inst.get("amount") or 0)
+        paid = float(inst.get("paid_amount") or 0)
+        vals = [
+            str(inst.get("number")),
+            period_key_label(inst.get("period")),
+            str(inst.get("due_date") or "-"),
+            money(val), money(paid), money(max(0.0, val - paid)),
+            inst_status.get(inst.get("status"), inst.get("status") or ""),
+            origin_labels.get(inst.get("payment_origin"), inst.get("payment_origin") or ""),
+        ]
+        cell_line(xs, [w for _, w in cuota_cols], vals, y[0], 7.2)
+        y[0] -= 11
+    need(16)
+    hline(margin, y[0] + 4, margin + total_w, 0.6)
+    total_amount = sum(float(i.get("amount") or 0) for i in loan.get("installments") or [])
+    total_paid = sum(float(i.get("paid_amount") or 0) for i in loan.get("installments") or [])
+    totals_line = [
+        "TOTALES", "", "",
+        money(total_amount), money(total_paid), money(max(0.0, total_amount - total_paid)),
+        "", "",
+    ]
+    cell_line(xs, [w for _, w in cuota_cols], totals_line, y[0], 7.2, True)
+    y[0] -= 18
+
+    # Pagos y abonos
+    text(margin, y[0], "PAGOS Y ABONOS REALIZADOS", 9.5, True)
+    y[0] -= 12
+    pago_cols = [
+        ("Fecha", 58), ("Cuota", 32), ("Periodo", 70), ("Tipo", 72),
+        ("Monto", 68), ("Método", 72), ("Notas", 139),
+    ]
+    pxs = [margin]
+    for _, w in pago_cols:
+        pxs.append(pxs[-1] + w)
+    need(26)
+    cell_line(pxs, [w for _, w in pago_cols], [n for n, _ in pago_cols], y[0], 7.2, True)
+    y[0] -= 4
+    hline(margin, y[0], margin + total_w, 0.6)
+    y[0] -= 11
+    payments = sorted(
+        loan.get("payments") or [],
+        key=lambda p: (p.get("payment_date") or "", p.get("id") or 0),
+    )
+    if not payments:
+        text(margin, y[0], "Sin pagos registrados.", 7.8)
+        y[0] -= 12
+    for p in payments:
+        need(14)
+        tipo = p.get("payment_type") or ""
+        tipo_label = {"cuota": "Cuota", "nomina": "Nómina", "extraordinario": "Extraordinario"}.get(
+            tipo, tipo
+        )
+        vals = [
+            str(p.get("payment_date") or "-"),
+            str(p.get("installment_number") or "-"),
+            period_key_label(p.get("period") or ""),
+            tipo_label, money(p.get("amount")),
+            str(p.get("method") or ""), str(p.get("notes") or ""),
+        ]
+        cell_line(pxs, [w for _, w in pago_cols], vals, y[0], 7.2)
+        y[0] -= 11
+    need(16)
+    hline(margin, y[0] + 4, margin + total_w, 0.6)
+    cell_line(pxs, [w for _, w in pago_cols],
+              ["TOTAL PAGADO", "", "", "", money(sum(float(p.get("amount") or 0) for p in payments)),
+               "", ""], y[0], 7.2, True)
+    y[0] -= 18
+
+    # Nota legal / autorización
+    nota = (
+        "NOTA: Autorizo a INVERSIONES AVICOLA EL GRANJERO SAS a descontar de mis salarios "
+        "la suma de arriba acordada en responsabilidad por préstamo otorgado por la empresa, "
+        "sin intereses sobre mis salarios. Así mismo autorizo expresamente al Empleador para "
+        "que retenga y cobre de mi liquidación final de prestaciones sociales, salarios e "
+        "indemnizaciones los saldos que esté adeudando, si llegase a finalizar mi contrato de "
+        "trabajo antes de completar el pago total de dicho descuento."
+    )
+    need(60)
+    for ln in wrap(nota, 104):
+        text(margin, y[0], ln, 7.8)
+        y[0] -= 10.5
+    y[0] -= 24
+
+    # Firmas
+    need(110)
+    sign_y = y[0]
+    hline(margin, sign_y, margin + 190, 0.6)
+    text(margin, sign_y - 11, "AUTORIZADO POR", 7.5, True)
+    text(margin, sign_y - 21, "FABIO ALEJANDRO LEON GUTIERREZ", 8)
+    hline(margin + 300, sign_y, margin + 490, 0.6)
+    text(margin + 300, sign_y - 11, "RESPONSABLE DESCUENTO", 7.5, True)
+    text(margin + 300, sign_y - 21, "TALENTO HUMANO / DPTO. NÓMINA", 8)
+    if loan.get("approval_date"):
+        text(margin + 300, sign_y - 32, f"Fecha aprobación: {loan.get('approval_date')}", 7.5)
+    y[0] = sign_y - 78
+    need(48)
+    hline(margin, y[0], margin + 230, 0.6)
+    text(margin, y[0] - 11, "FIRMA DEL EMPLEADO", 7.5, True)
+    text(margin, y[0] - 21, f"C.C. {loan.get('id_number') or '________________'}", 8)
+    if loan.get("attachment_path"):
+        text(margin, y[0] - 32, "Soporte firmado: incluido en el expediente digital del préstamo.", 7.2)
+    else:
+        text(margin, y[0] - 32, "Soporte firmado (foto/PDF): ______________________________", 7.2)
+    text(margin + 300, y[0] - 11, "FECHA: ____ / ____ / ________", 7.5)
+    y[0] -= 56
+
+    if current:
+        pages.append(current)
+    if not pages:
+        pages = [[]]
+
+    obj_num = 1
+    catalog_num = obj_num; obj_num += 1
+    pages_num = obj_num; obj_num += 1
+    font1_num = obj_num; obj_num += 1
+    font2_num = obj_num; obj_num += 1
+    page_nums = []
+    content_nums = []
+    for _pg in pages:
+        content_nums.append(obj_num); obj_num += 1
+        page_nums.append(obj_num); obj_num += 1
+    objs = {}
+    objs[catalog_num] = f"<< /Type /Catalog /Pages {pages_num} 0 R >>"
+    kids = " ".join(f"{p} 0 R" for p in page_nums)
+    objs[pages_num] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_nums)} >>"
+    objs[font1_num] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    objs[font2_num] = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>"
+    for idx, pg in enumerate(pages):
+        pg.append(
+            f"BT /F1 7 Tf {margin} 20 Td ({sanitize(LOAN_COMPANY_NAME)} - Documento interno) Tj ET"
+        )
+        pg.append(
+            f"BT /F1 7 Tf {W - margin - 70} 20 Td (Pagina {idx + 1} de {len(pages)}) Tj ET"
+        )
+        content = "\n".join(pg)
+        cn = content_nums[idx]
+        pn = page_nums[idx]
+        content_bytes = content.encode("latin-1", "replace")
+        objs[cn] = f"<< /Length {len(content_bytes)} >>\nstream\n{content}\nendstream"
+        objs[pn] = (
+            f"<< /Type /Page /Parent {pages_num} 0 R /MediaBox [0 0 {W} {H}] "
+            f"/Resources << /Font << /F1 {font1_num} 0 R /F2 {font2_num} 0 R >> >> "
+            f"/Contents {cn} 0 R >>"
+        )
+    out = io.BytesIO()
+    out.write(b"%PDF-1.4\n")
+    offsets = [0] * obj_num
+    for i in range(1, obj_num):
+        offsets[i] = out.tell()
+        out.write(f"{i} 0 obj\n".encode("latin-1"))
+        value = objs[i]
+        out.write(value.encode("latin-1", "replace"))
+        out.write(b"\nendobj\n")
+    xref_pos = out.tell()
+    out.write(f"xref\n0 {obj_num}\n".encode("latin-1"))
+    out.write(b"0000000000 65535 f \n")
+    for i in range(1, obj_num):
+        out.write(f"{offsets[i]:010d} 00000 n \n".encode("latin-1"))
+    out.write(f"trailer\n<< /Size {obj_num} /Root {catalog_num} 0 R >>\n".encode("latin-1"))
+    out.write(f"startxref\n{xref_pos}\n".encode("latin-1"))
+    out.write(b"%%EOF\n")
+    return out.getvalue()
+
+
 COMPANY = {
     "name": "Huevos El Granjero",
     "nit": "901.072.765-2",
@@ -5456,7 +8196,11 @@ def payslip_document(emp, row, month, period, start, end):
     </table>"""
     days = int(row["payable_days"]) if row else 0
     if prob:
+        prog = float(row.get("dias_programados", 0) or 0) if row else 0.0
+        lab = float(row.get("dias_laborados", days) or 0) if row else 0.0
+        sin_reg = float(row.get("dias_sin_registro", 0) or 0) if row else 0.0
         body = f"""
+    <p class="dias">Días que debía laborar: <b>{prog:g}</b> · Días laborados: <b>{lab:g}</b> · Días sin registro: <b>{sin_reg:g}</b></p>
     <table class="items">
       <tr><th>Concepto</th><th class="num">Valor</th></tr>
       <tr><td>Días laborados en el periodo</td><td class="num">{days}</td></tr>
@@ -5465,25 +8209,43 @@ def payslip_document(emp, row, month, period, start, end):
         r = row
         devengos = [
             ("Sueldo básico", r["base_salary"]),
-            ("Auxilio de transporte", r["transport_total"]),
-            ("Bono no prestacional", r["contractual_bonus"]),
+            ("Auxilio de transporte", r.get("transport_gross", r["transport_total"])),
+            ("Bono no prestacional", r.get("contractual_bonus_gross", r["contractual_bonus"])),
             ("Bono adicional", r["manual_bonus"]),
             ("Domingos y festivos trabajados", r["festive_bonus"]),
         ]
-        hour = r["discount_money"] - r["discount_day"] - r["discount_transport"] - r["discount_bonus"] - r["manual_discount"]
+        hour = r.get(
+            "hour_discount",
+            r["discount_money"] - r["discount_day"] - r["discount_transport"]
+            - r["discount_bonus"] - r["manual_discount"],
+        )
         descuentos = [
             ("Salud (4%)", r["health_discount"]),
             ("Pensión (4%)", r["pension_discount"]),
-            ("Días no pagados (faltas, permisos y sanciones)", r["discount_day"]),
+            ("Sueldo de días no pagados (faltas, permisos y sanciones)", r["discount_day"]),
+            ("Auxilio de transporte de días no pagados", r["discount_transport"]),
+            ("Bono de días no pagados", r["discount_bonus"]),
             ("Retardos y salidas anticipadas", hour),
-            ("Otros descuentos (préstamos, vales u otros)", r["manual_discount"]),
+            ("Otros descuentos (vales, rotura u otros)", r["manual_discount"]),
+            ("Préstamos (cuotas del periodo)", r.get("loan_discount", 0)),
         ]
         total_dev = sum(v for _, v in devengos)
         total_desc = sum(v for _, v in descuentos)
         filas_dev = "".join(f"<tr><td>{h(k)}</td><td class='num'>{money_co(v)}</td></tr>" for k, v in devengos)
         filas_desc = "".join(f"<tr><td>{h(k)}</td><td class='num'>{money_co(v)}</td></tr>" for k, v in descuentos)
+        dias_line = (
+            f"Días que debía laborar: <b>{r.get('dias_programados', 0):g}</b> · "
+            f"Días laborados: <b>{r.get('days_worked', 0)}</b> · "
+            f"Días no laborados pagados: <b>{r.get('dias_no_laborados_pagados', 0):g}</b> · "
+            f"Días sin registro: <b>{r.get('dias_sin_registro', 0):g}</b> · "
+            f"Días base: <b>{r.get('dias_base', days):g}</b> · "
+            f"Días descontados: <b>{r.get('dias_descontados', 0):g}</b> · "
+            f"Días a pagar: <b>{r.get('dias_pagados', days):g}</b> · "
+            f"Faltas injustificadas: <b>{r['unjustified_absence_days']}</b> · "
+            f"Dominicales semanales por sanción: <b>{r['sanction_extra_days']}</b>"
+        )
         body = f"""
-    <p class="dias">Días pagados: <b>{days}</b> · Faltas injustificadas: <b>{r['unjustified_absence_days']}</b> · Días adicionales por sanción: <b>{r['sanction_extra_days']}</b></p>
+    <p class="dias">{dias_line}</p>
     <table class="items">
       <tr><th colspan="2">Devengados</th></tr>{filas_dev}
       <tr class="total"><td>Total devengado</td><td class="num">{money_co(total_dev)}</td></tr>
